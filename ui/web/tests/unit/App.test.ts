@@ -10,13 +10,6 @@ import App from '@/App.vue'
 vi.mock('@/skins/registry.js', () => ({
   skins: [
     {
-      id: 'classic',
-      label: 'Classic',
-      loadLayout: () =>
-        Promise.resolve({ default: { template: '<div class="classic-layout">Classic</div>' } }),
-      loadStyles: vi.fn().mockResolvedValue(undefined),
-    },
-    {
       id: 'modern',
       label: 'Modern',
       loadLayout: () =>

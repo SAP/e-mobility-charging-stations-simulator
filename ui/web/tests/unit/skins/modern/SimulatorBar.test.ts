@@ -166,9 +166,9 @@ describe('SimulatorBar', () => {
     const wrapper = mountBar()
     const skinSelect = wrapper.find('.modern-bar__select[aria-label="Skin"]')
     expect(skinSelect.exists()).toBe(true)
-    await skinSelect.setValue('classic')
+    await skinSelect.setValue('modern')
     await skinSelect.trigger('change')
-    expect(switchSkinMock).toHaveBeenCalledWith('classic')
+    expect(switchSkinMock).toHaveBeenCalledWith('modern')
   })
 
   it('should emit switch-server with selectedIndex when server select changes via trigger', async () => {

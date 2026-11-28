@@ -100,6 +100,25 @@ const initializeApp = async (app: AppType, config: ConfigurationData): Promise<v
   app.use(router).mount('#app')
 }
 
+/**
+ * Normalizes removed skin values in the parsed config before validation.
+ * The classic skin was removed; rewrite it to the default skin with a warning.
+ * Any other value is left unchanged so schema validation reports it as-is.
+ * @param rawConfig - The parsed JSON config
+ * @returns The config with the legacy skin value rewritten
+ */
+const normalizeLegacySkin = (rawConfig: unknown): unknown => {
+  if (rawConfig == null || typeof rawConfig !== 'object' || Array.isArray(rawConfig)) {
+    return rawConfig
+  }
+  const { skin, ...rest } = rawConfig as Record<string, unknown>
+  if (skin === 'classic') {
+    console.warn(`[useSkin] The 'classic' skin was removed; falling back to '${DEFAULT_SKIN}'`)
+    return { ...rest, skin: DEFAULT_SKIN }
+  }
+  return rawConfig
+}
+
 const bootstrap = async (): Promise<void> => {
   const app = createApp(App as Component)
   let response: Response
@@ -120,7 +139,7 @@ const bootstrap = async (): Promise<void> => {
   let config: ConfigurationData
   try {
     const rawConfig: unknown = await response.json()
-    const parseResult = configurationSchema.safeParse(rawConfig)
+    const parseResult = configurationSchema.safeParse(normalizeLegacySkin(rawConfig))
     if (!parseResult.success) {
       const msgs = parseResult.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('\n')
       const errorPre = document.createElement('pre')

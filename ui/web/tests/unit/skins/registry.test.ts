@@ -12,22 +12,15 @@ describe('registry', () => {
     expect(DEFAULT_SKIN).toBe('modern')
   })
 
-  it('should export skins array with exactly 2 entries', () => {
-    expect(skins.length).toBe(2)
-  })
-
-  it('should include classic skin', () => {
-    const classic = skins.find(s => s.id === 'classic')
-    expect(classic).toBeDefined()
-    expect(classic?.label).toBe('Classic')
-    expect(typeof classic?.loadStyles).toBe('function')
+  it('should export skins array with exactly 1 entry', () => {
+    expect(skins.length).toBe(1)
   })
 
   it('should include modern skin', () => {
-    const modern = skins.find(s => s.id === 'modern')
-    expect(modern).toBeDefined()
-    expect(modern?.label).toBe('Modern')
-    expect(typeof modern?.loadStyles).toBe('function')
+    const modern = skins[0]
+    expect(modern.id).toBe(DEFAULT_SKIN)
+    expect(modern.label).toBe('Modern')
+    expect(typeof modern.loadStyles).toBe('function')
   })
 
   it('should have required fields for all skins', () => {

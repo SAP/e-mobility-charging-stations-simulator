@@ -16,13 +16,8 @@ export const THEME_STORAGE_KEY = 'ecs-ui-theme'
 export const WH_PER_KWH = 1000
 
 export const ROUTE_NAMES = {
-  ADD_CHARGING_STATIONS: 'add-charging-stations',
-  CHANGE_CONFIGURATION: 'change-configuration',
   CHARGING_STATIONS: 'charging-stations',
   NOT_FOUND: 'not-found',
-  SET_SUPERVISION_URL: 'set-supervision-url',
-  SHOW_DETAILS: 'show-details',
-  START_TRANSACTION: 'start-transaction',
 } as const
 
 export const SHARED_TOGGLE_BUTTON_KEY_PREFIX = 'shared-toggle-button-'

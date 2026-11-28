@@ -157,10 +157,9 @@ Default: `tokyo-night-storm`. To add a theme, create a CSS file in this director
 
 Set `skin` in `config.json` to select the default UI layout. Users can switch skins at runtime using the selector in the top bar.
 
-| Skin      | Layout                                            |
-| --------- | ------------------------------------------------- |
-| `classic` | Table-based rows with a sticky sidebar for forms. |
-| `modern`  | Responsive card grid with modal dialogs.          |
+| Skin     | Layout                                   |
+| ------- | ---------------------------------------- |
+| `modern` | Responsive card grid with modal dialogs. |
 
 Default: `modern`. To add a skin, create `src/skins/<name>/`, implement a root layout component, and register it in `src/skins/registry.ts`.
 

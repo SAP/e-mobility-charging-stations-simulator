@@ -23,7 +23,7 @@ import { skins } from '@/skins/registry.js'
 
 defineEmits<{ retry: [] }>()
 
-const defaultSkinLabel = skins.find(s => s.id === DEFAULT_SKIN)?.label ?? 'Default'
+const defaultSkinLabel = skins.find(s => (s.id as string) === DEFAULT_SKIN)?.label ?? 'Default'
 
 /** Resets to default skin with reload loop protection. Counter is reset by `useSkin.switchSkin` on successful load. */
 function resetToDefault(): void {
