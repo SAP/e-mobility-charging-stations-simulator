@@ -11,15 +11,15 @@ import { skins } from '@/skins/registry.js'
 vi.mock('@/skins/registry.js', () => ({
   skins: [
     {
-      description: 'Responsive card grid with modal dialogs.',
       id: 'modern',
       label: 'Modern',
+      loadLayout: vi.fn().mockResolvedValue({ default: { name: 'StubLayout' } }),
       loadStyles: vi.fn().mockResolvedValue(undefined),
     },
     {
-      description: 'Test fixture skin used to exercise the multi-skin switch logic.',
       id: 'test-fixture',
       label: 'Test Fixture',
+      loadLayout: vi.fn().mockResolvedValue({ default: { name: 'StubLayout' } }),
       loadStyles: vi.fn().mockResolvedValue(undefined),
     },
   ],

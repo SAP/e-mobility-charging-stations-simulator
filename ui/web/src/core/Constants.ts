@@ -3,6 +3,8 @@ import { type SKIN_IDS, type THEME_IDS } from 'ui-common'
 // Local UI project constants
 
 export const ASYNC_COMPONENT_DELAY_MS = 200
+// Pinned default — SKIN_IDS (ui/common/src/config/schema.ts) is the source of truth;
+// registry.test.ts asserts DEFAULT_SKIN === 'modern' and its presence in the registry.
 export const DEFAULT_SKIN: (typeof SKIN_IDS)[number] = 'modern'
 export const DEFAULT_THEME: (typeof THEME_IDS)[number] = 'tokyo-night-storm'
 export const ASYNC_COMPONENT_TIMEOUT_MS = 10_000

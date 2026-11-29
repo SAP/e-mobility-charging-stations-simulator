@@ -123,7 +123,7 @@ The `uiServer` field accepts an array to connect to multiple simulator instances
 
 | Field                     | Type                    | Required | Description                               |
 | ------------------------- | ----------------------- | -------- | ----------------------------------------- |
-| `skin`                    | `string`                | No       | Skin name (default: `modern`)             |
+| `skin`                    | `"modern"` (see `SKIN_IDS`) | No       | Skin name (default: `modern`)             |
 | `theme`                   | `string`                | No       | Theme name (default: `tokyo-night-storm`) |
 | `host`                    | `string`                | Yes      | Simulator UI server hostname              |
 | `port`                    | `number`                | Yes      | Simulator UI server port                  |
@@ -156,6 +156,8 @@ Default: `tokyo-night-storm`. To add a theme, create a CSS file in this director
 ## Skins
 
 Set `skin` in `config.json` to select the default UI layout. Users can switch skins at runtime using the selector in the top bar (shown only when multiple skins are registered).
+
+The legacy `classic` skin was removed; if `config.json` or the stored `ecs-ui-skin` value carries the removed value, it is rewritten to `modern` at bootstrap with a console warning.
 
 | Skin     | Layout                                   |
 | -------- | ---------------------------------------- |

@@ -49,7 +49,7 @@ let classicSkinWarningEmitted = false
 const warnClassicSkinRemoved = (): void => {
   if (classicSkinWarningEmitted) return
   classicSkinWarningEmitted = true
-  console.warn(`[useSkin] The 'classic' skin was removed; falling back to '${DEFAULT_SKIN}'`)
+  console.warn(`[main] The 'classic' skin was removed; falling back to '${DEFAULT_SKIN}'`)
 }
 
 const initializeApp = async (app: AppType, config: ConfigurationData): Promise<void> => {
@@ -81,7 +81,7 @@ const initializeApp = async (app: AppType, config: ConfigurationData): Promise<v
   const initialSkin = storedSkin !== '' ? storedSkin : (config.skin ?? DEFAULT_SKIN)
   const switched = await switchSkin(initialSkin)
   if (!switched && initialSkin !== DEFAULT_SKIN) {
-    console.warn(`[useSkin] Failed to load skin '${initialSkin}', falling back to default`)
+    console.warn(`[main] Failed to load skin '${initialSkin}', falling back to default`)
     setToLocalStorage<string>(SKIN_STORAGE_KEY, DEFAULT_SKIN)
     await switchSkin(DEFAULT_SKIN)
   }
