@@ -36,8 +36,6 @@ vi.mock('@/shared/composables/useSkin.js', async importOriginal => {
     useSkin: () => ({
       activeSkinId: readonly(ref<(typeof SKIN_IDS)[number]>('modern')),
       availableSkins: mockSkins,
-      isSwitching: readonly(ref(false)),
-      lastError: readonly(ref(null)),
       switchSkin: switchSkinMock,
     }),
   }

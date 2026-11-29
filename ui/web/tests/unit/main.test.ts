@@ -242,6 +242,17 @@ describe('main bootstrap', () => {
     expect(localStorage.getItem(SKIN_STORAGE_KEY)).toBe(JSON.stringify('modern'))
   })
 
+  it('should still mount the app when switchSkin resolves false', async () => {
+    mocks.switchSkin.mockResolvedValueOnce(false)
+    const uiServer = createUIServerConfig({ host: DEFAULT_HOST, port: DEFAULT_PORT })
+    stubFetch({ skin: 'modern', theme: 'tokyo-night-storm', uiServer })
+
+    await bootstrapApp()
+
+    expect(mocks.switchSkin).toHaveBeenCalledWith('modern')
+    expect(mocks.app.mount).toHaveBeenCalledWith('#app')
+  })
+
   it('should warn once when config and storage both carry the classic skin', async () => {
     setToLocalStorage(SKIN_STORAGE_KEY, 'classic')
     stubFetch({ skin: 'classic', theme: 'tokyo-night-storm', uiServer: createUIServerConfig() })

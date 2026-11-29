@@ -4,7 +4,7 @@ import type {
   UIServerConfigurationSection,
 } from 'ui-common'
 
-import { configurationSchema, SKIN_IDS } from 'ui-common'
+import { configurationSchema } from 'ui-common'
 import { type App as AppType, type Component, createApp, shallowRef } from 'vue'
 
 import App from '@/App.vue'
@@ -27,6 +27,7 @@ import {
 import { router } from '@/router/index.js'
 import { useSkin } from '@/shared/composables/useSkin.js'
 import { useTheme } from '@/shared/composables/useTheme.js'
+import { isRegisteredSkin } from '@/skins/registry.js'
 
 import 'vue-toast-notification/dist/theme-bootstrap.css'
 
@@ -58,14 +59,6 @@ const warnSkinRemovedOrUnknown = (skinId: string): void => {
     console.warn(`[main] Skin '${skinId}' is not registered; falling back to '${DEFAULT_SKIN}'`)
   }
 }
-
-/**
- * Whether the skin id is registered and configurable.
- * @param skinId - The skin id to check
- * @returns Whether the id is registered
- */
-const isRegisteredSkin = (skinId: string): boolean =>
-  (SKIN_IDS as readonly string[]).includes(skinId)
 
 const initializeApp = async (app: AppType, config: ConfigurationData): Promise<void> => {
   app.config.errorHandler = (error, instance, info) => {

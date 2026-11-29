@@ -31,3 +31,11 @@ export const skins: readonly SkinDefinition[] = [
     loadStyles: () => import('@/skins/modern/modern.css'),
   },
 ] as const
+
+/**
+ * Checks whether the skin id is registered.
+ * @param id - The skin id to check
+ * @returns Whether the id is registered and configurable
+ */
+export const isRegisteredSkin = (id: string): id is (typeof SKIN_IDS)[number] =>
+  skins.some(s => s.id === id)
