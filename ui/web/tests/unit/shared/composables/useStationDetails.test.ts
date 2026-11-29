@@ -1,7 +1,7 @@
 /**
  * @file Tests for useStationDetails composable
  * @description Store resolution by hash id and derivation of the read-only detail
- *   sections + OCPP configuration rows shared by both skins.
+ *   sections + OCPP configuration rows shared across skins.
  */
 import { mount } from '@vue/test-utils'
 import { type ChargingStationData } from 'ui-common'

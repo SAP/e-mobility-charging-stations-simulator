@@ -1,4 +1,3 @@
-import { h } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
 
 import { ROUTE_NAMES } from '@/core/index.js'
@@ -20,17 +19,7 @@ export const router = createRouter({
       path: '/',
     },
     {
-      component: {
-        render: () =>
-          h(
-            'p',
-            {
-              style:
-                'padding: var(--spacing-md, 1rem); text-align: center; color: var(--color-text, inherit)',
-            },
-            '404 — Page not found'
-          ),
-      },
+      component: PassthroughRoute,
       name: ROUTE_NAMES.NOT_FOUND,
       path: '/:pathMatch(.*)*',
     },

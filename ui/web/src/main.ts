@@ -41,6 +41,17 @@ import './assets/themes/teal-dark.css'
 import './assets/themes/teal-light.css'
 import './assets/themes/tokyo-night-storm.css'
 
+// Tracks whether the legacy 'classic' skin warning has already been emitted this
+// bootstrap — both config and storage can carry the removed value.
+let classicSkinWarningEmitted = false
+
+/** Warns once per bootstrap about the removed classic skin. */
+const warnClassicSkinRemoved = (): void => {
+  if (classicSkinWarningEmitted) return
+  classicSkinWarningEmitted = true
+  console.warn(`[useSkin] The 'classic' skin was removed; falling back to '${DEFAULT_SKIN}'`)
+}
+
 const initializeApp = async (app: AppType, config: ConfigurationData): Promise<void> => {
   app.config.errorHandler = (error, instance, info) => {
     console.error('Error:', error)
@@ -59,7 +70,7 @@ const initializeApp = async (app: AppType, config: ConfigurationData): Promise<v
   // Normalize removed skin values stored in localStorage before bootstrapping.
   let storedSkin = getFromLocalStorage<string>(SKIN_STORAGE_KEY, '')
   if (storedSkin === 'classic') {
-    console.warn(`[useSkin] The 'classic' skin was removed; falling back to '${DEFAULT_SKIN}'`)
+    warnClassicSkinRemoved()
     setToLocalStorage<string>(SKIN_STORAGE_KEY, DEFAULT_SKIN)
     storedSkin = DEFAULT_SKIN
   }
@@ -122,7 +133,7 @@ const normalizeLegacySkin = (rawConfig: unknown): unknown => {
   }
   const config = rawConfig as Record<string, unknown>
   if (config.skin !== 'classic') return rawConfig
-  console.warn(`[useSkin] The 'classic' skin was removed; falling back to '${DEFAULT_SKIN}'`)
+  warnClassicSkinRemoved()
   return { ...config, skin: DEFAULT_SKIN }
 }
 

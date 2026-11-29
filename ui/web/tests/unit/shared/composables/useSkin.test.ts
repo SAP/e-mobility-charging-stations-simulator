@@ -48,7 +48,7 @@ describe('useSkin', () => {
   it('should return availableSkins array with 2 entries', () => {
     const { availableSkins: skinsList } = useSkin()
     expect(skinsList.length).toBe(2)
-    expect(skinsList.map(s => s.id)).toEqual(['modern', 'test-fixture'])
+    expect(skinsList.map(s => s.id).sort()).toEqual(['modern', 'test-fixture'])
   })
 
   it('should return switchSkin function', () => {

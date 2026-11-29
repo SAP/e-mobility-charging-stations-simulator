@@ -11,6 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vite
 
 import type * as CoreIndexModule from '@/core/index.js'
 
+import { setToLocalStorage, SKIN_STORAGE_KEY } from '@/core/index.js'
+
 import { createUIServerConfig } from './constants.js'
 
 const mocks = vi.hoisted(() => {
@@ -193,7 +195,7 @@ describe('main bootstrap', () => {
   })
 
   it('should normalize a stored legacy classic skin with a warning', async () => {
-    localStorage.setItem('ecs-ui-skin', '"classic"')
+    setToLocalStorage(SKIN_STORAGE_KEY, 'classic')
     stubFetch({ skin: 'modern', theme: 'tokyo-night-storm', uiServer: createUIServerConfig() })
     await bootstrapApp()
 
@@ -203,6 +205,19 @@ describe('main bootstrap', () => {
 
     expect(mocks.switchSkin).toHaveBeenCalledWith('modern')
     expect(mocks.switchSkin).not.toHaveBeenCalledWith('classic')
-    expect(localStorage.getItem('ecs-ui-skin')).toBe('"modern"')
+    expect(localStorage.getItem(SKIN_STORAGE_KEY)).toBe(JSON.stringify('modern'))
+  })
+
+  it('should warn once when config and storage both carry the classic skin', async () => {
+    setToLocalStorage(SKIN_STORAGE_KEY, 'classic')
+    stubFetch({ skin: 'classic', theme: 'tokyo-night-storm', uiServer: createUIServerConfig() })
+    await bootstrapApp()
+
+    const warnings = warnSpy.mock.calls.map(call => String(call[0]))
+    const classicWarnings = warnings.filter(msg => msg.includes('classic'))
+    expect(classicWarnings).toHaveLength(1)
+
+    expect(mocks.switchSkin).toHaveBeenCalledWith('modern')
+    expect(localStorage.getItem(SKIN_STORAGE_KEY)).toBe(JSON.stringify('modern'))
   })
 })
