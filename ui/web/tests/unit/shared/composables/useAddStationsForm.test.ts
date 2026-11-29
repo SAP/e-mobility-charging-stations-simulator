@@ -11,7 +11,6 @@ const mockAddChargingStations = vi.fn().mockResolvedValue({ status: 'success' })
 const mockTemplates = ref(['template1.json', 'template2.json'])
 
 vi.mock('@/core/index.js', () => ({
-  resetToggleButtonState: vi.fn(),
   useTemplates: () => mockTemplates,
   useUIClient: () => ({
     addChargingStations: mockAddChargingStations,

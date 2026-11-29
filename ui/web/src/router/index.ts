@@ -9,7 +9,7 @@ const PassthroughRoute = { render: () => null } as const
 /**
  * Routes serve the skin layout, which renders content directly.
  * The home route (`/`) renders null — layout components handle all rendering.
- * Unknown routes render a 404 placeholder and are redirected home by the beforeEach hook.
+ * Unknown routes are redirected home by the beforeEach hook.
  */
 export const router = createRouter({
   history: createWebHistory(),

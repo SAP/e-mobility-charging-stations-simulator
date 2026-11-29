@@ -8,7 +8,7 @@ Vue.js dashboard for monitoring and controlling the e-mobility charging stations
 
 ![Web UI](./src/assets/screenshot.png)
 
-1. The top bar lets you switch between UI servers, start/stop the simulator, add charging stations, and select themes and skins.
+1. The top bar lets you switch between UI servers, start/stop the simulator, add charging stations, and select themes.
 2. Each charging station is a card with status indicators, connector details, and actions: start, stop, open/close connection, start/stop transaction, show details, change configuration, and more.
 
 ## Table of contents
@@ -155,13 +155,13 @@ Default: `tokyo-night-storm`. To add a theme, create a CSS file in this director
 
 ## Skins
 
-Set `skin` in `config.json` to select the default UI layout. Users can switch skins at runtime using the selector in the top bar.
+Set `skin` in `config.json` to select the default UI layout. Users can switch skins at runtime using the selector in the top bar (shown only when multiple skins are registered).
 
 | Skin     | Layout                                   |
 | -------- | ---------------------------------------- |
 | `modern` | Responsive card grid with modal dialogs. |
 
-Default: `modern`. To add a skin, create `src/skins/<name>/`, implement a root layout component, and register it in `src/skins/registry.ts`.
+Default: `modern`. To add a skin, create `src/skins/<name>/`, implement a root layout component, and register it in `src/skins/registry.ts` and add the id to `SKIN_IDS` in `ui/common/src/config/schema.ts` (the single source of truth).
 
 ## Getting started
 

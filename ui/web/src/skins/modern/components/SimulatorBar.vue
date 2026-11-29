@@ -66,6 +66,7 @@
         </option>
       </select>
       <select
+        v-if="skinList.length > 1"
         :value="activeSkinId"
         class="modern-bar__select"
         aria-label="Skin"

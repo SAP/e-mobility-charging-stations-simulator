@@ -111,12 +111,10 @@ const normalizeLegacySkin = (rawConfig: unknown): unknown => {
   if (rawConfig == null || typeof rawConfig !== 'object' || Array.isArray(rawConfig)) {
     return rawConfig
   }
-  const { skin, ...rest } = rawConfig as Record<string, unknown>
-  if (skin === 'classic') {
-    console.warn(`[useSkin] The 'classic' skin was removed; falling back to '${DEFAULT_SKIN}'`)
-    return { ...rest, skin: DEFAULT_SKIN }
-  }
-  return rawConfig
+  const config = rawConfig as Record<string, unknown>
+  if (config.skin !== 'classic') return rawConfig
+  console.warn(`[useSkin] The 'classic' skin was removed; falling back to '${DEFAULT_SKIN}'`)
+  return { ...config, skin: DEFAULT_SKIN }
 }
 
 const bootstrap = async (): Promise<void> => {

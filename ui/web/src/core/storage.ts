@@ -1,4 +1,3 @@
-import { SHARED_TOGGLE_BUTTON_KEY_PREFIX, TOGGLE_BUTTON_KEY_PREFIX } from './Constants.js'
 import { isDev } from './env.js'
 
 export const getFromLocalStorage = <T>(key: string, defaultValue: T): T => {
@@ -38,14 +37,6 @@ export const deleteFromLocalStorage = (key: string): void => {
   }
 }
 
-export const getLocalStorage = (): Storage => {
-  try {
-    return localStorage
-  } catch {
-    throw new Error('localStorage is not available')
-  }
-}
-
 /**
  * Deletes all localStorage entries whose key includes the given pattern.
  * @param pattern - Substring to match against localStorage keys
@@ -61,16 +52,4 @@ export const deleteLocalStorageByKeyPattern = (pattern: string): void => {
       console.debug(`[localStorage] Failed to delete keys matching '${pattern}'`)
     }
   }
-}
-
-/**
- * Resets the state of a toggle button by removing its entry from localStorage.
- * @param id - The identifier of the toggle button
- * @param shared - Whether the toggle button is shared
- */
-export const resetToggleButtonState = (id: string, shared = false): void => {
-  const key = shared
-    ? `${SHARED_TOGGLE_BUTTON_KEY_PREFIX}${id}`
-    : `${TOGGLE_BUTTON_KEY_PREFIX}${id}`
-  deleteFromLocalStorage(key)
 }
