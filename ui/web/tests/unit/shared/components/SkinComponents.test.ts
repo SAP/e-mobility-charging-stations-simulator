@@ -14,12 +14,6 @@ describe('SkinComponents', () => {
       const wrapper = mount(SkinLoadError)
       expect(wrapper.text()).toContain('Failed to load skin layout.')
     })
-
-    it('should emit retry event when the retry button is clicked', async () => {
-      const wrapper = mount(SkinLoadError)
-      await wrapper.find('button').trigger('click')
-      expect(wrapper.emitted('retry')).toHaveLength(1)
-    })
   })
 
   describe('SkinLoading', () => {

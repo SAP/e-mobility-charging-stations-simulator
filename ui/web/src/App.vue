@@ -31,12 +31,6 @@ import { skins } from '@/skins/registry.js'
 
 const { activeSkinId } = useSkin()
 
-watch(activeSkinId, id => {
-  if (!skinLayoutMap.has(id)) {
-    console.warn(`[App] Skin '${id}' not found in layout map, falling back to default`)
-  }
-})
-
 const skinLayoutMap = new Map(
   skins.map(s => [
     s.id,
@@ -51,6 +45,12 @@ const skinLayoutMap = new Map(
     ),
   ])
 )
+
+watch(activeSkinId, id => {
+  if (!skinLayoutMap.has(id)) {
+    console.warn(`[App] Skin '${id}' not found in layout map, falling back to default`)
+  }
+})
 
 const activeSkinLayout = computed(
   () => skinLayoutMap.get(activeSkinId.value) ?? skinLayoutMap.values().next().value

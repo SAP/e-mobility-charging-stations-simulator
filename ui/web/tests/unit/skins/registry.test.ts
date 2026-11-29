@@ -2,6 +2,7 @@
  * @file Tests for skin registry
  * @description Tests for the skin registry exports and structure.
  */
+import { SKIN_IDS } from 'ui-common'
 import { describe, expect, it } from 'vitest'
 
 import { DEFAULT_SKIN } from '@/core/index.js'
@@ -12,15 +13,26 @@ describe('registry', () => {
     expect(DEFAULT_SKIN).toBe('modern')
   })
 
-  it('should export skins array with exactly 1 entry', () => {
-    expect(skins.length).toBe(1)
+  it('should export at least one skin', () => {
+    expect(skins.length).toBeGreaterThanOrEqual(1)
   })
 
-  it('should include modern skin', () => {
-    const modern = skins[0]
-    expect(modern.id).toBe(DEFAULT_SKIN)
-    expect(modern.label).toBe('Modern')
-    expect(typeof modern.loadStyles).toBe('function')
+  it('should include the default skin', () => {
+    expect(skins.map(s => s.id)).toContain(DEFAULT_SKIN)
+  })
+
+  it('should only register ids present in SKIN_IDS', () => {
+    const known = new Set<string>(SKIN_IDS)
+    for (const skin of skins) {
+      expect(known.has(skin.id)).toBe(true)
+    }
+  })
+
+  it('should register every SKIN_IDS id', () => {
+    const registered = new Set(skins.map(s => s.id))
+    for (const id of SKIN_IDS) {
+      expect(registered.has(id)).toBe(true)
+    }
   })
 
   it('should have required fields for all skins', () => {

@@ -2,7 +2,7 @@
  * @file stationDetails.ts
  * @description Pure utility functions building the read-only "Show details" view model
  * from `ChargingStationData`. These are not Vue composables (no reactive state) — they are
- * pure utility functions consumed by both skins via the shared layer, so field selection,
+ * pure utility functions consumed via the shared layer, so field selection,
  * ordering, labelling and formatting stay single-sourced.
  *
  * Security invariant: `supervisionPassword` is always masked (never rendered raw); the

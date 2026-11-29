@@ -1,9 +1,10 @@
-import type { SKIN_IDS } from 'ui-common'
-
 /**
  * @file Tests for modern SimulatorBar
  * @description Server switcher, simulator state display, action buttons.
  */
+
+import type { SKIN_IDS } from 'ui-common'
+
 import { mount } from '@vue/test-utils'
 import { THEME_IDS } from 'ui-common'
 import { afterEach, describe, expect, it, vi } from 'vitest'

@@ -56,13 +56,22 @@ const initializeApp = async (app: AppType, config: ConfigurationData): Promise<v
   switchTheme(storedTheme)
 
   const { switchSkin } = useSkin()
-  if (getFromLocalStorage<string>(SKIN_STORAGE_KEY, '') === '' && config.skin != null) {
-    setToLocalStorage<string>(SKIN_STORAGE_KEY, config.skin)
+  // Normalize removed skin values stored in localStorage before bootstrapping.
+  let storedSkin = getFromLocalStorage<string>(SKIN_STORAGE_KEY, '')
+  if (storedSkin === 'classic') {
+    console.warn(`[useSkin] The 'classic' skin was removed; falling back to '${DEFAULT_SKIN}'`)
+    setToLocalStorage<string>(SKIN_STORAGE_KEY, DEFAULT_SKIN)
+    storedSkin = DEFAULT_SKIN
   }
-  const initialSkin = getFromLocalStorage<string>(SKIN_STORAGE_KEY, config.skin ?? DEFAULT_SKIN)
+  if (storedSkin === '' && config.skin != null) {
+    setToLocalStorage<string>(SKIN_STORAGE_KEY, config.skin)
+    storedSkin = config.skin
+  }
+  const initialSkin = storedSkin !== '' ? storedSkin : (config.skin ?? DEFAULT_SKIN)
   const switched = await switchSkin(initialSkin)
   if (!switched && initialSkin !== DEFAULT_SKIN) {
     console.warn(`[useSkin] Failed to load skin '${initialSkin}', falling back to default`)
+    setToLocalStorage<string>(SKIN_STORAGE_KEY, DEFAULT_SKIN)
     await switchSkin(DEFAULT_SKIN)
   }
 

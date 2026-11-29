@@ -20,7 +20,7 @@ export interface StationDetailsView {
 /**
  * Resolves a charging station from the store by hash id and derives its "Show details"
  * view model: detail sections, the OCPP configuration rows for display, and the visible
- * configuration keys the change-configuration form operates on. Shared by both skins so the
+ * configuration keys the change-configuration form operates on. Shared across skins so the
  * reactive lookup and view-model wiring stay single-sourced. The view stays reactive to
  * store updates and degrades to `undefined`/empty when the station is removed.
  * @param hashId - The charging station hash identifier

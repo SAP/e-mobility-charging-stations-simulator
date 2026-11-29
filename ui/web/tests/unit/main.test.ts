@@ -1,9 +1,10 @@
-import type * as VueModule from 'vue'
-
 /**
  * @file Tests for main.ts bootstrap
  * @description Verifies the legacy-skin normalization, config validation, and app bootstrap.
  */
+
+import type * as VueModule from 'vue'
+
 import { flushPromises } from '@vue/test-utils'
 import { DEFAULT_HOST, DEFAULT_PORT } from 'ui-common'
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
@@ -189,5 +190,19 @@ describe('main bootstrap', () => {
     expect(mocks.getInstance).not.toHaveBeenCalled()
     expect(mocks.app.provide).not.toHaveBeenCalled()
     expect(mocks.app.mount).not.toHaveBeenCalled()
+  })
+
+  it('should normalize a stored legacy classic skin with a warning', async () => {
+    localStorage.setItem('ecs-ui-skin', '"classic"')
+    stubFetch({ skin: 'modern', theme: 'tokyo-night-storm', uiServer: createUIServerConfig() })
+    await bootstrapApp()
+
+    const warnings = warnSpy.mock.calls.map(call => String(call[0]))
+    const classicWarnings = warnings.filter(msg => msg.includes('classic'))
+    expect(classicWarnings).toHaveLength(1)
+
+    expect(mocks.switchSkin).toHaveBeenCalledWith('modern')
+    expect(mocks.switchSkin).not.toHaveBeenCalledWith('classic')
+    expect(localStorage.getItem('ecs-ui-skin')).toBe('"modern"')
   })
 })
