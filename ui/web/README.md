@@ -121,20 +121,20 @@ The `uiServer` field accepts an array to connect to multiple simulator instances
 
 ### Configuration reference
 
-| Field                     | Type                    | Required | Description                               |
-| ------------------------- | ----------------------- | -------- | ----------------------------------------- |
+| Field                     | Type                        | Required | Description                               |
+| ------------------------- | --------------------------- | -------- | ----------------------------------------- |
 | `skin`                    | `"modern"` (see `SKIN_IDS`) | No       | Skin name (default: `modern`)             |
-| `theme`                   | `string`                | No       | Theme name (default: `tokyo-night-storm`) |
-| `host`                    | `string`                | Yes      | Simulator UI server hostname              |
-| `port`                    | `number`                | Yes      | Simulator UI server port                  |
-| `protocol`                | `"ui"`                  | Yes      | WebSocket subprotocol                     |
-| `version`                 | `"0.0.1"`               | Yes      | Protocol version                          |
-| `name`                    | `string`                | No       | Display name for server selection         |
-| `secure`                  | `boolean`               | No       | Use `wss://` instead of `ws://`           |
-| `authentication.enabled`  | `boolean`               | No       | Enable authentication                     |
-| `authentication.type`     | `"protocol-basic-auth"` | No       | Authentication method                     |
-| `authentication.username` | `string`                | No       | Basic auth username                       |
-| `authentication.password` | `string`                | No       | Basic auth password                       |
+| `theme`                   | `string`                    | No       | Theme name (default: `tokyo-night-storm`) |
+| `host`                    | `string`                    | Yes      | Simulator UI server hostname              |
+| `port`                    | `number`                    | Yes      | Simulator UI server port                  |
+| `protocol`                | `"ui"`                      | Yes      | WebSocket subprotocol                     |
+| `version`                 | `"0.0.1"`                   | Yes      | Protocol version                          |
+| `name`                    | `string`                    | No       | Display name for server selection         |
+| `secure`                  | `boolean`                   | No       | Use `wss://` instead of `ws://`           |
+| `authentication.enabled`  | `boolean`                   | No       | Enable authentication                     |
+| `authentication.type`     | `"protocol-basic-auth"`     | No       | Authentication method                     |
+| `authentication.username` | `string`                    | No       | Basic auth username                       |
+| `authentication.password` | `string`                    | No       | Basic auth password                       |
 
 ## Theming
 

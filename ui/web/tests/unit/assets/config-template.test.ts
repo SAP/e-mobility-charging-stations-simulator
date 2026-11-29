@@ -10,9 +10,7 @@ import { describe, expect, it } from 'vitest'
 
 describe('config template', () => {
   it('should validate the bundled ui/web config template', () => {
-    const raw = JSON.parse(
-      readFileSync('src/assets/config-template.json', 'utf8')
-    ) as unknown
+    const raw = JSON.parse(readFileSync('src/assets/config-template.json', 'utf8')) as unknown
 
     const result = configurationSchema.safeParse(raw)
 
