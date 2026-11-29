@@ -208,22 +208,38 @@ describe('main bootstrap', () => {
     expect(localStorage.getItem(SKIN_STORAGE_KEY)).toBe(JSON.stringify('modern'))
   })
 
-  it('should fall back to the default skin when the stored skin is unknown', async () => {
+  it('should normalize an unknown stored skin and warn once', async () => {
     setToLocalStorage(SKIN_STORAGE_KEY, 'junk-skin')
     stubFetch({ skin: 'modern', theme: 'tokyo-night-storm', uiServer: createUIServerConfig() })
-    mocks.switchSkin.mockResolvedValueOnce(false)
 
     await bootstrapApp()
 
-    expect(mocks.switchSkin).toHaveBeenCalledWith('junk-skin')
+    expect(mocks.switchSkin).toHaveBeenCalledTimes(1)
     expect(mocks.switchSkin).toHaveBeenCalledWith('modern')
+    expect(mocks.switchSkin).not.toHaveBeenCalledWith('junk-skin')
 
     const warnings = warnSpy.mock.calls.map(call => String(call[0]))
-    const failedLoads = warnings.filter(msg => msg.includes('Failed to load skin'))
-    expect(failedLoads).toHaveLength(1)
+    const skinWarnings = warnings.filter(msg => msg.includes('junk-skin'))
+    expect(skinWarnings).toHaveLength(1)
 
     expect(localStorage.getItem(SKIN_STORAGE_KEY)).toBe(JSON.stringify('modern'))
     expect(mocks.app.mount).toHaveBeenCalledWith('#app')
+  })
+
+  it('should heal an unknown stored skin silently when config carries classic', async () => {
+    setToLocalStorage(SKIN_STORAGE_KEY, 'junk-skin')
+    stubFetch({ skin: 'classic', theme: 'tokyo-night-storm', uiServer: createUIServerConfig() })
+
+    await bootstrapApp()
+
+    const warnings = warnSpy.mock.calls.map(call => String(call[0]))
+    const skinWarnings = warnings.filter(
+      msg => msg.includes('classic') || msg.includes('junk-skin')
+    )
+    expect(skinWarnings).toHaveLength(1)
+
+    expect(mocks.switchSkin).toHaveBeenCalledWith('modern')
+    expect(localStorage.getItem(SKIN_STORAGE_KEY)).toBe(JSON.stringify('modern'))
   })
 
   it('should warn once when config and storage both carry the classic skin', async () => {

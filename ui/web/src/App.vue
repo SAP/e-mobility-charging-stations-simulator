@@ -21,7 +21,7 @@
 </template>
 
 <script setup lang="ts">
-import { type Component, computed, defineAsyncComponent, markRaw } from 'vue'
+import { type Component, computed, defineAsyncComponent, markRaw, watch } from 'vue'
 
 import { ASYNC_COMPONENT_DELAY_MS, ASYNC_COMPONENT_TIMEOUT_MS, DEFAULT_SKIN } from '@/core/index.js'
 import SkinLoadError from '@/shared/components/SkinLoadError.vue'
@@ -45,6 +45,12 @@ const skinLayoutMap = new Map(
     ),
   ])
 )
+
+watch(activeSkinId, id => {
+  if (!skinLayoutMap.has(id)) {
+    console.warn(`[App] Skin '${id}' not found in layout map, falling back to '${DEFAULT_SKIN}'`)
+  }
+})
 
 const activeSkinLayout = computed(
   () => skinLayoutMap.get(activeSkinId.value) ?? skinLayoutMap.get(DEFAULT_SKIN)

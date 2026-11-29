@@ -4,7 +4,7 @@ import type {
   UIServerConfigurationSection,
 } from 'ui-common'
 
-import { configurationSchema } from 'ui-common'
+import { configurationSchema, SKIN_IDS } from 'ui-common'
 import { type App as AppType, type Component, createApp, shallowRef } from 'vue'
 
 import App from '@/App.vue'
@@ -41,16 +41,31 @@ import './assets/themes/teal-dark.css'
 import './assets/themes/teal-light.css'
 import './assets/themes/tokyo-night-storm.css'
 
-// Tracks whether the legacy 'classic' skin warning has already been emitted this
-// bootstrap — both config and storage can carry the removed value.
-let classicSkinWarningEmitted = false
+// Tracks whether the skin warning has already been emitted this bootstrap — both
+// config and storage can carry an unregistered value.
+let skinWarningEmitted = false
 
-/** Warns once per bootstrap about the removed classic skin. */
-const warnClassicSkinRemoved = (): void => {
-  if (classicSkinWarningEmitted) return
-  classicSkinWarningEmitted = true
-  console.warn(`[main] The 'classic' skin was removed; falling back to '${DEFAULT_SKIN}'`)
+/**
+ * Warns once per bootstrap about a skin that is not registered, naming the value.
+ * @param skinId - The unknown or removed skin value
+ */
+const warnSkinRemovedOrUnknown = (skinId: string): void => {
+  if (skinWarningEmitted) return
+  skinWarningEmitted = true
+  if (skinId === 'classic') {
+    console.warn(`[main] The 'classic' skin was removed; falling back to '${DEFAULT_SKIN}'`)
+  } else {
+    console.warn(`[main] Skin '${skinId}' is not registered; falling back to '${DEFAULT_SKIN}'`)
+  }
 }
+
+/**
+ * Whether the skin id is registered and configurable.
+ * @param skinId - The skin id to check
+ * @returns Whether the id is registered
+ */
+const isRegisteredSkin = (skinId: string): boolean =>
+  (SKIN_IDS as readonly string[]).includes(skinId)
 
 const initializeApp = async (app: AppType, config: ConfigurationData): Promise<void> => {
   app.config.errorHandler = (error, instance, info) => {
@@ -67,10 +82,10 @@ const initializeApp = async (app: AppType, config: ConfigurationData): Promise<v
   switchTheme(storedTheme)
 
   const { switchSkin } = useSkin()
-  // Normalize removed skin values stored in localStorage before bootstrapping.
+  // Normalize removed or unknown skin values stored in localStorage before bootstrapping.
   let storedSkin = getFromLocalStorage<string>(SKIN_STORAGE_KEY, '')
-  if (storedSkin === 'classic') {
-    warnClassicSkinRemoved()
+  if (storedSkin !== '' && !isRegisteredSkin(storedSkin)) {
+    warnSkinRemovedOrUnknown(storedSkin)
     setToLocalStorage<string>(SKIN_STORAGE_KEY, DEFAULT_SKIN)
     storedSkin = DEFAULT_SKIN
   }
@@ -133,7 +148,7 @@ const normalizeLegacySkin = (rawConfig: unknown): unknown => {
   }
   const config = rawConfig as Record<string, unknown>
   if (config.skin !== 'classic') return rawConfig
-  warnClassicSkinRemoved()
+  warnSkinRemovedOrUnknown('classic')
   return { ...config, skin: DEFAULT_SKIN }
 }
 

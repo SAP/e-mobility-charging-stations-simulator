@@ -14,7 +14,6 @@ export default mergeConfig(
       coverage: {
         exclude: [
           'src/types/**',
-          'src/main.ts',
           'src/**/index.ts',
           'src/shims-vue.d.ts',
           'src/assets/**',
