@@ -28,7 +28,7 @@
     "serve-static": "^2.2.1",
     "ui-common": "workspace:*",
     "vue": "^3.5.46",
-    "vue-router": "^5.5.1",
+    "vue-router": "^5.5.2",
     "vue-toast-notification": "^3.1.3"
   },
   "devDependencies": {
@@ -36,12 +36,12 @@
     "@types/jsdom": "30.0.0",
     "@vitejs/plugin-vue": "6.0.11",
     "@vitejs/plugin-vue-jsx": "5.1.6",
-    "@vitest/coverage-v8": "5.1.1",
+    "@vitest/coverage-v8": "5.1.2",
     "@vue/test-utils": "2.6.0",
     "@vue/tsconfig": "0.9.1",
     "jsdom": "31.0.1",
-    "vite": "8.3.8",
-    "vitest": "5.1.1",
+    "vite": "8.4.0",
+    "vitest": "5.1.2",
     "vue-tsc": "3.3.14"
   }
 }
