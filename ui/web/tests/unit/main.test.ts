@@ -255,7 +255,10 @@ describe('main bootstrap', () => {
 
   it('should heal a corrupted stored skin value even when config omits skin', async () => {
     localStorage.setItem(SKIN_STORAGE_KEY, 'not-valid-json{')
-    stubFetch({ theme: 'tokyo-night-storm', uiServer: createUIServerConfig({ host: DEFAULT_HOST, port: DEFAULT_PORT }) })
+    stubFetch({
+      theme: 'tokyo-night-storm',
+      uiServer: createUIServerConfig({ host: DEFAULT_HOST, port: DEFAULT_PORT }),
+    })
 
     await bootstrapApp()
 

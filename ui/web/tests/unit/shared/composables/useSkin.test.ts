@@ -198,9 +198,10 @@ describe('useSkin', () => {
     if (fixtureMock == null) return
     let rejectLoad!: (e: Error) => void
     vi.mocked(fixtureMock.loadStyles).mockImplementationOnce(
-      () => new Promise<void>((_resolve, reject) => {
-        rejectLoad = reject
-      })
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectLoad = reject
+        })
     )
     localStorage.clear()
     const { activeSkinId, switchSkin } = freshUseSkin()
@@ -224,9 +225,10 @@ describe('useSkin', () => {
     if (fixtureMock == null) return
     let rejectLoad!: (e: Error) => void
     vi.mocked(fixtureMock.loadStyles).mockImplementationOnce(
-      () => new Promise<void>((_resolve, reject) => {
-        rejectLoad = reject
-      })
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectLoad = reject
+        })
     )
     localStorage.clear()
     const { switchSkin } = freshUseSkin()
