@@ -59,7 +59,14 @@ const server = createServer((req, res) => {
       return
     }
 
-    const url = new URL(req.url ?? '/', 'http://localhost')
+    let url
+    try {
+      url = new URL(req.url ?? '/', 'http://localhost')
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' })
+      res.end('Bad Request')
+      return
+    }
 
     // Missing asset (has a file extension): return a real 404 instead of the shell.
     if (assetExtension.test(url.pathname)) {
