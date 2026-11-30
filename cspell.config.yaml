@@ -110,3 +110,6 @@ words:
   - Hsts
   - hsts
   - ocppcentraladdress
+  - nosniff
+  - closedby
+  - closerequest

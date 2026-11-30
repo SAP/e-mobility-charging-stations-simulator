@@ -3,7 +3,7 @@
  * @description Unit tests for ActionButton, StatePill, Modal, and ConfirmDialog components.
  */
 import { mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
 import ActionButton from '@/skins/modern/components/ActionButton.vue'
@@ -103,15 +103,36 @@ describe('SimpleComponents', () => {
   })
 
   describe('Modal', () => {
+    // jsdom does not implement HTMLDialogElement.showModal()/close(). Emulate the
+    // browser so the dialog becomes `open` (focusable) and the native events fire —
+    // this is what a real browser does when the native modal opens.
+    const originalShowModal = (HTMLDialogElement.prototype as { showModal?: unknown }).showModal
+    const originalClose = (HTMLDialogElement.prototype as { close?: unknown }).close
+    let mockClose: ReturnType<typeof vi.fn>
+    beforeEach(() => {
+      ;(HTMLDialogElement.prototype as { showModal: () => void }).showModal = function showModal (
+        this: HTMLDialogElement
+      ) {
+        this.setAttribute('open', '')
+      }
+      mockClose = vi.fn(function close (this: HTMLDialogElement) {
+        this.removeAttribute('open')
+        this.dispatchEvent(new CloseEvent('close'))
+      })
+      ;(HTMLDialogElement.prototype as { close: () => void }).close = mockClose as () => void
+    })
+
     afterEach(() => {
+      ;(HTMLDialogElement.prototype as { showModal?: unknown }).showModal = originalShowModal
+      ;(HTMLDialogElement.prototype as { close?: unknown }).close = originalClose
       document.body.innerHTML = ''
     })
 
     /**
-     * @param props modal props
-     * @param props.closeOnBackdrop whether clicking the backdrop closes the modal
-     * @param props.title modal title text
-     * @returns mounted wrapper
+     * @param props - Optional props to override defaults
+     * @param props.closeOnBackdrop - Whether clicking the backdrop closes the modal
+     * @param props.title - Modal title text
+     * @returns Mounted component wrapper
      */
     function mountModal (props: { closeOnBackdrop?: boolean; title?: string } = {}) {
       return mount(Modal, {
@@ -124,7 +145,7 @@ describe('SimpleComponents', () => {
       })
     }
 
-    it('should render the title and slot content in body', async () => {
+    it('should render the title and slot content', async () => {
       const wrapper = mountModal()
       await nextTick()
       expect(document.body.textContent).toContain('Hello')
@@ -140,6 +161,33 @@ describe('SimpleComponents', () => {
       wrapper.unmount()
     })
 
+    it('should use a native <dialog> with aria-labelledby', async () => {
+      const wrapper = mountModal()
+      await nextTick()
+      const dialog = document.body.querySelector('dialog.modern-modal')
+      expect(dialog).not.toBeNull()
+      expect(dialog?.getAttribute('aria-labelledby')).toBeTruthy()
+      expect(dialog?.getAttribute('aria-modal')).toBeNull()
+      expect(dialog?.getAttribute('data-modal-close')).toBeNull()
+      wrapper.unmount()
+    })
+
+    it('should map closeOnBackdrop to closedby="any" by default', async () => {
+      const wrapper = mountModal()
+      await nextTick()
+      const dialog = document.body.querySelector('dialog.modern-modal')
+      expect(dialog?.getAttribute('closedby')).toBe('any')
+      wrapper.unmount()
+    })
+
+    it('should map closeOnBackdrop=false to closedby="closerequest"', async () => {
+      const wrapper = mountModal({ closeOnBackdrop: false })
+      await nextTick()
+      const dialog = document.body.querySelector('dialog.modern-modal')
+      expect(dialog?.getAttribute('closedby')).toBe('closerequest')
+      wrapper.unmount()
+    })
+
     it('should emit close when the close button is clicked', async () => {
       const wrapper = mountModal()
       await nextTick()
@@ -148,105 +196,44 @@ describe('SimpleComponents', () => {
       wrapper.unmount()
     })
 
-    it('should emit close when Escape is pressed', async () => {
+    it('should emit close on the native close event (Esc, light dismiss, close button)', async () => {
       const wrapper = mountModal()
       await nextTick()
       const dialog = queryElement('.modern-modal')
-      dialog.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }))
+      dialog.dispatchEvent(new Event('close'))
       expect(wrapper.emitted('close')).toHaveLength(1)
       wrapper.unmount()
     })
 
-    it('should emit close when backdrop is clicked (mousedown + mouseup on backdrop)', async () => {
+    it('should initial-focus the first non-close focusable', async () => {
       const wrapper = mountModal()
       await nextTick()
-      const backdrop = queryElement('.modern-modal__backdrop')
-      const down = new MouseEvent('mousedown', { bubbles: true })
-      Object.defineProperty(down, 'target', { value: backdrop })
-      backdrop.dispatchEvent(down)
-      const up = new MouseEvent('mouseup', { bubbles: true })
-      Object.defineProperty(up, 'target', { value: backdrop })
-      backdrop.dispatchEvent(up)
-      expect(wrapper.emitted('close')).toHaveLength(1)
+      const first = document.body.querySelector<HTMLElement>('[data-testid="first"]')
+      expect(document.activeElement).toBe(first)
       wrapper.unmount()
     })
 
-    it('should not emit close when mouseup target differs from backdrop (drag from input)', async () => {
-      const wrapper = mountModal()
-      await nextTick()
-      const backdrop = queryElement('.modern-modal__backdrop')
-      const input = queryElement('[data-testid="first"]')
-      // Mousedown on input (inside the modal), mouseup on backdrop — should NOT close.
-      const down = new MouseEvent('mousedown', { bubbles: true })
-      Object.defineProperty(down, 'target', { value: input })
-      backdrop.dispatchEvent(down)
-      const up = new MouseEvent('mouseup', { bubbles: true })
-      Object.defineProperty(up, 'target', { value: backdrop })
-      backdrop.dispatchEvent(up)
-      expect(wrapper.emitted('close')).toBeUndefined()
-      wrapper.unmount()
-    })
-
-    it('should not emit close on backdrop click when closeOnBackdrop is false', async () => {
-      const wrapper = mountModal({ closeOnBackdrop: false })
-      await nextTick()
-      const backdrop = queryElement('.modern-modal__backdrop')
-      const down = new MouseEvent('mousedown', { bubbles: true })
-      Object.defineProperty(down, 'target', { value: backdrop })
-      backdrop.dispatchEvent(down)
-      const up = new MouseEvent('mouseup', { bubbles: true })
-      Object.defineProperty(up, 'target', { value: backdrop })
-      backdrop.dispatchEvent(up)
-      expect(wrapper.emitted('close')).toBeUndefined()
-      wrapper.unmount()
-    })
-
-    it('should trap Tab from last focusable back to first (close button)', async () => {
-      const wrapper = mountModal()
-      await nextTick()
-      const dialog = queryElement('.modern-modal')
-      const closeBtn = queryButton('.modern-modal__close')
-      const button = queryButton('[data-testid="second"]')
-      button.focus()
-      const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Tab' })
-      dialog.dispatchEvent(event)
-      expect(document.activeElement).toBe(closeBtn)
-      wrapper.unmount()
-    })
-
-    it('should trap Shift+Tab from first focusable back to last', async () => {
-      const wrapper = mountModal()
-      await nextTick()
-      const dialog = queryElement('.modern-modal')
-      const closeBtn = queryButton('.modern-modal__close')
-      const button = queryButton('[data-testid="second"]')
-      closeBtn.focus()
-      const event = new KeyboardEvent('keydown', {
-        bubbles: true,
-        cancelable: true,
-        key: 'Tab',
-        shiftKey: true,
-      })
-      dialog.dispatchEvent(event)
-      expect(document.activeElement).toBe(button)
-      wrapper.unmount()
-    })
-
-    it('should handle Tab with a single focusable by keeping focus', async () => {
+    it('should fall back to the dialog element when there is nothing to focus', async () => {
       const wrapper = mount(Modal, {
         attachTo: document.body,
         props: { title: 'Empty' },
-        slots: { default: '<span>no focusables here</span>' },
+        slots: {
+          default: '<span>no focusables here</span>',
+        },
       })
       await nextTick()
+      // The mock above emulates showModal by setting the open attribute; assert focus lands on the dialog
       const dialog = queryElement('.modern-modal')
-      const closeBtn = queryButton('.modern-modal__close')
-      closeBtn.focus()
-      dialog.dispatchEvent(
-        new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Tab' })
-      )
-      expect(document.activeElement).toBe(closeBtn)
+      expect(document.activeElement === dialog).toBe(true)
       wrapper.unmount()
+    })
+
+    it('should close the native dialog on unmount without emitting close', async () => {
+      const wrapper = mountModal()
+      await nextTick()
+      wrapper.unmount()
+      expect(mockClose).toHaveBeenCalledTimes(1)
+      expect(wrapper.emitted('close')).toBeUndefined()
     })
   })
 

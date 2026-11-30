@@ -1,7 +1,7 @@
 /**
  * @file Tests for modern dialogs (Add / SetSupervisionUrl / StartTransaction / Authorize)
  * @description Form interaction, payload shaping, error display.
- *   Modal is mocked to skip the Teleport so wrapper.find() reaches dialog inputs.
+ *   Modal is mocked to render slots inline so wrapper.find() reaches dialog inputs.
  */
 import { flushPromises, mount } from '@vue/test-utils'
 import {
@@ -23,7 +23,7 @@ import {
   uiClientKey,
 } from '@/core/index.js'
 
-// Mock Modal to render slots inline (no Teleport), so `wrapper.find()` works.
+// Mock Modal to render slots inline, so `wrapper.find()` works.
 vi.mock('@/skins/modern/components/ModernModal.vue', () => ({
   default: defineComponent({
     emits: ['close'],
