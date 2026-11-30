@@ -31,7 +31,6 @@ import { isRegisteredSkin } from '@/skins/registry.js'
 
 import 'vue-toast-notification/dist/theme-bootstrap.css'
 
-import './assets/shared.css'
 import './assets/themes/base.css'
 import './assets/themes/catppuccin-latte.css'
 import './assets/themes/dracula.css'

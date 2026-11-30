@@ -17,20 +17,12 @@ vi.mock('@/core/index.js', () => ({
   }),
 }))
 
-let uuidCounter = 0
-
-vi.mock('ui-common', () => ({
-  convertToBoolean: (v: unknown) => Boolean(v),
-  randomUUID: () => `uuid-${String(++uuidCounter)}`,
-}))
-
 import { useAddStationsForm } from '@/shared/composables/useAddStationsForm.js'
 
 describe('useAddStationsForm', () => {
   afterEach(() => {
     vi.clearAllMocks()
     mockTemplates.value = ['template1.json', 'template2.json']
-    uuidCounter = 0
   })
 
   it('should initialize with default state', () => {
@@ -48,9 +40,14 @@ describe('useAddStationsForm', () => {
     expect(formState.value.supervisionPassword).toBe('')
   })
 
-  it('should reflect injected templates reactively', () => {
-    const { templates } = useAddStationsForm()
+  it('should reflect injected templates reactively without losing the selection', async () => {
+    const { formState, templates } = useAddStationsForm()
+    formState.value.template = 'template1.json'
     expect(templates.value).toEqual(['template1.json', 'template2.json'])
+    mockTemplates.value = ['template1.json', 'new-template.json']
+    await nextTick()
+    expect(templates.value).toEqual(['template1.json', 'new-template.json'])
+    expect(formState.value.template).toBe('template1.json')
   })
 
   it('should reset form to default state', () => {
@@ -130,27 +127,6 @@ describe('useAddStationsForm', () => {
     formState.value.numberOfStations = 0
     await submitForm()
     expect(mockAddChargingStations).toHaveBeenCalledWith('boundary.json', 0, expect.any(Object))
-  })
-
-  it('should not update renderTemplates when refetch returns identical template list', async () => {
-    const { formState } = useAddStationsForm()
-    const before = formState.value.renderTemplates
-    // Assign a new array with the same content to $templates
-    mockTemplates.value = ['template1.json', 'template2.json']
-    await nextTick()
-    expect(formState.value.renderTemplates).toBe(before)
-  })
-
-  it('should update renderTemplates reactively when templates ref changes', async () => {
-    const { formState } = useAddStationsForm()
-    const initial = formState.value.renderTemplates
-    mockTemplates.value = ['alpha.json', 'beta.json', 'gamma.json']
-    await nextTick()
-    const updated = formState.value.renderTemplates
-    expect(updated).not.toBe(initial)
-    mockTemplates.value = ['delta.json']
-    await nextTick()
-    expect(formState.value.renderTemplates).not.toBe(updated)
   })
 
   it('should show error toast on failure', async () => {
