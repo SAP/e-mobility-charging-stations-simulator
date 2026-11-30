@@ -253,6 +253,26 @@ describe('main bootstrap', () => {
     expect(mocks.app.mount).toHaveBeenCalledWith('#app')
   })
 
+  it('should mount the app when localStorage access is blocked', async () => {
+    const getItemSpy = vi
+      .spyOn(Storage.prototype, 'getItem')
+      .mockImplementation(() => {
+        throw new DOMException('SecurityError')
+      })
+    try {
+      stubFetch({ skin: 'modern', theme: 'tokyo-night-storm', uiServer: createUIServerConfig() })
+
+      await bootstrapApp()
+
+      expect(mocks.switchSkin).toHaveBeenCalledWith('modern')
+      expect(mocks.app.mount).toHaveBeenCalledWith('#app')
+      expect(warnSpy).not.toHaveBeenCalled()
+      expect(errorSpy).not.toHaveBeenCalled()
+    } finally {
+      getItemSpy.mockRestore()
+    }
+  })
+
   it('should heal a corrupted stored skin value even when config omits skin', async () => {
     localStorage.setItem(SKIN_STORAGE_KEY, 'not-valid-json{')
     stubFetch({

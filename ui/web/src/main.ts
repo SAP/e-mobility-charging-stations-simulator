@@ -76,7 +76,13 @@ const initializeApp = async (app: AppType, config: ConfigurationData): Promise<v
 
   const { switchSkin } = useSkin()
   // Normalize removed or unknown skin values stored in localStorage before bootstrapping.
-  const rawStored = localStorage.getItem(SKIN_STORAGE_KEY)
+  let rawStored: null | string
+  try {
+    rawStored = localStorage.getItem(SKIN_STORAGE_KEY)
+  } catch {
+    // localStorage access can throw in restricted environments — treat as absent.
+    rawStored = null
+  }
   let storedSkin = getFromLocalStorage<string>(SKIN_STORAGE_KEY, '')
   if (rawStored != null && (storedSkin === '' || !isRegisteredSkin(storedSkin))) {
     // The stored value is present but unparsable or not registered: heal it honestly.
