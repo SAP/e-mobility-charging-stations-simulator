@@ -103,7 +103,7 @@
 
 - **Route names**: Use `ROUTE_NAMES` constant object from `composables/Constants.ts` — never hardcode route strings
 - **Placeholders**: Use `EMPTY_VALUE_PLACEHOLDER` constant for unknown/missing values — never hardcode `'Ø'`
-- **localStorage keys**: Always use the exported constants from `ui/web/src/core/Constants.ts` (e.g. `SKIN_STORAGE_KEY`, `THEME_STORAGE_KEY`, `UI_SERVER_CONFIGURATION_INDEX_KEY`, `LEGACY_UI_SERVER_CONFIG_KEY`) — never hardcode storage keys
+- **localStorage keys**: Always use the exported constants from `ui/web/src/core/Constants.ts` (e.g. `SKIN_STORAGE_KEY`, `THEME_STORAGE_KEY`, `UI_SERVER_CONFIGURATION_INDEX_KEY`, `LEGACY_UI_SERVER_CONFIG_KEY`)
 - **Separate package**: UI Web cannot import from the backend `src/` — shared logic lives in `ui-common`, web-specific composables in `composables/Utils.ts`
 
 ## Testing Conventions
