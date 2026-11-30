@@ -108,7 +108,7 @@ function focusFirst(): void {
  * teardown, where the native close is required for focus restoration and inert
  * cleanup but the parent unmounts us for its own reason, so the emit is suppressed.
  */
-function handleNativeClose (): void {
+function handleNativeClose(): void {
   if (teardown) return
   emit('close')
 }

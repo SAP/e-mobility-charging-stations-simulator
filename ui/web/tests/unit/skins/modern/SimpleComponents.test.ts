@@ -115,9 +115,7 @@ describe('SimpleComponents', () => {
       ) {
         this.setAttribute('open', '')
       }
-      mockClose = vi.fn(function close (
-        this: HTMLDialogElement
-      ) {
+      mockClose = vi.fn(function close (this: HTMLDialogElement) {
         this.removeAttribute('open')
         this.dispatchEvent(new CloseEvent('close'))
       })
