@@ -73,7 +73,7 @@ const focusableSelector =
  * when the dialog closes (Esc, light dismiss, close button), and the explicit
  * fallback covers environments without native dialog support (e.g. jsdom).
  */
-function close (): void {
+function close(): void {
   const dialog = dialogEl.value
   if (dialog?.open === true) {
     dialog.close()
@@ -87,7 +87,7 @@ function close (): void {
  * primary control or first field), matching the historical behavior. The
  * browser handles the trap, inert background, Esc and focus return.
  */
-function focusFirst (): void {
+function focusFirst(): void {
   const dialog = dialogEl.value
   if (dialog == null) return
   const focusables = [...dialog.querySelectorAll<HTMLElement>(focusableSelector)].filter(

@@ -109,10 +109,14 @@ describe('SimpleComponents', () => {
     const originalShowModal = (HTMLDialogElement.prototype as { showModal?: unknown }).showModal
     const originalClose = (HTMLDialogElement.prototype as { close?: unknown }).close
     beforeEach(() => {
-      ;(HTMLDialogElement.prototype as { showModal: () => void }).showModal = function showModal (this: HTMLDialogElement) {
+      ;(HTMLDialogElement.prototype as { showModal: () => void }).showModal = function showModal (
+        this: HTMLDialogElement
+      ) {
         this.setAttribute('open', '')
       }
-      ;(HTMLDialogElement.prototype as { close: () => void }).close = function close (this: HTMLDialogElement) {
+      ;(HTMLDialogElement.prototype as { close: () => void }).close = function close (
+        this: HTMLDialogElement
+      ) {
         this.removeAttribute('open')
         this.dispatchEvent(new CloseEvent('close'))
       }
