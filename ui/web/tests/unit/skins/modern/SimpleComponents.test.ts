@@ -3,7 +3,7 @@
  * @description Unit tests for ActionButton, StatePill, Modal, and ConfirmDialog components.
  */
 import { mount } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
 import ActionButton from '@/skins/modern/components/ActionButton.vue'
@@ -108,23 +108,26 @@ describe('SimpleComponents', () => {
     // this is what a real browser does when the native modal opens.
     const originalShowModal = (HTMLDialogElement.prototype as { showModal?: unknown }).showModal
     const originalClose = (HTMLDialogElement.prototype as { close?: unknown }).close
+    let mockClose: ReturnType<typeof vi.fn>
     beforeEach(() => {
       ;(HTMLDialogElement.prototype as { showModal: () => void }).showModal = function showModal (
         this: HTMLDialogElement
       ) {
         this.setAttribute('open', '')
       }
-      ;(HTMLDialogElement.prototype as { close: () => void }).close = function close (
+      mockClose = vi.fn(function close (
         this: HTMLDialogElement
       ) {
         this.removeAttribute('open')
         this.dispatchEvent(new CloseEvent('close'))
-      }
+      })
+      ;(HTMLDialogElement.prototype as { close: () => void }).close = mockClose as () => void
     })
 
     afterEach(() => {
       ;(HTMLDialogElement.prototype as { showModal?: unknown }).showModal = originalShowModal
       ;(HTMLDialogElement.prototype as { close?: unknown }).close = originalClose
+      document.body.style.overflow = ''
       document.body.innerHTML = ''
     })
 
@@ -226,6 +229,32 @@ describe('SimpleComponents', () => {
       const dialog = queryElement('.modern-modal')
       expect(document.activeElement === dialog).toBe(true)
       wrapper.unmount()
+    })
+
+    it('should lock body scrolling while open and restore it on unmount', async () => {
+      const wrapper = mountModal()
+      await nextTick()
+      expect(document.body.style.overflow).toBe('hidden')
+      wrapper.unmount()
+      expect(document.body.style.overflow).toBe('')
+    })
+
+    it('should restore the pre-existing body overflow on unmount', async () => {
+      document.body.style.overflow = 'auto'
+      const wrapper = mountModal()
+      await nextTick()
+      expect(document.body.style.overflow).toBe('hidden')
+      wrapper.unmount()
+      expect(document.body.style.overflow).toBe('auto')
+      document.body.style.overflow = ''
+    })
+
+    it('should close the native dialog on unmount without emitting close', async () => {
+      const wrapper = mountModal()
+      await nextTick()
+      wrapper.unmount()
+      expect(mockClose).toHaveBeenCalledTimes(1)
+      expect(wrapper.emitted('close')).toBeUndefined()
     })
   })
 
