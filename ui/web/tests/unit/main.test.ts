@@ -254,11 +254,9 @@ describe('main bootstrap', () => {
   })
 
   it('should mount the app when localStorage access is blocked', async () => {
-    const getItemSpy = vi
-      .spyOn(Storage.prototype, 'getItem')
-      .mockImplementation(() => {
-        throw new DOMException('SecurityError')
-      })
+    const getItemSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('SecurityError')
+    })
     try {
       stubFetch({ skin: 'modern', theme: 'tokyo-night-storm', uiServer: createUIServerConfig() })
 
