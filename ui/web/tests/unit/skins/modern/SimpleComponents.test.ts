@@ -130,10 +130,10 @@ describe('SimpleComponents', () => {
     })
 
     /**
-     * @param props modal props
-     * @param props.closeOnBackdrop whether clicking the backdrop closes the modal
-     * @param props.title modal title text
-     * @returns mounted wrapper
+     * @param props - Optional props to override defaults
+     * @param props.closeOnBackdrop - Whether clicking the backdrop closes the modal
+     * @param props.title - Modal title text
+     * @returns Mounted component wrapper
      */
     function mountModal (props: { closeOnBackdrop?: boolean; title?: string } = {}) {
       return mount(Modal, {
@@ -223,7 +223,7 @@ describe('SimpleComponents', () => {
         },
       })
       await nextTick()
-      // jsdom emulates showModal via the open attribute; assert focus lands on the dialog
+      // The mock above emulates showModal by setting the open attribute; assert focus lands on the dialog
       const dialog = queryElement('.modern-modal')
       expect(document.activeElement === dialog).toBe(true)
       wrapper.unmount()

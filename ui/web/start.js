@@ -45,7 +45,7 @@ const securityHeaders = {
   'X-Frame-Options': 'DENY',
 }
 
-// Files with a known extension are static assets: a 404 must not be masked by the SPA shell.
+// Files with a known extension are static assets.
 const assetExtension = /\.[a-z0-9]+$/i
 
 const server = createServer((req, res) => {

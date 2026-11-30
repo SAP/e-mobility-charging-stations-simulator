@@ -65,8 +65,8 @@ const emit = defineEmits<{
 const dialogEl = ref<HTMLDialogElement | null>(null)
 const titleId = `modern-modal-${useId()}`
 
-// Body scroll lock restored on unmount (historical behavior). The previous value
-// is captured at mount so any pre-existing lock is preserved, not overwritten.
+// Body scroll lock: set on mount, restored to the previous value on unmount so
+// any pre-existing lock is preserved, not overwritten.
 let previousOverflow = ''
 // Set during teardown so the native close event fires the side effects
 // (focus restoration, inert cleanup) without re-emitting `close` to the parent.
@@ -91,8 +91,8 @@ function close(): void {
 
 /**
  * Initial focus goes to the first non-close-button focusable (the dialog's
- * primary control or first field), matching the historical behavior. The
- * browser handles the trap, inert background, Esc and focus return.
+ * primary control or first field). The browser handles the trap, inert
+ * background, Esc and focus return.
  */
 function focusFirst(): void {
   const dialog = dialogEl.value
@@ -106,7 +106,8 @@ function focusFirst(): void {
 /**
  * Native close event handler. Emits `close` exactly once per close — except during
  * teardown, where the native close is required for focus restoration and inert
- * cleanup but the parent unmounts us for its own reason, so the emit is suppressed.
+ * cleanup, but the parent removes the dialog for its own reason, so the emit is
+ * suppressed to avoid double-notifying the parent.
  */
 function handleNativeClose(): void {
   if (teardown) return
@@ -118,7 +119,7 @@ onMounted(() => {
   if (dialog == null) return
   previousOverflow = document.body.style.overflow
   document.body.style.overflow = 'hidden'
-  // jsdom and non-Chromium environments may lack showModal(); call it only
+  // jsdom and environments without showModal() may lack the API; call it only
   // when available so the dialog is not broken by a missing API.
   if (typeof dialog.showModal === 'function') {
     dialog.showModal()
