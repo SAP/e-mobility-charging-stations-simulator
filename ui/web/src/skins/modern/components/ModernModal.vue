@@ -8,12 +8,12 @@
     @close="handleNativeClose"
   >
     <header class="modern-modal__head">
-      <h2
+      <h1
         :id="titleId"
         class="modern-modal__title"
       >
         {{ title }}
-      </h2>
+      </h1>
       <button
         type="button"
         class="modern-modal__close"
@@ -65,9 +65,6 @@ const emit = defineEmits<{
 const dialogEl = ref<HTMLDialogElement | null>(null)
 const titleId = `modern-modal-${useId()}`
 
-// Body scroll lock: set on mount, restored to the previous value on unmount so
-// any pre-existing lock is preserved, not overwritten.
-let previousOverflow = ''
 // Set during teardown so the native close event fires the side effects
 // (focus restoration, inert cleanup) without re-emitting `close` to the parent.
 let teardown = false
@@ -117,8 +114,6 @@ function handleNativeClose(): void {
 onMounted(() => {
   const dialog = dialogEl.value
   if (dialog == null) return
-  previousOverflow = document.body.style.overflow
-  document.body.style.overflow = 'hidden'
   // jsdom and environments without showModal() may lack the API; call it only
   // when available so the dialog is not broken by a missing API.
   if (typeof dialog.showModal === 'function') {
@@ -135,7 +130,6 @@ onBeforeUnmount(() => {
     teardown = true
     dialog.close()
   }
-  document.body.style.overflow = previousOverflow
 })
 </script>
 
@@ -150,11 +144,16 @@ onBeforeUnmount(() => {
   width: 100%;
   max-width: 560px;
   max-height: 90vh;
-  display: flex;
-  flex-direction: column;
   overflow: hidden;
   overscroll-behavior: contain;
   animation: modern-pop var(--skin-transition);
+}
+
+/* display is applied only while the dialog is open: unconditional display
+   would override the browser's hidden state for a closed dialog. */
+.modern-modal[open] {
+  display: flex;
+  flex-direction: column;
 }
 
 .modern-modal::backdrop {

@@ -125,7 +125,6 @@ describe('SimpleComponents', () => {
     afterEach(() => {
       ;(HTMLDialogElement.prototype as { showModal?: unknown }).showModal = originalShowModal
       ;(HTMLDialogElement.prototype as { close?: unknown }).close = originalClose
-      document.body.style.overflow = ''
       document.body.innerHTML = ''
     })
 
@@ -227,24 +226,6 @@ describe('SimpleComponents', () => {
       const dialog = queryElement('.modern-modal')
       expect(document.activeElement === dialog).toBe(true)
       wrapper.unmount()
-    })
-
-    it('should lock body scrolling while open and restore it on unmount', async () => {
-      const wrapper = mountModal()
-      await nextTick()
-      expect(document.body.style.overflow).toBe('hidden')
-      wrapper.unmount()
-      expect(document.body.style.overflow).toBe('')
-    })
-
-    it('should restore the pre-existing body overflow on unmount', async () => {
-      document.body.style.overflow = 'auto'
-      const wrapper = mountModal()
-      await nextTick()
-      expect(document.body.style.overflow).toBe('hidden')
-      wrapper.unmount()
-      expect(document.body.style.overflow).toBe('auto')
-      document.body.style.overflow = ''
     })
 
     it('should close the native dialog on unmount without emitting close', async () => {
