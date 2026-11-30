@@ -1187,8 +1187,8 @@ html[data-skin='modern'] #app {
 @media (prefers-reduced-motion: reduce) {
   .modern-connector__tx-dot,
   .modern-btn__spinner,
-  .modern-modal,
-  .modern-modal__backdrop {
+  .modern-modal::backdrop,
+  .modern-modal {
     animation: none;
     transition: none;
   }

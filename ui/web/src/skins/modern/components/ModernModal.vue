@@ -1,66 +1,54 @@
 <template>
-  <Teleport to="body">
-    <div
-      class="modern-modal__backdrop"
-      role="presentation"
-      @mousedown="handleBackdropMouseDown"
-      @mouseup="handleBackdropMouseUp"
-    >
-      <div
-        ref="dialogEl"
-        :aria-labelledby="titleId"
-        class="modern-modal"
-        role="dialog"
-        aria-modal="true"
-        tabindex="-1"
-        @keydown.esc.stop="handleEsc"
-        @keydown.tab="handleTab"
+  <dialog
+    ref="dialogEl"
+    class="modern-modal"
+    :aria-labelledby="titleId"
+    :closedby="closeOnBackdrop ? 'any' : 'closerequest'"
+    tabindex="-1"
+    @close="emit('close')"
+  >
+    <header class="modern-modal__head">
+      <h2
+        :id="titleId"
+        class="modern-modal__title"
       >
-        <header class="modern-modal__head">
-          <h2
-            :id="titleId"
-            class="modern-modal__title"
-          >
-            {{ title }}
-          </h2>
-          <button
-            type="button"
-            class="modern-modal__close"
-            aria-label="Close dialog"
-            data-modal-close
-            @click="$emit('close')"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2.5"
-              stroke-linecap="round"
-            >
-              <path d="M18 6 6 18M6 6l12 12" />
-            </svg>
-          </button>
-        </header>
-        <div class="modern-modal__body">
-          <slot />
-        </div>
-        <footer
-          v-if="$slots.footer"
-          class="modern-modal__foot"
+        {{ title }}
+      </h2>
+      <button
+        type="button"
+        class="modern-modal__close"
+        aria-label="Close dialog"
+        data-modal-close
+        @click="close"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.5"
+          stroke-linecap="round"
         >
-          <slot name="footer" />
-        </footer>
-      </div>
+          <path d="M18 6 6 18M6 6l12 12" />
+        </svg>
+      </button>
+    </header>
+    <div class="modern-modal__body">
+      <slot />
     </div>
-  </Teleport>
+    <footer
+      v-if="$slots.footer"
+      class="modern-modal__foot"
+    >
+      <slot name="footer" />
+    </footer>
+  </dialog>
 </template>
 
 <script setup lang="ts">
-/* global HTMLElement, HTMLDivElement, KeyboardEvent, MouseEvent */
-import { nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import { onMounted, ref, useId } from 'vue'
 
-const props = withDefaults(
+withDefaults(
   defineProps<{
     closeOnBackdrop?: boolean
     title: string
@@ -74,95 +62,53 @@ const emit = defineEmits<{
   close: []
 }>()
 
-const dialogEl = ref<HTMLDivElement | null>(null)
+const dialogEl = ref<HTMLDialogElement | null>(null)
 const titleId = `modern-modal-${useId()}`
-let previouslyFocused: HTMLElement | null = null
 
 const focusableSelector =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
-const collectFocusables = (): HTMLElement[] => {
-  if (dialogEl.value == null) return []
-  return [...dialogEl.value.querySelectorAll<HTMLElement>(focusableSelector)]
-}
-
-const focusFirst = (): void => {
-  if (dialogEl.value == null) return
-  const focusables = collectFocusables()
-  if (focusables.length === 0) {
-    dialogEl.value.focus()
+/**
+ * Closes the dialog. Emits `close` exactly once: the native close event fires
+ * when the dialog closes (Esc, light dismiss, close button), and the explicit
+ * fallback covers environments without native dialog support (e.g. jsdom).
+ */
+function close (): void {
+  const dialog = dialogEl.value
+  if (dialog?.open === true) {
+    dialog.close()
     return
   }
-  const target = focusables.find(el => !el.hasAttribute('data-modal-close')) ?? focusables[0]
-  target.focus()
-}
-
-const handleEsc = (): void => {
   emit('close')
 }
 
-// Close only when both mousedown+mouseup occur on backdrop (prevents accidental close during text drag).
-let pressedOnBackdrop = false
-
-const handleBackdropMouseDown = (event: MouseEvent): void => {
-  pressedOnBackdrop = event.target === event.currentTarget
-}
-
-const handleBackdropMouseUp = (event: MouseEvent): void => {
-  const wasPressedOnBackdrop = pressedOnBackdrop
-  pressedOnBackdrop = false
-  if (!wasPressedOnBackdrop) return
-  if (event.target !== event.currentTarget) return
-  if (props.closeOnBackdrop) emit('close')
-}
-
-const handleTab = (event: KeyboardEvent): void => {
-  if (dialogEl.value == null) return
-  const focusables = collectFocusables()
-  if (focusables.length === 0) {
-    event.preventDefault()
-    dialogEl.value.focus()
-    return
-  }
-  const first = focusables[0]
-  const last = focusables[focusables.length - 1]
-  const active = document.activeElement as HTMLElement | null
-  if (event.shiftKey && active === first) {
-    event.preventDefault()
-    last.focus()
-  } else if (!event.shiftKey && active === last) {
-    event.preventDefault()
-    first.focus()
-  }
+/**
+ * Initial focus goes to the first non-close-button focusable (the dialog's
+ * primary control or first field), matching the historical behavior. The
+ * browser handles the trap, inert background, Esc and focus return.
+ */
+function focusFirst (): void {
+  const dialog = dialogEl.value
+  if (dialog == null) return
+  const focusables = [...dialog.querySelectorAll<HTMLElement>(focusableSelector)].filter(
+    el => !el.hasAttribute('data-modal-close')
+  )
+  ;(focusables[0] ?? dialog).focus()
 }
 
 onMounted(() => {
-  document.body.style.overflow = 'hidden'
-  previouslyFocused = document.activeElement as HTMLElement | null
-  nextTick(focusFirst).catch((error: unknown) => {
-    console.error('Modal focus failed:', error)
-  })
-})
-
-onBeforeUnmount(() => {
-  document.body.style.overflow = ''
-  previouslyFocused?.focus()
+  const dialog = dialogEl.value
+  if (dialog == null) return
+  // jsdom and non-Chromium environments may lack showModal(); call it only
+  // when available so the dialog is not broken by a missing API.
+  if (typeof dialog.showModal === 'function') {
+    dialog.showModal()
+  }
+  focusFirst()
 })
 </script>
 
 <style scoped>
-.modern-modal__backdrop {
-  position: fixed;
-  inset: 0;
-  background-color: var(--skin-backdrop-color);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--skin-space-4);
-  z-index: 100;
-  animation: modern-fade-in var(--skin-transition);
-}
-
 .modern-modal {
   background-color: var(--skin-surface-raised);
   color: var(--color-text);
@@ -176,7 +122,15 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  overscroll-behavior: contain;
   animation: modern-pop var(--skin-transition);
+}
+
+.modern-modal::backdrop {
+  background-color: var(--skin-backdrop-color);
+  overflow: hidden;
+  overscroll-behavior: contain;
+  animation: modern-fade-in var(--skin-transition);
 }
 
 .modern-modal__head {
