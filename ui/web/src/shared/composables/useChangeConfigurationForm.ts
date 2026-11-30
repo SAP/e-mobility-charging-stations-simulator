@@ -6,7 +6,7 @@ import { useUIClient } from '@/core/index.js'
 
 /**
  * Returns per-key draft state and submission logic for changing OCPP configuration keys,
- * shared by both skins so the draft seeding, mutation flow, toast messaging and pending
+ * shared across skins so the draft seeding, mutation flow, toast messaging and pending
  * tracking stay single-sourced. Read-only keys are never submitted (the backend also rejects
  * them). A successful change on a `reboot` key surfaces a reboot-required notice, mirroring
  * the OCPP spec semantics.

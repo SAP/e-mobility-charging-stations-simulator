@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 import { AuthenticationType, Protocol, ProtocolVersion } from '../types/UIProtocol.js'
 
-export const SKIN_IDS = ['classic', 'modern'] as const
+export const SKIN_IDS = ['modern'] as const
 export const THEME_IDS = [
   'catppuccin-latte',
   'dracula',

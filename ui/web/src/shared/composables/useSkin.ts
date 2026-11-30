@@ -9,29 +9,19 @@ import {
   SKIN_STORAGE_KEY,
 } from '@/core/index.js'
 import { validateTokenContract } from '@/shared/tokens/contract.js'
-// Intentional: registry.ts is pure metadata (ids, labels, loaders) — no behavioral coupling.
-import { type SkinDefinition, skins } from '@/skins/registry.js'
+// Intentional: registry.ts is pure metadata plus the shared isRegisteredSkin predicate
+// (a dependency, not a runtime coupling).
+import { isRegisteredSkin, type SkinDefinition, skins } from '@/skins/registry.js'
 
-export type SkinName = (typeof SKIN_IDS)[number]
-
-/**
- * Checks whether a string is a valid registered skin id.
- * @param skinId - The skin identifier to validate
- * @returns Whether the id is a registered skin identifier
- */
-function isValidSkin (skinId: string): skinId is SkinName {
-  return skins.some(s => s.id === skinId)
-}
+type SkinName = (typeof SKIN_IDS)[number]
 
 /**
  * Singleton state — shared across all useSkin() consumers (global skin config).
- * Uses `isSwitching` (not `pending`) because this tracks a UI-visible CSS transition,
- * not merely a pending network request.
  */
 const activeSkinId: Ref<SkinName> = ref(
   (() => {
     const stored = getFromLocalStorage<string>(SKIN_STORAGE_KEY, DEFAULT_SKIN)
-    return isValidSkin(stored) ? stored : DEFAULT_SKIN
+    return isRegisteredSkin(stored) ? stored : DEFAULT_SKIN
   })()
 )
 // Sets data-skin on document root for CSS scoping (used by modern skin) and JS/testing hooks.
@@ -40,10 +30,7 @@ if (typeof document !== 'undefined') {
 }
 const loadedSkins = new Set<string>()
 let switchPromise: null | Promise<boolean> = null
-const lastError: Ref<null | string> = ref(null)
-
-/** Whether a skin switch is currently in progress (CSS transition-dependent). */
-const isSwitching: Ref<boolean> = ref(false)
+let switchPromiseTarget: null | string = null
 
 /**
  * Returns the active skin id, available skins, and a function to switch skins at runtime.
@@ -52,32 +39,39 @@ const isSwitching: Ref<boolean> = ref(false)
 export function useSkin (): {
   activeSkinId: Readonly<Ref<SkinName>>
   availableSkins: readonly SkinDefinition[]
-  isSwitching: Readonly<Ref<boolean>>
-  lastError: Readonly<Ref<null | string>>
   switchSkin: (id: string) => Promise<boolean>
 } {
   /**
    * Switches the active skin and lazy-loads its CSS if needed.
-   * Uses Promise coalescing to prevent concurrent skin switches.
+   * Concurrent callers for the same target share its in-flight outcome. Other
+   * targets wait until the slot is free before starting their own switch.
    * @param skinId - The skin identifier to switch to
    * @returns `true` if the skin was successfully switched, `false` otherwise
    */
   async function switchSkin (skinId: string): Promise<boolean> {
-    if (switchPromise != null) {
-      await switchPromise
-      if (activeSkinId.value === skinId) return true
+    for (;;) {
+      const inFlight = switchPromise
+      const inFlightTarget = switchPromiseTarget
+      if (inFlight == null) break
+      const result = await inFlight
+      if (inFlightTarget === skinId) return result
     }
-    switchPromise = performSkinSwitch(skinId).finally(() => {
-      switchPromise = null
+    switchPromiseTarget = skinId
+    const promise = performSkinSwitch(skinId).finally(() => {
+      // Only clear the slot when this in-flight call is still the installed one;
+      // a stale callback would otherwise cancel a newer switch's slot.
+      if (switchPromise === promise) {
+        switchPromise = null
+        switchPromiseTarget = null
+      }
     })
-    return switchPromise
+    switchPromise = promise
+    return promise
   }
 
   return {
     activeSkinId: readonly(activeSkinId),
     availableSkins: skins,
-    isSwitching: readonly(isSwitching),
-    lastError: readonly(lastError),
     switchSkin,
   }
 }
@@ -109,8 +103,9 @@ async function performSkinSwitch (skinId: string): Promise<boolean> {
   if (skin == null) {
     return false
   }
-  isSwitching.value = true
   if (skinId === activeSkinId.value) {
+    // Same skin: still verify styles load; failure must degrade to `false` (mount
+    // must not blow up) instead of re-throwing out of switchSkin.
     try {
       await loadSkinStyles(skinId)
       try {
@@ -119,13 +114,14 @@ async function performSkinSwitch (skinId: string): Promise<boolean> {
         /* sessionStorage unavailable */
       }
       return true
-    } finally {
-      isSwitching.value = false
+    } catch (error: unknown) {
+      const message = extractErrorMessage(error)
+      console.warn(`[useSkin] Failed to load CSS for skin '${skinId}':`, message)
+      return false
     }
   }
   try {
     await loadSkinStyles(skinId)
-    lastError.value = null
     activeSkinId.value = skinId as SkinName
     if (typeof document !== 'undefined') {
       document.documentElement.setAttribute('data-skin', skinId)
@@ -141,9 +137,6 @@ async function performSkinSwitch (skinId: string): Promise<boolean> {
   } catch (error: unknown) {
     const message = extractErrorMessage(error)
     console.warn(`[useSkin] Failed to load CSS for skin '${skinId}':`, message)
-    lastError.value = message
     return false
-  } finally {
-    isSwitching.value = false
   }
 }

@@ -1,9 +1,6 @@
 <template>
   <div class="skin-load-error">
     <p>Failed to load skin layout.</p>
-    <button @click="$emit('retry')">
-      Retry
-    </button>
     <button @click="resetToDefault">
       Switch to {{ defaultSkinLabel }}
     </button>
@@ -21,9 +18,10 @@ import {
 // Intentional: registry.ts is pure metadata (ids, labels, loaders) — no behavioral coupling.
 import { skins } from '@/skins/registry.js'
 
-defineEmits<{ retry: [] }>()
+// Declared so Vue's async wrapper error object lands as a typed prop instead of a stray attribute.
+defineProps<{ error?: Error }>()
 
-const defaultSkinLabel = skins.find(s => s.id === DEFAULT_SKIN)?.label ?? 'Default'
+const defaultSkinLabel = skins.find(s => (s.id as string) === DEFAULT_SKIN)?.label ?? 'Default'
 
 /** Resets to default skin with reload loop protection. Counter is reset by `useSkin.switchSkin` on successful load. */
 function resetToDefault(): void {

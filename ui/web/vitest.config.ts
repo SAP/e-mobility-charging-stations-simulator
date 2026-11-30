@@ -12,13 +12,7 @@ export default mergeConfig(
     test: {
       clearMocks: true,
       coverage: {
-        exclude: [
-          'src/types/**',
-          'src/main.ts',
-          'src/**/index.ts',
-          'src/shims-vue.d.ts',
-          'src/assets/**',
-        ],
+        exclude: ['src/types/**', 'src/**/index.ts', 'src/shims-vue.d.ts', 'src/assets/**'],
         include: ['src/**/*.{ts,vue}'],
         provider: 'v8',
         reporter: ['text', 'lcov'],

@@ -23,19 +23,13 @@
 <script setup lang="ts">
 import { type Component, computed, defineAsyncComponent, markRaw, watch } from 'vue'
 
-import { ASYNC_COMPONENT_DELAY_MS, ASYNC_COMPONENT_TIMEOUT_MS } from '@/core/index.js'
+import { ASYNC_COMPONENT_DELAY_MS, ASYNC_COMPONENT_TIMEOUT_MS, DEFAULT_SKIN } from '@/core/index.js'
 import SkinLoadError from '@/shared/components/SkinLoadError.vue'
 import SkinLoading from '@/shared/components/SkinLoading.vue'
 import { useSkin } from '@/shared/composables/useSkin.js'
 import { skins } from '@/skins/registry.js'
 
 const { activeSkinId } = useSkin()
-
-watch(activeSkinId, id => {
-  if (!skinLayoutMap.has(id)) {
-    console.warn(`[App] Skin '${id}' not found in layout map, falling back to default`)
-  }
-})
 
 const skinLayoutMap = new Map(
   skins.map(s => [
@@ -52,8 +46,14 @@ const skinLayoutMap = new Map(
   ])
 )
 
+watch(activeSkinId, id => {
+  if (!skinLayoutMap.has(id)) {
+    console.warn(`[App] Skin '${id}' not found in layout map, falling back to '${DEFAULT_SKIN}'`)
+  }
+})
+
 const activeSkinLayout = computed(
-  () => skinLayoutMap.get(activeSkinId.value) ?? skinLayoutMap.values().next().value
+  () => skinLayoutMap.get(activeSkinId.value) ?? skinLayoutMap.get(DEFAULT_SKIN)
 )
 
 /** Reloads the page when skin layout fails to load. */

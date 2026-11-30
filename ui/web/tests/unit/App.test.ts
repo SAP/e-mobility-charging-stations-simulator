@@ -1,30 +1,29 @@
+import { mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
 /**
  * @file Tests for App root component
  * @description Smoke test verifying the App.vue skin switching shell mounts without errors.
  */
-import { mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import type * as RegistryModule from '@/skins/registry.js'
 
 import App from '@/App.vue'
 
-vi.mock('@/skins/registry.js', () => ({
-  skins: [
-    {
-      id: 'classic',
-      label: 'Classic',
-      loadLayout: () =>
-        Promise.resolve({ default: { template: '<div class="classic-layout">Classic</div>' } }),
-      loadStyles: vi.fn().mockResolvedValue(undefined),
-    },
-    {
-      id: 'modern',
-      label: 'Modern',
-      loadLayout: () =>
-        Promise.resolve({ default: { template: '<div class="modern-layout">Modern</div>' } }),
-      loadStyles: vi.fn().mockResolvedValue(undefined),
-    },
-  ],
-}))
+vi.mock('@/skins/registry.js', async importOriginal => {
+  const original = await importOriginal<typeof RegistryModule>()
+  return {
+    ...original,
+    skins: [
+      {
+        id: 'modern',
+        label: 'Modern',
+        loadLayout: () =>
+          Promise.resolve({ default: { template: '<div class="modern-layout">Modern</div>' } }),
+        loadStyles: vi.fn().mockResolvedValue(undefined),
+      },
+    ],
+  }
+})
 
 describe('App', () => {
   afterEach(() => {

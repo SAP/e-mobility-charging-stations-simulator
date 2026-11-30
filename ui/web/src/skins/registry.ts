@@ -5,7 +5,7 @@
  * Each skin carries metadata and a lazy CSS loader for code splitting.
  *
  * Convention: Skin CSS should scope structural rules to `html[data-skin='<id>']` or use
- * component-scoped class prefixes (e.g. `.classic-*`, `.modern-*`) to prevent style bleeding.
+ * component-scoped class prefixes (e.g. `.modern-*`) to prevent style bleeding.
  */
 
 import type { Component } from 'vue'
@@ -25,15 +25,17 @@ export interface SkinDefinition {
 
 export const skins: readonly SkinDefinition[] = [
   {
-    id: 'classic',
-    label: 'Classic',
-    loadLayout: () => import('@/skins/classic/ClassicLayout.vue'),
-    loadStyles: () => import('@/skins/classic/classic.css'),
-  },
-  {
     id: 'modern',
     label: 'Modern',
     loadLayout: () => import('@/skins/modern/ModernLayout.vue'),
     loadStyles: () => import('@/skins/modern/modern.css'),
   },
 ] as const
+
+/**
+ * Checks whether the skin id is registered.
+ * @param id - The skin id to check
+ * @returns Whether the id is a registered skin identifier
+ */
+export const isRegisteredSkin = (id: string): id is (typeof SKIN_IDS)[number] =>
+  skins.some(s => s.id === id)

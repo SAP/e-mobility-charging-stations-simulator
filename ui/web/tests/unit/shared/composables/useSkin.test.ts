@@ -1,35 +1,44 @@
+/// <reference lib="es2024.promise" />
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
 /**
  * @file Tests for useSkin composable
  * @description Tests for the useSkin shared composable.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type * as RegistryModule from '@/skins/registry.js'
 
 import { DEFAULT_SKIN } from '@/core/index.js'
 import { useSkin } from '@/shared/composables/useSkin.js'
 import { skins } from '@/skins/registry.js'
 
-vi.mock('@/skins/registry.js', () => ({
-  skins: [
-    {
-      description: 'Table-based layout with a sticky sidebar action panel.',
-      id: 'classic',
-      label: 'Classic',
-      loadStyles: vi.fn().mockResolvedValue(undefined),
-    },
-    {
-      description: 'Responsive card grid with modal dialogs.',
-      id: 'modern',
-      label: 'Modern',
-      loadStyles: vi.fn().mockResolvedValue(undefined),
-    },
-  ],
-}))
+vi.mock('@/skins/registry.js', async importOriginal => {
+  const original = await importOriginal<typeof RegistryModule>()
+  return {
+    ...original,
+    skins: [
+      {
+        id: 'modern',
+        label: 'Modern',
+        loadLayout: vi.fn().mockResolvedValue({ default: { name: 'StubLayout' } }),
+        loadStyles: vi.fn().mockResolvedValue(undefined),
+      },
+      // Test fixture id — deliberately not a SkinName at runtime.
+      {
+        id: 'test-fixture',
+        label: 'Test Fixture',
+        loadLayout: vi.fn().mockResolvedValue({ default: { name: 'StubLayout' } }),
+        loadStyles: vi.fn().mockResolvedValue(undefined),
+      },
+    ],
+  }
+})
 
 describe('useSkin', () => {
   beforeEach(async () => {
     // Reset module-level singleton state to default
     const { activeSkinId, switchSkin } = useSkin()
-    if (activeSkinId.value !== DEFAULT_SKIN) {
+    if ((activeSkinId.value as string) !== DEFAULT_SKIN) {
       await switchSkin(DEFAULT_SKIN)
     }
     localStorage.clear()
@@ -45,10 +54,10 @@ describe('useSkin', () => {
     expect(activeSkinId.value).toBe(DEFAULT_SKIN)
   })
 
-  it('should return availableSkins array with 2 entries', () => {
+  it('should return the available skins exposed by the configured registry', () => {
     const { availableSkins: skinsList } = useSkin()
     expect(skinsList.length).toBe(2)
-    expect(skinsList.map(s => s.id)).toEqual(['classic', 'modern'])
+    expect(skinsList.map(s => s.id).sort()).toEqual(['modern', 'test-fixture'])
   })
 
   it('should return switchSkin function', () => {
@@ -57,72 +66,42 @@ describe('useSkin', () => {
   })
 
   it('should not update activeSkinId when loadStyles rejects', async () => {
-    const classicSkin = skins.find(s => s.id === 'classic')
-    expect(classicSkin).toBeDefined()
-    if (classicSkin == null) return
-    vi.mocked(classicSkin.loadStyles).mockRejectedValueOnce(new Error('CSS not found'))
+    const fixtureSkin = skins.find(s => (s.id as string) === 'test-fixture')
+    expect(fixtureSkin).toBeDefined()
+    if (fixtureSkin == null) return
+    vi.mocked(fixtureSkin.loadStyles).mockRejectedValueOnce(new Error('CSS not found'))
     const { activeSkinId, switchSkin } = useSkin()
-    const result = await switchSkin('classic')
+    const result = await switchSkin('test-fixture')
     expect(result).toBe(false)
     expect(activeSkinId.value).toBe('modern')
     expect(localStorage.getItem('ecs-ui-skin')).toBeNull()
   })
 
-  it('should populate lastError on skin load failure', async () => {
-    const classicSkin = skins.find(s => s.id === 'classic')
-    expect(classicSkin).toBeDefined()
-    if (classicSkin == null) return
-    vi.mocked(classicSkin.loadStyles).mockRejectedValueOnce(new Error('Network error'))
-    const { lastError, switchSkin } = useSkin()
-    await switchSkin('classic')
-    expect(lastError.value).toBe('Network error')
-  })
-
-  it('should set isSwitching to true during async load', async () => {
-    const classicSkin = skins.find(s => s.id === 'classic')
-    expect(classicSkin).toBeDefined()
-    if (classicSkin == null) return
-    vi.mocked(classicSkin.loadStyles).mockClear()
-    let rejectLoad!: (err: Error) => void
-    vi.mocked(classicSkin.loadStyles).mockImplementationOnce(
-      () =>
-        new Promise<void>((_resolve, reject) => {
-          rejectLoad = reject
-        })
-    )
-    const { isSwitching, switchSkin } = useSkin()
-    const promise = switchSkin('classic')
-    expect(isSwitching.value).toBe(true)
-    rejectLoad(new Error('test cleanup'))
-    await promise
-    expect(isSwitching.value).toBe(false)
-  })
-
   it('should guard against concurrent switchSkin calls', async () => {
     const { activeSkinId, switchSkin } = useSkin()
-    const classicSkin = skins.find(s => s.id === 'classic')
-    expect(classicSkin).toBeDefined()
-    if (classicSkin == null) return
-    vi.mocked(classicSkin.loadStyles).mockClear()
+    const fixtureSkin = skins.find(s => (s.id as string) === 'test-fixture')
+    expect(fixtureSkin).toBeDefined()
+    if (fixtureSkin == null) return
+    vi.mocked(fixtureSkin.loadStyles).mockClear()
     let resolveLoad!: () => void
-    vi.mocked(classicSkin.loadStyles).mockImplementationOnce(
+    vi.mocked(fixtureSkin.loadStyles).mockImplementationOnce(
       () =>
         new Promise<void>(resolve => {
           resolveLoad = resolve
         })
     )
-    const first = switchSkin('classic')
-    const second = switchSkin('classic')
+    const first = switchSkin('test-fixture')
+    const second = switchSkin('test-fixture')
     expect(activeSkinId.value).toBe('modern')
     resolveLoad()
     await first
     await second
-    expect(activeSkinId.value).toBe('classic')
-    expect(classicSkin.loadStyles).toHaveBeenCalledTimes(1)
+    expect(activeSkinId.value).toBe('test-fixture')
+    expect(fixtureSkin.loadStyles).toHaveBeenCalledTimes(1)
   })
 
   it('should skip loadStyles when the skin is already active', async () => {
-    const modernSkin = skins.find(s => s.id === 'modern')
+    const modernSkin = skins.find(s => (s.id as string) === 'modern')
     expect(modernSkin).toBeDefined()
     if (modernSkin == null) return
     vi.mocked(modernSkin.loadStyles).mockClear()
@@ -134,20 +113,21 @@ describe('useSkin', () => {
 
   it('should update activeSkinId on successful skin switch', async () => {
     const { activeSkinId, switchSkin } = useSkin()
-    await switchSkin('classic')
-    expect(activeSkinId.value).toBe('classic')
+    await switchSkin('test-fixture')
+    expect(activeSkinId.value).toBe('test-fixture')
   })
 
   it('should persist the active skin to localStorage', async () => {
     const { switchSkin } = useSkin()
-    await switchSkin('classic')
-    expect(localStorage.getItem('ecs-ui-skin')).toBe('"classic"')
+    await switchSkin('test-fixture')
+    expect(localStorage.getItem('ecs-ui-skin')).toBe('"test-fixture"')
   })
 
   it('should ignore invalid skin id', async () => {
     const { activeSkinId, switchSkin } = useSkin()
     const before = activeSkinId.value
-    await switchSkin('nonexistent')
+    const result = await switchSkin('nonexistent')
+    expect(result).toBe(false)
     expect(activeSkinId.value).toBe(before)
     expect(localStorage.getItem('ecs-ui-skin')).toBeNull()
   })
@@ -162,15 +142,15 @@ describe('useSkin', () => {
   })
 
   it('should return the singleton activeSkinId regardless of later localStorage writes', () => {
-    localStorage.setItem('ecs-ui-skin', '"classic"')
+    localStorage.setItem('ecs-ui-skin', '"test-fixture"')
     const { activeSkinId } = useSkin()
     expect(activeSkinId.value).toBe('modern')
   })
 
   it('should set data-skin attribute on document element after switch', async () => {
     const { switchSkin } = useSkin()
-    await switchSkin('classic')
-    expect(document.documentElement.getAttribute('data-skin')).toBe('classic')
+    await switchSkin('test-fixture')
+    expect(document.documentElement.getAttribute('data-skin')).toBe('test-fixture')
   })
 
   it('should handle corrupted localStorage value gracefully', () => {
@@ -185,7 +165,7 @@ describe('useSkin', () => {
   it('should remove skin-error-reload-count from sessionStorage on successful switch', async () => {
     sessionStorage.setItem('skin-error-reload-count', '2')
     const { switchSkin } = useSkin()
-    await switchSkin('classic')
+    await switchSkin('test-fixture')
     expect(sessionStorage.getItem('skin-error-reload-count')).toBeNull()
   })
 
@@ -195,4 +175,120 @@ describe('useSkin', () => {
     await switchSkin(activeSkinId.value)
     expect(sessionStorage.getItem('skin-error-reload-count')).toBeNull()
   })
+  it('should return false when same-skin styles fail to load', async () => {
+    // Fresh module: loadedSkins is private to the singleton, so inspect a cold instance.
+    vi.resetModules()
+    const { useSkin: freshUseSkin } = await import('@/shared/composables/useSkin.js')
+    const { skins: freshSkins } = await import('@/skins/registry.js')
+    const modernMock = freshSkins.find(s => (s.id as string) === 'modern')
+    expect(modernMock).toBeDefined()
+    if (modernMock == null) return
+    localStorage.clear()
+    vi.mocked(modernMock.loadStyles).mockRejectedValueOnce(new Error('CSS load failed'))
+    const { activeSkinId, switchSkin } = freshUseSkin()
+    const result = await switchSkin('modern')
+    expect(result).toBe(false)
+    expect(activeSkinId.value).toBe('modern')
+    expect(localStorage.getItem('ecs-ui-skin')).toBeNull()
+  })
+  it('should not inherit a failed different-skin switch for the already-active skin', async () => {
+    // Concurrent no-op same-skin call must keep its honest same-skin outcome.
+    vi.resetModules()
+    const { useSkin: freshUseSkin } = await import('@/shared/composables/useSkin.js')
+    const { skins: freshSkins } = await import('@/skins/registry.js')
+    const fixtureMock = freshSkins.find(s => (s.id as string) === 'test-fixture')
+    expect(fixtureMock).toBeDefined()
+    if (fixtureMock == null) return
+    let rejectLoad!: (e: Error) => void
+    vi.mocked(fixtureMock.loadStyles).mockImplementationOnce(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectLoad = reject
+        })
+    )
+    localStorage.clear()
+    const { activeSkinId, switchSkin } = freshUseSkin()
+    const aPromise = switchSkin('test-fixture')
+    const bPromise = switchSkin('modern')
+    rejectLoad(new Error('CSS load failed'))
+    const [aResult, bResult] = await Promise.all([aPromise, bPromise])
+    expect(aResult).toBe(false)
+    expect(bResult).toBe(true)
+    expect(activeSkinId.value).toBe('modern')
+    expect(localStorage.getItem('ecs-ui-skin')).toBeNull()
+  })
+
+  it('should return false for the requested skin when the concurrent in-flight one fails', async () => {
+    // Concurrent caller for the SAME target shares the honest in-flight outcome.
+    vi.resetModules()
+    const { useSkin: freshUseSkin } = await import('@/shared/composables/useSkin.js')
+    const { skins: freshSkins } = await import('@/skins/registry.js')
+    const fixtureMock = freshSkins.find(s => (s.id as string) === 'test-fixture')
+    expect(fixtureMock).toBeDefined()
+    if (fixtureMock == null) return
+    let rejectLoad!: (e: Error) => void
+    vi.mocked(fixtureMock.loadStyles).mockImplementationOnce(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectLoad = reject
+        })
+    )
+    localStorage.clear()
+    const { switchSkin } = freshUseSkin()
+    const aPromise = switchSkin('test-fixture')
+    const bPromise = switchSkin('test-fixture')
+    rejectLoad(new Error('CSS load failed'))
+    const [aResult, bResult] = await Promise.all([aPromise, bPromise])
+    expect(aResult).toBe(false)
+    expect(bResult).toBe(false)
+  })
+
+  it('should reject invalid targets queued behind a successful switch', async () => {
+    localStorage.clear()
+    // A cold module is required; static imports retain the singleton's loaded CSS cache.
+    vi.resetModules()
+    const { useSkin: freshUseSkin } = await import('@/shared/composables/useSkin.js')
+    const { skins: freshSkins } = await import('@/skins/registry.js')
+    const modernMock = freshSkins.find(s => (s.id as string) === 'modern')
+    expect(modernMock).toBeDefined()
+    if (modernMock == null) return
+    const { promise, resolve } = Promise.withResolvers<undefined>()
+    vi.mocked(modernMock.loadStyles).mockReturnValueOnce(promise)
+    const { activeSkinId, switchSkin } = freshUseSkin()
+    const first = switchSkin('modern')
+    const second = switchSkin('nonexistent')
+    const third = switchSkin('nonexistent')
+
+    resolve(undefined)
+
+    expect(await Promise.all([first, second, third])).toEqual([true, false, false])
+    expect(activeSkinId.value).toBe('modern')
+    expect(localStorage.getItem('ecs-ui-skin')).toBeNull()
+  })
+
+  it.each([true, false])(
+    'should share the pending skin outcome (%s) after an invalid switch',
+    async succeeds => {
+      localStorage.clear()
+      // A cold module is required; static imports retain the singleton's loaded CSS cache.
+      vi.resetModules()
+      const { useSkin: freshUseSkin } = await import('@/shared/composables/useSkin.js')
+      const { skins: freshSkins } = await import('@/skins/registry.js')
+      const modernMock = freshSkins.find(s => (s.id as string) === 'modern')
+      expect(modernMock).toBeDefined()
+      if (modernMock == null) return
+      const { promise, reject, resolve } = Promise.withResolvers<undefined>()
+      vi.mocked(modernMock.loadStyles).mockReturnValueOnce(promise)
+      const { switchSkin } = freshUseSkin()
+      const first = switchSkin('nonexistent')
+      const second = switchSkin('modern')
+      const third = switchSkin('modern')
+
+      await first
+      if (succeeds) resolve(undefined)
+      else reject(new Error('CSS load failed'))
+
+      expect(await Promise.all([first, second, third])).toEqual([false, succeeds, succeeds])
+    }
+  )
 })

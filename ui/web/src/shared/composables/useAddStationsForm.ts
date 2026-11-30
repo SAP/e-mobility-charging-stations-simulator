@@ -1,5 +1,4 @@
-import { randomUUID, type UUIDv4 } from 'ui-common'
-import { type DeepReadonly, readonly, ref, type Ref, watch } from 'vue'
+import { type DeepReadonly, readonly, ref, type Ref } from 'vue'
 import { useToast } from 'vue-toast-notification'
 
 import { useTemplates, useUIClient } from '@/core/index.js'
@@ -13,7 +12,6 @@ export interface AddStationsFormState {
   numberOfStations: number
   ocppStrictCompliance: boolean
   persistentConfiguration: boolean
-  renderTemplates: UUIDv4
   supervisionPassword: string
   supervisionUrl: string
   supervisionUser: string
@@ -39,15 +37,6 @@ export function useAddStationsForm (options?: { onFinally?: () => void }): {
 
   const formState = ref<AddStationsFormState>(makeInitialState())
   const pending = ref(false)
-
-  watch($templates, (newTemplates, oldTemplates) => {
-    // Only regenerate the key when the template list content actually changes.
-    // This prevents destroying the user's current selection when an in-flight
-    // refresh returns the same set of templates.
-    if (!templatesEqual(newTemplates, oldTemplates)) {
-      formState.value.renderTemplates = randomUUID()
-    }
-  })
 
   /** Resets form state to initial defaults. */
   function resetForm (): void {
@@ -120,21 +109,9 @@ function makeInitialState (): AddStationsFormState {
     numberOfStations: 1,
     ocppStrictCompliance: true,
     persistentConfiguration: true,
-    renderTemplates: randomUUID(),
     supervisionPassword: '',
     supervisionUrl: '',
     supervisionUser: '',
     template: '',
   }
-}
-
-/**
- * Returns `true` when both arrays have identical length and values in the same order.
- * @param a - The incoming template list.
- * @param b - The previous template list.
- * @returns Whether the two arrays are deeply equal.
- */
-function templatesEqual (a: string[], b: string[] | undefined): boolean {
-  if (a.length !== b?.length) return false
-  return a.every((v, i) => v === b[i])
 }

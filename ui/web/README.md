@@ -8,7 +8,7 @@ Vue.js dashboard for monitoring and controlling the e-mobility charging stations
 
 ![Web UI](./src/assets/screenshot.png)
 
-1. The top bar lets you switch between UI servers, start/stop the simulator, add charging stations, and select themes and skins.
+1. The top bar lets you switch between UI servers, start/stop the simulator, add charging stations, and select themes.
 2. Each charging station is a card with status indicators, connector details, and actions: start, stop, open/close connection, start/stop transaction, show details, change configuration, and more.
 
 ## Table of contents
@@ -121,20 +121,20 @@ The `uiServer` field accepts an array to connect to multiple simulator instances
 
 ### Configuration reference
 
-| Field                     | Type                    | Required | Description                               |
-| ------------------------- | ----------------------- | -------- | ----------------------------------------- |
-| `skin`                    | `string`                | No       | Skin name (default: `modern`)             |
-| `theme`                   | `string`                | No       | Theme name (default: `tokyo-night-storm`) |
-| `host`                    | `string`                | Yes      | Simulator UI server hostname              |
-| `port`                    | `number`                | Yes      | Simulator UI server port                  |
-| `protocol`                | `"ui"`                  | Yes      | WebSocket subprotocol                     |
-| `version`                 | `"0.0.1"`               | Yes      | Protocol version                          |
-| `name`                    | `string`                | No       | Display name for server selection         |
-| `secure`                  | `boolean`               | No       | Use `wss://` instead of `ws://`           |
-| `authentication.enabled`  | `boolean`               | No       | Enable authentication                     |
-| `authentication.type`     | `"protocol-basic-auth"` | No       | Authentication method                     |
-| `authentication.username` | `string`                | No       | Basic auth username                       |
-| `authentication.password` | `string`                | No       | Basic auth password                       |
+| Field                     | Type                        | Required | Description                               |
+| ------------------------- | --------------------------- | -------- | ----------------------------------------- |
+| `skin`                    | `"modern"` (see `SKIN_IDS`) | No       | Skin name (default: `modern`)             |
+| `theme`                   | `string`                    | No       | Theme name (default: `tokyo-night-storm`) |
+| `host`                    | `string`                    | Yes      | Simulator UI server hostname              |
+| `port`                    | `number`                    | Yes      | Simulator UI server port                  |
+| `protocol`                | `"ui"`                      | Yes      | WebSocket subprotocol                     |
+| `version`                 | `"0.0.1"`                   | Yes      | Protocol version                          |
+| `name`                    | `string`                    | No       | Display name for server selection         |
+| `secure`                  | `boolean`                   | No       | Use `wss://` instead of `ws://`           |
+| `authentication.enabled`  | `boolean`                   | No       | Enable authentication                     |
+| `authentication.type`     | `"protocol-basic-auth"`     | No       | Authentication method                     |
+| `authentication.username` | `string`                    | No       | Basic auth username                       |
+| `authentication.password` | `string`                    | No       | Basic auth password                       |
 
 ## Theming
 
@@ -155,14 +155,15 @@ Default: `tokyo-night-storm`. To add a theme, create a CSS file in this director
 
 ## Skins
 
-Set `skin` in `config.json` to select the default UI layout. Users can switch skins at runtime using the selector in the top bar.
+Set `skin` in `config.json` to select the default UI layout. Users can switch skins at runtime using the selector in the top bar when multiple skins are registered.
 
-| Skin      | Layout                                            |
-| --------- | ------------------------------------------------- |
-| `classic` | Table-based rows with a sticky sidebar for forms. |
-| `modern`  | Responsive card grid with modal dialogs.          |
+The legacy `classic` skin was removed; if the parsed `config.json` value is `classic`, it is normalized to `modern` in memory at bootstrap with a console warning (the on-disk file is not rewritten); the stored `ecs-ui-skin` localStorage value is likewise rewritten to `modern` at bootstrap.
 
-Default: `modern`. To add a skin, create `src/skins/<name>/`, implement a root layout component, and register it in `src/skins/registry.ts`.
+| Skin     | Layout                                   |
+| -------- | ---------------------------------------- |
+| `modern` | Responsive card grid with modal dialogs. |
+
+Default: `modern`. To add a skin, create `src/skins/<name>/`, implement a root layout component, and register it in `src/skins/registry.ts` and add the id to `SKIN_IDS` in `ui/common/src/config/schema.ts` (the single source of truth).
 
 ## Getting started
 

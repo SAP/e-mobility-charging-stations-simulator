@@ -2,8 +2,11 @@
  * @file Tests for modern SimulatorBar
  * @description Server switcher, simulator state display, action buttons.
  */
+
+import type { SKIN_IDS } from 'ui-common'
+
 import { mount } from '@vue/test-utils'
-import { SKIN_IDS, THEME_IDS } from 'ui-common'
+import { THEME_IDS } from 'ui-common'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import SimulatorBar from '@/skins/modern/components/SimulatorBar.vue'
@@ -20,7 +23,6 @@ vi.mock('@/shared/composables/useTheme.js', async importOriginal => {
     useTheme: () => ({
       activeThemeId: readonly(ref(THEME_IDS[0])),
       availableThemes: THEME_IDS,
-      lastError: readonly(ref(null)),
       switchTheme: switchThemeMock,
     }),
   }
@@ -32,13 +34,13 @@ vi.mock('@/shared/composables/useSkin.js', async importOriginal => {
     ...(await importOriginal<Record<string, unknown>>()),
     useSkin: () => ({
       activeSkinId: readonly(ref<(typeof SKIN_IDS)[number]>('modern')),
-      availableSkins: SKIN_IDS.map(id => ({ id, label: id })),
-      isSwitching: readonly(ref(false)),
-      lastError: readonly(ref(null)),
+      availableSkins: mockSkins,
       switchSkin: switchSkinMock,
     }),
   }
 })
+
+let mockSkins: { id: string; label: string }[] = [{ id: 'modern', label: 'modern' }]
 
 const baseServer = createUIServerConfig({ name: 'Alpha' })
 const altServer = createUIServerConfig({ host: 'beta', name: 'Beta' })
@@ -61,6 +63,7 @@ function mountBar (props: Record<string, unknown> = {}) {
 describe('SimulatorBar', () => {
   afterEach(() => {
     vi.clearAllMocks()
+    mockSkins = [{ id: 'modern', label: 'modern' }]
   })
 
   it('should show Disconnected pill when simulatorState is undefined', () => {
@@ -163,12 +166,27 @@ describe('SimulatorBar', () => {
   })
 
   it('should call switchSkin when skin select changes', async () => {
+    mockSkins = [
+      { id: 'modern', label: 'modern' },
+      { id: 'test-fixture', label: 'Test Fixture' },
+    ]
     const wrapper = mountBar()
     const skinSelect = wrapper.find('.modern-bar__select[aria-label="Skin"]')
     expect(skinSelect.exists()).toBe(true)
-    await skinSelect.setValue('classic')
+    await skinSelect.setValue('test-fixture')
     await skinSelect.trigger('change')
-    expect(switchSkinMock).toHaveBeenCalledWith('classic')
+    expect(switchSkinMock).toHaveBeenCalledWith('test-fixture')
+  })
+
+  it('should not render the skin select when only one skin is registered', () => {
+    const wrapper = mountBar()
+    expect(wrapper.find('.modern-bar__select[aria-label="Skin"]').exists()).toBe(false)
+  })
+
+  it('should not render the skin select when no skins are registered', () => {
+    mockSkins = []
+    const wrapper = mountBar()
+    expect(wrapper.find('.modern-bar__select[aria-label="Skin"]').exists()).toBe(false)
   })
 
   it('should emit switch-server with selectedIndex when server select changes via trigger', async () => {

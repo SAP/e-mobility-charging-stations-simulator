@@ -1,6 +1,6 @@
 /**
  * @file Tests for Utils composable
- * @description Unit tests for localStorage, toggle state, and useFetchData utilities.
+ * @description Unit tests for localStorage utilities and useFetchData.
  */
 import { flushPromises } from '@vue/test-utils'
 import { ResponseStatus } from 'ui-common'
@@ -9,8 +9,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   deleteFromLocalStorage,
   getFromLocalStorage,
-  getLocalStorage,
-  resetToggleButtonState,
   setToLocalStorage,
   useChargingStations,
   useConfiguration,
@@ -70,59 +68,6 @@ describe('Utils', () => {
       deleteFromLocalStorage(key)
 
       expect(localStorage.getItem(key)).toBeNull()
-    })
-
-    it('should return localStorage instance', () => {
-      const result = getLocalStorage()
-
-      expect(result).toBe(localStorage)
-    })
-  })
-
-  describe('resetToggleButtonState', () => {
-    afterEach(() => {
-      localStorage.clear()
-    })
-
-    it('should delete non-shared toggle button state with correct key', () => {
-      const id = 'button-1'
-      const key = `toggle-button-${id}`
-      localStorage.setItem(key, 'true')
-
-      resetToggleButtonState(id, false)
-
-      expect(localStorage.getItem(key)).toBeNull()
-    })
-
-    it('should delete shared toggle button state with correct key', () => {
-      const id = 'button-1'
-      const key = `shared-toggle-button-${id}`
-      localStorage.setItem(key, 'true')
-
-      resetToggleButtonState(id, true)
-
-      expect(localStorage.getItem(key)).toBeNull()
-    })
-
-    it('should use non-shared key by default', () => {
-      const id = 'button-1'
-      const nonSharedKey = `toggle-button-${id}`
-      const sharedKey = `shared-toggle-button-${id}`
-      localStorage.setItem(nonSharedKey, 'true')
-      localStorage.setItem(sharedKey, 'true')
-
-      resetToggleButtonState(id)
-
-      expect(localStorage.getItem(nonSharedKey)).toBeNull()
-      expect(localStorage.getItem(sharedKey)).toBe('true')
-    })
-
-    it('should handle deletion of non-existent key gracefully', () => {
-      const id = 'non-existent'
-
-      expect(() => {
-        resetToggleButtonState(id)
-      }).not.toThrow()
     })
   })
 

@@ -27,8 +27,6 @@ export interface LayoutData {
   loading: ComputedRef<boolean>
   /** Registers WS event listeners for open/error/close. */
   registerWSEventListeners: () => void
-  /** Whether the simulator has been started. */
-  simulatorStarted: ComputedRef<boolean | undefined>
   /** The current simulator state object. */
   simulatorState: Readonly<Ref<SimulatorState | undefined>>
   /** Mapped array of UI server configurations with their indices. */
@@ -53,7 +51,6 @@ export function useLayoutData (): LayoutData {
   const $chargingStations = useChargingStations()
 
   const simulatorState = shallowRef<SimulatorState | undefined>(undefined)
-  const simulatorStarted = computed((): boolean | undefined => simulatorState.value?.started)
 
   const clearTemplates = (): void => {
     $templates.value = []
@@ -142,7 +139,6 @@ export function useLayoutData (): LayoutData {
     loading,
     // Exposed for edge cases (e.g. hot-reload); normally called via onMounted/onUnmounted.
     registerWSEventListeners,
-    simulatorStarted,
     simulatorState: readonly(simulatorState) as Readonly<Ref<SimulatorState | undefined>>,
     uiServerConfigurations,
     unregisterWSEventListeners,
