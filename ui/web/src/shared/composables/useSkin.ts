@@ -43,25 +43,27 @@ export function useSkin (): {
 } {
   /**
    * Switches the active skin and lazy-loads its CSS if needed.
-   * Uses Promise coalescing: a concurrent caller for the same target reuses the
-   * honest in-flight outcome; everyone else falls through and verifies its own
-   * switch (a no-op same-skin request must never inherit an unrelated in-flight
-   * outcome).
+   * Concurrent callers for the same target share its in-flight outcome. Other
+   * targets wait until the slot is free before starting their own switch.
    * @param skinId - The skin identifier to switch to
    * @returns `true` if the skin was successfully switched, `false` otherwise
    */
   async function switchSkin (skinId: string): Promise<boolean> {
-    if (switchPromise != null) {
-      const result = await switchPromise
-      // Only share the in-flight outcome when it targeted this skin; sharing a
-      // failure or success across a different target would lie to this caller.
-      if (switchPromiseTarget === skinId) return result
+    for (;;) {
+      const inFlight = switchPromise
+      const inFlightTarget = switchPromiseTarget
+      if (inFlight == null) break
+      const result = await inFlight
+      if (inFlightTarget === skinId) return result
     }
     switchPromiseTarget = skinId
     const promise = performSkinSwitch(skinId).finally(() => {
       // Only clear the slot when this in-flight call is still the installed one;
       // a stale callback would otherwise cancel a newer switch's slot.
-      if (switchPromise === promise) switchPromise = null
+      if (switchPromise === promise) {
+        switchPromise = null
+        switchPromiseTarget = null
+      }
     })
     switchPromise = promise
     return promise

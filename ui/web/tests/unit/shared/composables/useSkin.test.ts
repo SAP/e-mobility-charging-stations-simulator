@@ -1,3 +1,5 @@
+/// <reference lib="es2024.promise" />
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /**
@@ -124,7 +126,8 @@ describe('useSkin', () => {
   it('should ignore invalid skin id', async () => {
     const { activeSkinId, switchSkin } = useSkin()
     const before = activeSkinId.value
-    await switchSkin('nonexistent')
+    const result = await switchSkin('nonexistent')
+    expect(result).toBe(false)
     expect(activeSkinId.value).toBe(before)
     expect(localStorage.getItem('ecs-ui-skin')).toBeNull()
   })
@@ -239,4 +242,53 @@ describe('useSkin', () => {
     expect(aResult).toBe(false)
     expect(bResult).toBe(false)
   })
+
+  it('should reject invalid targets queued behind a successful switch', async () => {
+    localStorage.clear()
+    // A cold module is required; static imports retain the singleton's loaded CSS cache.
+    vi.resetModules()
+    const { useSkin: freshUseSkin } = await import('@/shared/composables/useSkin.js')
+    const { skins: freshSkins } = await import('@/skins/registry.js')
+    const modernMock = freshSkins.find(s => (s.id as string) === 'modern')
+    expect(modernMock).toBeDefined()
+    if (modernMock == null) return
+    const { promise, resolve } = Promise.withResolvers<undefined>()
+    vi.mocked(modernMock.loadStyles).mockReturnValueOnce(promise)
+    const { activeSkinId, switchSkin } = freshUseSkin()
+    const first = switchSkin('modern')
+    const second = switchSkin('nonexistent')
+    const third = switchSkin('nonexistent')
+
+    resolve(undefined)
+
+    expect(await Promise.all([first, second, third])).toEqual([true, false, false])
+    expect(activeSkinId.value).toBe('modern')
+    expect(localStorage.getItem('ecs-ui-skin')).toBeNull()
+  })
+
+  it.each([true, false])(
+    'should share the pending skin outcome (%s) after an invalid switch',
+    async succeeds => {
+      localStorage.clear()
+      // A cold module is required; static imports retain the singleton's loaded CSS cache.
+      vi.resetModules()
+      const { useSkin: freshUseSkin } = await import('@/shared/composables/useSkin.js')
+      const { skins: freshSkins } = await import('@/skins/registry.js')
+      const modernMock = freshSkins.find(s => (s.id as string) === 'modern')
+      expect(modernMock).toBeDefined()
+      if (modernMock == null) return
+      const { promise, reject, resolve } = Promise.withResolvers<undefined>()
+      vi.mocked(modernMock.loadStyles).mockReturnValueOnce(promise)
+      const { switchSkin } = freshUseSkin()
+      const first = switchSkin('nonexistent')
+      const second = switchSkin('modern')
+      const third = switchSkin('modern')
+
+      await first
+      if (succeeds) resolve(undefined)
+      else reject(new Error('CSS load failed'))
+
+      expect(await Promise.all([first, second, third])).toEqual([false, succeeds, succeeds])
+    }
+  )
 })
