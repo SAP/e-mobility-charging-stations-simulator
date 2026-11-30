@@ -23,7 +23,6 @@ vi.mock('@/shared/composables/useTheme.js', async importOriginal => {
     useTheme: () => ({
       activeThemeId: readonly(ref(THEME_IDS[0])),
       availableThemes: THEME_IDS,
-      lastError: readonly(ref(null)),
       switchTheme: switchThemeMock,
     }),
   }

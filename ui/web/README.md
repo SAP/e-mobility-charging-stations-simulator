@@ -155,7 +155,7 @@ Default: `tokyo-night-storm`. To add a theme, create a CSS file in this director
 
 ## Skins
 
-Set `skin` in `config.json` to select the default UI layout. Users can switch skins at runtime using the selector in the top bar (shown only when multiple skins are registered).
+Set `skin` in `config.json` to select the default UI layout. Users can switch skins at runtime using the selector in the top bar when multiple skins are registered.
 
 The legacy `classic` skin was removed; if the parsed `config.json` value is `classic`, it is normalized to `modern` in memory at bootstrap with a console warning (the on-disk file is not rewritten); the stored `ecs-ui-skin` localStorage value is likewise rewritten to `modern` at bootstrap.
 

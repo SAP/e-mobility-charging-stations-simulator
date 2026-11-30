@@ -35,7 +35,7 @@ export const skins: readonly SkinDefinition[] = [
 /**
  * Checks whether the skin id is registered.
  * @param id - The skin id to check
- * @returns Whether the id is registered and configurable
+ * @returns Whether the id is a registered skin identifier
  */
 export const isRegisteredSkin = (id: string): id is (typeof SKIN_IDS)[number] =>
   skins.some(s => s.id === id)

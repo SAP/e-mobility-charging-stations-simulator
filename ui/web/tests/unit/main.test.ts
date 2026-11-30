@@ -253,6 +253,20 @@ describe('main bootstrap', () => {
     expect(mocks.app.mount).toHaveBeenCalledWith('#app')
   })
 
+  it('should heal a corrupted stored skin value even when config omits skin', async () => {
+    localStorage.setItem(SKIN_STORAGE_KEY, 'not-valid-json{')
+    stubFetch({ theme: 'tokyo-night-storm', uiServer: createUIServerConfig({ host: DEFAULT_HOST, port: DEFAULT_PORT }) })
+
+    await bootstrapApp()
+
+    const warnings = warnSpy.mock.calls.map(call => String(call[0]))
+    const skinWarnings = warnings.filter(msg => msg.includes('not-valid-json{'))
+    expect(skinWarnings).toHaveLength(1)
+    expect(mocks.switchSkin).toHaveBeenCalledWith('modern')
+    expect(localStorage.getItem(SKIN_STORAGE_KEY)).toBe(JSON.stringify('modern'))
+    expect(mocks.app.mount).toHaveBeenCalledWith('#app')
+  })
+
   it('should warn once when config and storage both carry the classic skin', async () => {
     setToLocalStorage(SKIN_STORAGE_KEY, 'classic')
     stubFetch({ skin: 'classic', theme: 'tokyo-night-storm', uiServer: createUIServerConfig() })

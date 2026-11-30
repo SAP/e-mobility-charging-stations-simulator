@@ -21,6 +21,7 @@ vi.mock('@/skins/registry.js', async importOriginal => {
         loadLayout: vi.fn().mockResolvedValue({ default: { name: 'StubLayout' } }),
         loadStyles: vi.fn().mockResolvedValue(undefined),
       },
+      // Test fixture id — deliberately not a SkinName at runtime.
       {
         id: 'test-fixture',
         label: 'Test Fixture',
@@ -186,5 +187,54 @@ describe('useSkin', () => {
     expect(result).toBe(false)
     expect(activeSkinId.value).toBe('modern')
     expect(localStorage.getItem('ecs-ui-skin')).toBeNull()
+  })
+  it('should not inherit a failed different-skin switch for the already-active skin', async () => {
+    // Concurrent no-op same-skin call must keep its honest same-skin outcome.
+    vi.resetModules()
+    const { useSkin: freshUseSkin } = await import('@/shared/composables/useSkin.js')
+    const { skins: freshSkins } = await import('@/skins/registry.js')
+    const fixtureMock = freshSkins.find(s => (s.id as string) === 'test-fixture')
+    expect(fixtureMock).toBeDefined()
+    if (fixtureMock == null) return
+    let rejectLoad!: (e: Error) => void
+    vi.mocked(fixtureMock.loadStyles).mockImplementationOnce(
+      () => new Promise<void>((_resolve, reject) => {
+        rejectLoad = reject
+      })
+    )
+    localStorage.clear()
+    const { activeSkinId, switchSkin } = freshUseSkin()
+    const aPromise = switchSkin('test-fixture')
+    const bPromise = switchSkin('modern')
+    rejectLoad(new Error('CSS load failed'))
+    const [aResult, bResult] = await Promise.all([aPromise, bPromise])
+    expect(aResult).toBe(false)
+    expect(bResult).toBe(true)
+    expect(activeSkinId.value).toBe('modern')
+    expect(localStorage.getItem('ecs-ui-skin')).toBeNull()
+  })
+
+  it('should return false for the requested skin when the concurrent in-flight one fails', async () => {
+    // Concurrent caller for the SAME target shares the honest in-flight outcome.
+    vi.resetModules()
+    const { useSkin: freshUseSkin } = await import('@/shared/composables/useSkin.js')
+    const { skins: freshSkins } = await import('@/skins/registry.js')
+    const fixtureMock = freshSkins.find(s => (s.id as string) === 'test-fixture')
+    expect(fixtureMock).toBeDefined()
+    if (fixtureMock == null) return
+    let rejectLoad!: (e: Error) => void
+    vi.mocked(fixtureMock.loadStyles).mockImplementationOnce(
+      () => new Promise<void>((_resolve, reject) => {
+        rejectLoad = reject
+      })
+    )
+    localStorage.clear()
+    const { switchSkin } = freshUseSkin()
+    const aPromise = switchSkin('test-fixture')
+    const bPromise = switchSkin('test-fixture')
+    rejectLoad(new Error('CSS load failed'))
+    const [aResult, bResult] = await Promise.all([aPromise, bPromise])
+    expect(aResult).toBe(false)
+    expect(bResult).toBe(false)
   })
 })
