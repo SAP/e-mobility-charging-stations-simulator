@@ -98,14 +98,18 @@ describe('useFormAriaInvalid', () => {
     const originalMatches = input.matches.bind(input)
     const spy = vi
       .spyOn(input, 'matches')
-      .mockImplementation(selector => (selector === ':user-invalid' ? true : originalMatches(selector)))
+      .mockImplementation(selector =>
+        selector === ':user-invalid' ? true : originalMatches(selector)
+      )
     input.dispatchEvent(new Event('blur'))
     expect(input.getAttribute('aria-invalid')).toBe('true')
     expect(input.getAttribute('aria-describedby')).toBe('f-hint f-err-error')
 
     // A reactive write (e.g. a watch resetting the draft) fires no user events:
     // the browser-side validity can still change, so aria must follow.
-    spy.mockImplementation(selector => (selector === ':user-invalid' ? false : originalMatches(selector)))
+    spy.mockImplementation(selector =>
+      selector === ':user-invalid' ? false : originalMatches(selector)
+    )
     errorDraft.value = 'wss://example.com'
     await nextTick()
     expect(input.getAttribute('aria-invalid')).toBe('false')
