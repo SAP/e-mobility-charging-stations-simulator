@@ -1,6 +1,5 @@
 import { convertToInt, type OCPPVersion } from 'ui-common'
 import { type MaybeRef, readonly, ref, type Ref, toValue } from 'vue'
-import { useToast } from 'vue-toast-notification'
 
 import { useUIClient } from '@/core/index.js'
 import { nonEmptyStringOrUndefined } from '@/shared/utils/index.js'
@@ -34,7 +33,6 @@ export function useStartTxForm (config: StartTxFormConfig): {
 } {
   const { connectorId, evseId, hashId, ocppVersion, options } = config
   const $uiClient = useUIClient()
-  const $toast = useToast()
 
   const formState = ref<StartTxFormState>({
     authorizeIdTag: true,
@@ -63,13 +61,12 @@ export function useStartTxForm (config: StartTxFormConfig): {
 
       if (formState.value.authorizeIdTag) {
         if (idTag == null) {
-          $toast.error('Please provide an RFID tag to authorize')
+          options?.onError?.('Please provide an RFID tag to authorize')
           return false
         }
         try {
           await $uiClient.authorize(hashId, idTag, toValue(ocppVersion))
         } catch (error: unknown) {
-          $toast.error('Error at authorizing RFID tag')
           console.error('Error at authorizing RFID tag:', error)
           options?.onError?.(error, 'authorize')
           options?.onCleanup?.()
@@ -84,10 +81,8 @@ export function useStartTxForm (config: StartTxFormConfig): {
           idTag,
           ocppVersion: toValue(ocppVersion),
         })
-        $toast.success('Transaction successfully started')
         return true
       } catch (error: unknown) {
-        $toast.error('Error at starting transaction')
         console.error('Error at starting transaction:', error)
         options?.onError?.(error, 'startTransaction')
         return false

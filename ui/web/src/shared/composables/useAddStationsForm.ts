@@ -1,5 +1,4 @@
 import { type DeepReadonly, readonly, ref, type Ref } from 'vue'
-import { useToast } from 'vue-toast-notification'
 
 import { useTemplates, useUIClient } from '@/core/index.js'
 import { nonEmptyStringOrUndefined } from '@/shared/utils/index.js'
@@ -25,6 +24,7 @@ export interface AddStationsFormState {
  * @returns Form state, templates, submit, and reset functions
  */
 export function useAddStationsForm (options?: { onFinally?: () => void }): {
+  error: Ref<null | string>
   formState: Ref<AddStationsFormState>
   pending: Readonly<Ref<boolean>>
   resetForm: () => void
@@ -33,10 +33,10 @@ export function useAddStationsForm (options?: { onFinally?: () => void }): {
 } {
   const $uiClient = useUIClient()
   const $templates = useTemplates()
-  const $toast = useToast()
 
   const formState = ref<AddStationsFormState>(makeInitialState())
   const pending = ref(false)
+  const error = ref<null | string>(null)
 
   /** Resets form state to initial defaults. */
   function resetForm (): void {
@@ -48,8 +48,9 @@ export function useAddStationsForm (options?: { onFinally?: () => void }): {
    * @returns Whether the submission was successful
    */
   async function submitForm (): Promise<boolean> {
+    error.value = null
     if (formState.value.template.length === 0) {
-      $toast.error('Please select a template')
+      error.value = 'Please select a template'
       return false
     }
     if (pending.value) return false
@@ -73,20 +74,20 @@ export function useAddStationsForm (options?: { onFinally?: () => void }): {
           supervisionUser: nonEmptyStringOrUndefined(formState.value.supervisionUser),
         }
       )
-      $toast.success('Charging stations successfully added')
+      options?.onFinally?.()
+      resetForm()
       return true
-    } catch (error: unknown) {
-      $toast.error('Error at adding charging stations')
-      console.error('Error at adding charging stations:', error)
+    } catch (submitError: unknown) {
+      console.error('Error at adding charging stations:', submitError)
+      error.value = 'Error at adding charging stations'
       return false
     } finally {
       pending.value = false
-      options?.onFinally?.()
-      resetForm()
     }
   }
 
   return {
+    error,
     formState,
     pending: readonly(pending),
     resetForm,

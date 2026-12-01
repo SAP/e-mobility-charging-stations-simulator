@@ -7,8 +7,6 @@ import type { ConfigurationKey } from 'ui-common'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, ref } from 'vue'
 
-import { toastMock } from '../../../setup.js'
-
 const mockChangeConfiguration = vi.fn().mockResolvedValue({ status: 'success' })
 
 vi.mock('@/core/index.js', () => ({
@@ -47,25 +45,23 @@ describe('useChangeConfigurationForm', () => {
     expect(draftValues).toEqual({ AuthorizationKey: 'abc', MeterValueSampleInterval: '60' })
   })
 
-  it('should submit a writable key draft and toast success', async () => {
+  it('should submit a writable key draft', async () => {
     const keys = ref<ConfigurationKey[]>([writableKey])
     const { draftValues, save } = useChangeConfigurationForm('hash1', keys)
     draftValues.MeterValueSampleInterval = '30'
     const result = await save(writableKey)
     expect(result).toBe(true)
     expect(mockChangeConfiguration).toHaveBeenCalledWith('hash1', 'MeterValueSampleInterval', '30')
-    expect(toastMock.success).toHaveBeenCalledWith(
-      "Configuration key 'MeterValueSampleInterval' successfully set"
-    )
   })
 
-  it('should surface a reboot-required notice for a reboot key', async () => {
+  it('should accept a reboot key without itself showing a notice', async () => {
+    // The reboot-required notice is the dialog's responsibility (driven by the
+    // key's `reboot` metadata flag) - the composable only reports success.
     const keys = ref<ConfigurationKey[]>([rebootKey])
     const { save } = useChangeConfigurationForm('hash1', keys)
-    await save(rebootKey)
-    expect(toastMock.success).toHaveBeenCalledWith(
-      "Configuration key 'AuthorizationKey' set, reboot required to take effect"
-    )
+    const result = await save(rebootKey)
+    expect(result).toBe(true)
+    expect(mockChangeConfiguration).toHaveBeenCalledWith('hash1', 'AuthorizationKey', 'abc')
   })
 
   it('should never submit a readonly key', async () => {
@@ -76,15 +72,13 @@ describe('useChangeConfigurationForm', () => {
     expect(mockChangeConfiguration).not.toHaveBeenCalled()
   })
 
-  it('should return false and toast error when the change is rejected', async () => {
+  it('should return false and surface an error when the change is rejected', async () => {
     mockChangeConfiguration.mockRejectedValueOnce(new Error('rejected'))
     const keys = ref<ConfigurationKey[]>([writableKey])
-    const { save } = useChangeConfigurationForm('hash1', keys)
+    const { error, save } = useChangeConfigurationForm('hash1', keys)
     const result = await save(writableKey)
     expect(result).toBe(false)
-    expect(toastMock.error).toHaveBeenCalledWith(
-      "Error at setting configuration key 'MeterValueSampleInterval'"
-    )
+    expect(error.value).toBe("Error at setting configuration key 'MeterValueSampleInterval'")
   })
 
   it('should short-circuit a concurrent save for the same key', async () => {

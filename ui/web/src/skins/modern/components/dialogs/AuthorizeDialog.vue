@@ -4,6 +4,8 @@
     @close="close"
   >
     <form
+      id="modern-authorize-form"
+      ref="formEl"
       class="modern-form"
       @submit.prevent="submit"
     >
@@ -11,22 +13,36 @@
         <label
           class="modern-form__label"
           for="modern-auth-tag"
-        >RFID / ID Tag</label>
+        >RFID / ID Tag <span
+          aria-hidden="true"
+          class="modern-form__required"
+        >*</span></label>
         <input
           id="modern-auth-tag"
           v-model.trim="idTag"
+          aria-describedby="modern-auth-hint"
           class="modern-form__input"
           type="text"
           autocomplete="off"
           placeholder="e.g. RFID-1234"
+          required
+          data-error="modern-auth-error"
         >
-        <span class="modern-form__hint">
+        <span
+          id="modern-auth-error"
+          class="modern-form__error-msg"
+        > Provide an RFID tag. </span>
+        <span
+          id="modern-auth-hint"
+          class="modern-form__hint"
+        >
           Sends a standalone Authorize request for this tag. Does not start a transaction.
         </span>
       </div>
       <div
         v-if="lastFailure != null"
         class="modern-form__error"
+        role="alert"
       >
         <div class="modern-form__error-summary">
           <strong>Status</strong>
@@ -50,8 +66,9 @@
       </ActionButton>
       <ActionButton
         variant="primary"
+        type="submit"
+        form="modern-authorize-form"
         :pending="pending"
-        @click="submit"
       >
         Authorize
       </ActionButton>
@@ -65,6 +82,7 @@ import { computed, ref } from 'vue'
 import { useToast } from 'vue-toast-notification'
 
 import { useUIClient } from '@/core/index.js'
+import { useFormAriaInvalid } from '@/shared/composables/useFormAriaInvalid.js'
 
 import { type FailureInfo, getFailureInfo } from '../../utils/errors.js'
 import ActionButton from '../ActionButton.vue'
@@ -77,6 +95,9 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ close: [] }>()
+
+const formEl = ref<HTMLFormElement | null>(null)
+useFormAriaInvalid(formEl)
 
 const $uiClient = useUIClient()
 const $toast = useToast()
@@ -97,20 +118,19 @@ const close = (): void => {
 const submit = async (): Promise<void> => {
   if (pending.value) return
   if (idTag.value.length === 0) {
-    $toast.error('Provide an RFID tag')
+    lastFailure.value = getFailureInfo('Provide an RFID tag')
     return
   }
   pending.value = true
   lastFailure.value = null
   try {
     await $uiClient.authorize(props.hashId, idTag.value, props.ocppVersion)
-    $toast.success(`Authorized ${idTag.value}`)
     close()
+    $toast.success(`Authorized ${idTag.value}`)
   } catch (error: unknown) {
     console.error('Error authorizing:', error)
     const info = getFailureInfo(error)
     lastFailure.value = info
-    $toast.error(`Authorize failed: ${info.summary}`)
   } finally {
     pending.value = false
   }

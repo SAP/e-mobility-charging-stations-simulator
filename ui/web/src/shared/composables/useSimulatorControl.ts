@@ -62,7 +62,8 @@ export function useSimulatorControl (
   })
 
   const startSimulator = (): void => {
-    runSimulatorAction('simulator', {
+    // eslint-disable-next-line no-void -- fire-and-forget; run() handles its own rejections
+    void runSimulatorAction('simulator', {
       action: () => $uiClient.startSimulator(),
       errorMsg: 'Error at starting simulator',
       successMsg: 'Simulator successfully started',
@@ -70,7 +71,8 @@ export function useSimulatorControl (
   }
 
   const stopSimulator = (): void => {
-    runSimulatorAction('simulator', {
+    // eslint-disable-next-line no-void -- fire-and-forget; run() handles its own rejections
+    void runSimulatorAction('simulator', {
       action: async () => {
         await $uiClient.stopSimulator()
         $chargingStations.value = []

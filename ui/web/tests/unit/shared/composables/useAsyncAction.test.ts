@@ -28,16 +28,22 @@ describe('useAsyncAction', () => {
         resolveAction = resolve
       })
     const [{ pending, run }] = withSetup(() => useAsyncAction({ a: false }))
-    run('a', { action, errorMsg: 'err', successMsg: 'ok' })
+    const promise = run('a', { action, errorMsg: 'err', successMsg: 'ok' })
     expect(pending.a).toBe(true)
     resolveAction(undefined)
+    await promise
     await flushPromises()
     expect(pending.a).toBe(false)
   })
 
   it('should show success toast on success', async () => {
     const [{ run }] = withSetup(() => useAsyncAction({ a: false }))
-    run('a', { action: () => Promise.resolve(), errorMsg: 'Error!', successMsg: 'Success!' })
+    const promise = run('a', {
+      action: () => Promise.resolve(),
+      errorMsg: 'Error!',
+      successMsg: 'Success!',
+    })
+    await promise
     await flushPromises()
     expect(toastMock.success).toHaveBeenCalledWith('Success!')
   })
@@ -45,7 +51,8 @@ describe('useAsyncAction', () => {
   it('should call onRefresh after success', async () => {
     const onRefresh = vi.fn()
     const [{ run }] = withSetup(() => useAsyncAction({ a: false }, onRefresh))
-    run('a', { action: () => Promise.resolve(), errorMsg: 'err', successMsg: 'ok' })
+    const promise = run('a', { action: () => Promise.resolve(), errorMsg: 'err', successMsg: 'ok' })
+    await promise
     await flushPromises()
     expect(onRefresh).toHaveBeenCalledOnce()
   })
@@ -55,18 +62,25 @@ describe('useAsyncAction', () => {
     const onRefresh = vi.fn(() => calls.push('refresh'))
     const onSuccess = vi.fn(() => calls.push('success'))
     const [{ run }] = withSetup(() => useAsyncAction({ a: false }, onRefresh))
-    run('a', { action: () => Promise.resolve(), errorMsg: 'err', onSuccess, successMsg: 'ok' })
+    const promise = run('a', {
+      action: () => Promise.resolve(),
+      errorMsg: 'err',
+      onSuccess,
+      successMsg: 'ok',
+    })
+    await promise
     await flushPromises()
     expect(calls).toEqual(['success', 'refresh'])
   })
 
   it('should show error toast on failure', async () => {
     const [{ run }] = withSetup(() => useAsyncAction({ a: false }))
-    run('a', {
+    const promise = run('a', {
       action: () => Promise.reject(new Error('fail')),
       errorMsg: 'Error!',
       successMsg: 'ok',
     })
+    await promise
     await flushPromises()
     expect(toastMock.error).toHaveBeenCalledWith('Error!')
   })
@@ -78,10 +92,16 @@ describe('useAsyncAction', () => {
         resolveAction = resolve
       })
     const [{ pending, run }] = withSetup(() => useAsyncAction({ a: false }))
-    run('a', { action, errorMsg: 'err', successMsg: 'first' })
+    const promise = run('a', { action, errorMsg: 'err', successMsg: 'first' })
     expect(pending.a).toBe(true)
-    run('a', { action: () => Promise.resolve(), errorMsg: 'err', successMsg: 'second' })
+    const second = run('a', {
+      action: () => Promise.resolve(),
+      errorMsg: 'err',
+      successMsg: 'second',
+    })
+    await expect(second).resolves.toBe(false)
     resolveAction(undefined)
+    await promise
     await flushPromises()
     expect(toastMock.success).toHaveBeenCalledTimes(1)
     expect(toastMock.success).toHaveBeenCalledWith('first')
@@ -90,7 +110,12 @@ describe('useAsyncAction', () => {
   it('should not call onRefresh on failure', async () => {
     const onRefresh = vi.fn()
     const [{ run }] = withSetup(() => useAsyncAction({ a: false }, onRefresh))
-    run('a', { action: () => Promise.reject(new Error('fail')), errorMsg: 'err', successMsg: 'ok' })
+    const promise = run('a', {
+      action: () => Promise.reject(new Error('fail')),
+      errorMsg: 'err',
+      successMsg: 'ok',
+    })
+    await promise
     await flushPromises()
     expect(onRefresh).not.toHaveBeenCalled()
   })
@@ -98,7 +123,7 @@ describe('useAsyncAction', () => {
   it('should still call onRefresh when onSuccess callback throws', async () => {
     const refreshMock = vi.fn()
     const [{ run }] = withSetup(() => useAsyncAction({ a: false }, refreshMock))
-    run('a', {
+    const promise = run('a', {
       action: () => Promise.resolve(),
       errorMsg: 'err',
       onSuccess: () => {
@@ -106,6 +131,7 @@ describe('useAsyncAction', () => {
       },
       successMsg: 'ok',
     })
+    await promise
     await flushPromises()
     expect(refreshMock).toHaveBeenCalled()
   })
@@ -116,7 +142,8 @@ describe('useAsyncAction', () => {
         throw new Error('refresh exploded')
       })
     )
-    run('a', { action: () => Promise.resolve(), errorMsg: 'err', successMsg: 'ok' })
+    const promise = run('a', { action: () => Promise.resolve(), errorMsg: 'err', successMsg: 'ok' })
+    await promise
     await flushPromises()
     expect(pending.a).toBe(false)
   })
@@ -129,10 +156,11 @@ describe('useAsyncAction', () => {
       })
     const onRefresh = vi.fn()
     const [{ pending, run }, app] = withSetup(() => useAsyncAction({ a: false }, onRefresh))
-    run('a', { action, errorMsg: 'err', successMsg: 'ok' })
+    const promise = run('a', { action, errorMsg: 'err', successMsg: 'ok' })
     expect(pending.a).toBe(true)
     app.unmount()
     resolveAction(undefined)
+    await promise
     await flushPromises()
     expect(toastMock.success).not.toHaveBeenCalled()
     expect(onRefresh).not.toHaveBeenCalled()
@@ -146,9 +174,10 @@ describe('useAsyncAction', () => {
         rejectAction = reject
       })
     const [{ run }, app] = withSetup(() => useAsyncAction({ a: false }))
-    run('a', { action, errorMsg: 'Error!', successMsg: 'ok' })
+    const promise = run('a', { action, errorMsg: 'Error!', successMsg: 'ok' })
     app.unmount()
     rejectAction(new Error('fail'))
+    await promise
     await flushPromises()
     expect(toastMock.error).not.toHaveBeenCalled()
   })

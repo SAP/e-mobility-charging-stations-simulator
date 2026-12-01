@@ -92,7 +92,7 @@ describe('Dialogs', () => {
     it('should submit payload on success and emit close', async () => {
       const wrapper = mountDialog()
       await wrapper.find('#modern-add-template').setValue('template-A.json')
-      await wrapper.findAll('.stub-modal__foot button')[1].trigger('click')
+      await wrapper.find('form').trigger('submit')
       await flushPromises()
       expect(mockClient.addChargingStations).toHaveBeenCalledWith(
         'template-A.json',
@@ -116,7 +116,7 @@ describe('Dialogs', () => {
       await textInputs[0].setValue('MY-BASE')
       const checkboxes = wrapper.findAll('input[type="checkbox"]')
       await checkboxes[0].setValue(true)
-      await wrapper.findAll('.stub-modal__foot button')[1].trigger('click')
+      await wrapper.find('form').trigger('submit')
       await flushPromises()
       expect(mockClient.addChargingStations).toHaveBeenCalledWith(
         'template-A.json',
@@ -132,7 +132,7 @@ describe('Dialogs', () => {
       const textInputs = wrapper.findAll('input[type="text"]')
       await textInputs[1].setValue('alice')
       await wrapper.find('input[type="password"]').setValue('secret')
-      await wrapper.findAll('.stub-modal__foot button')[1].trigger('click')
+      await wrapper.find('form').trigger('submit')
       await flushPromises()
       expect(mockClient.addChargingStations).toHaveBeenCalledWith(
         'template-A.json',
@@ -150,6 +150,40 @@ describe('Dialogs', () => {
       await wrapper.findAll('.stub-modal__foot button')[0].trigger('click')
       await flushPromises()
       expect(wrapper.emitted('close')).toHaveLength(1)
+    })
+
+    it('should link supervision hint to its fields via aria-describedby', () => {
+      const wrapper = mountDialog()
+      for (const id of ['#modern-add-url', '#modern-add-user', '#modern-add-pass']) {
+        expect(wrapper.find(id).element.getAttribute('aria-describedby')).toBe(
+          'modern-add-sup-hint'
+        )
+      }
+      expect(wrapper.find('#modern-add-sup-hint').exists()).toBe(true)
+    })
+
+    it('should render error spans for the template, count and URL fields', () => {
+      const wrapper = mountDialog()
+      const templateError = wrapper.find('#modern-add-template-error')
+      expect(templateError.exists()).toBe(true)
+      expect(templateError.text()).toContain('Select a template')
+
+      const countError = wrapper.find('#modern-add-count-error')
+      expect(countError.exists()).toBe(true)
+
+      const urlError = wrapper.find('#modern-add-url-error')
+      expect(urlError.exists()).toBe(true)
+      expect(urlError.text()).toContain('valid URL')
+
+      expect(wrapper.find('#modern-add-template').element.getAttribute('data-error')).toBe(
+        'modern-add-template-error'
+      )
+      expect(wrapper.find('#modern-add-count').element.getAttribute('data-error')).toBe(
+        'modern-add-count-error'
+      )
+      expect(wrapper.find('#modern-add-url').element.getAttribute('data-error')).toBe(
+        'modern-add-url-error'
+      )
     })
   })
 
@@ -210,7 +244,7 @@ describe('Dialogs', () => {
       ])
       await wrapper.find('#modern-sup-user').setValue('alice')
       await wrapper.find('#modern-sup-pass').setValue('pw')
-      await wrapper.findAll('.stub-modal__foot button')[1].trigger('click')
+      await wrapper.find('form').trigger('submit')
       await flushPromises()
       expect(mockClient.setSupervisionUrl).toHaveBeenCalledWith(
         TEST_HASH_ID,
@@ -249,11 +283,13 @@ describe('Dialogs', () => {
       expect(input.value).toBe('')
     })
 
-    it('should reject submission when URL is empty', async () => {
+    it('should reject submission when URL is empty (programmatic submit bypasses native validation)', async () => {
+      // Programmatic form submission bypasses the browser's constraint validation,
+      // so this exercises the composable's garde instead of the native path.
       const wrapper = mountDialog([])
-      await wrapper.findAll('.stub-modal__foot button')[1].trigger('click')
+      await wrapper.find('form').trigger('submit')
       await flushPromises()
-      expect(toastMock.error).toHaveBeenCalled()
+      expect(wrapper.text()).toContain('Supervision url is required')
       expect(mockClient.setSupervisionUrl).not.toHaveBeenCalled()
     })
 
@@ -267,7 +303,7 @@ describe('Dialogs', () => {
       await wrapper.find('#modern-sup-url').setValue('wss://new.example.com')
       await wrapper.find('#modern-sup-user').setValue('alice')
       await wrapper.find('#modern-sup-pass').setValue('pw')
-      await wrapper.findAll('.stub-modal__foot button')[1].trigger('click')
+      await wrapper.find('form').trigger('submit')
       await flushPromises()
       expect(mockClient.setSupervisionUrl).toHaveBeenCalledWith(
         TEST_HASH_ID,
@@ -288,7 +324,7 @@ describe('Dialogs', () => {
         }),
       ])
       await wrapper.find('#modern-sup-url').setValue('wss://new.example.com')
-      await wrapper.findAll('.stub-modal__foot button')[1].trigger('click')
+      await wrapper.find('form').trigger('submit')
       await flushPromises()
       expect(mockClient.setSupervisionUrl).toHaveBeenCalled()
       expect(mockClient.closeConnection).not.toHaveBeenCalled()
@@ -305,10 +341,62 @@ describe('Dialogs', () => {
       await wrapper.find('#modern-sup-url').setValue('wss://new.example.com')
       const reconnectBox = wrapper.find<HTMLInputElement>('input[type="checkbox"]')
       await reconnectBox.setValue(false)
-      await wrapper.findAll('.stub-modal__foot button')[1].trigger('click')
+      await wrapper.find('form').trigger('submit')
       await flushPromises()
       expect(mockClient.closeConnection).not.toHaveBeenCalled()
       expect(mockClient.openConnection).not.toHaveBeenCalled()
+    })
+
+    it('should surface a partial-success error when reconnection fails', async () => {
+      mockClient.closeConnection = vi.fn().mockRejectedValue(new Error('boom'))
+      const wrapper = mountDialog([
+        createChargingStationData({
+          started: true,
+          supervisionUrl: `wss://host/${TEST_STATION_ID}`,
+        }),
+      ])
+      await wrapper.find('#modern-sup-url').setValue('wss://new.example.com')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      expect(wrapper.text()).toContain('Supervision URL saved, but reconnection failed')
+      expect(mockClient.openConnection).not.toHaveBeenCalled()
+      expect(wrapper.emitted('close')).toBeUndefined()
+      expect(toastMock.success).not.toHaveBeenCalled()
+    })
+
+    it('should preserve the draft and allow a retry after reconnection fails', async () => {
+      mockClient.closeConnection = vi.fn().mockRejectedValue(new Error('boom'))
+      const wrapper = mountDialog([
+        createChargingStationData({
+          started: true,
+          supervisionUrl: `wss://host/${TEST_STATION_ID}`,
+        }),
+      ])
+      await wrapper.find('#modern-sup-url').setValue('wss://new.example.com')
+      await wrapper.find('#modern-sup-user').setValue('alice')
+      await wrapper.find('#modern-sup-pass').setValue('pw')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      expect(wrapper.text()).toContain('Supervision URL saved, but reconnection failed')
+      // The draft is preserved: URL and credentials are still in the form
+      expect(wrapper.find<HTMLInputElement>('#modern-sup-url').element.value).toBe(
+        'wss://new.example.com'
+      )
+      expect(wrapper.find<HTMLInputElement>('#modern-sup-user').element.value).toBe('alice')
+      expect(wrapper.find<HTMLInputElement>('#modern-sup-pass').element.value).toBe('pw')
+      // Retry: the identical values are sent again and the draft still survives the failure
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      expect(mockClient.setSupervisionUrl).toHaveBeenCalledTimes(2)
+      expect(mockClient.setSupervisionUrl).toHaveBeenLastCalledWith(
+        TEST_HASH_ID,
+        'wss://new.example.com',
+        'alice',
+        'pw'
+      )
+      expect(wrapper.find<HTMLInputElement>('#modern-sup-url').element.value).toBe(
+        'wss://new.example.com'
+      )
     })
 
     it('should emit close when cancel button is clicked', async () => {
@@ -316,6 +404,31 @@ describe('Dialogs', () => {
       await wrapper.findAll('.stub-modal__foot button')[0].trigger('click')
       await flushPromises()
       expect(wrapper.emitted('close')).toHaveLength(1)
+    })
+
+    it('should link credentials and reconnect hints to their fields via aria-describedby', () => {
+      const wrapper = mountDialog()
+      expect(wrapper.find('#modern-sup-user').element.getAttribute('aria-describedby')).toBe(
+        'modern-sup-cred-hint'
+      )
+      expect(wrapper.find('#modern-sup-pass').element.getAttribute('aria-describedby')).toBe(
+        'modern-sup-cred-hint'
+      )
+      expect(wrapper.find('input[type="checkbox"]').element.getAttribute('aria-describedby')).toBe(
+        'modern-sup-reconnect-hint'
+      )
+      expect(wrapper.find('#modern-sup-cred-hint').exists()).toBe(true)
+      expect(wrapper.find('#modern-sup-reconnect-hint').exists()).toBe(true)
+    })
+
+    it('should render an error span for the supervision URL field', () => {
+      const wrapper = mountDialog()
+      const error = wrapper.find('#modern-sup-url-error')
+      expect(error.exists()).toBe(true)
+      expect(error.text()).toContain('valid supervision URL')
+      expect(wrapper.find('#modern-sup-url').element.getAttribute('data-error')).toBe(
+        'modern-sup-url-error'
+      )
     })
   })
 
@@ -340,9 +453,9 @@ describe('Dialogs', () => {
       const wrapper = mountDialog()
       const checkbox = wrapper.find<HTMLInputElement>('input[type="checkbox"]')
       await checkbox.setValue(true)
-      await wrapper.findAll('.stub-modal__foot button')[1].trigger('click')
+      await wrapper.find('form').trigger('submit')
       await flushPromises()
-      expect(toastMock.error).toHaveBeenCalled()
+      expect(wrapper.text()).toContain('Please provide an RFID tag to authorize')
       expect(mockClient.authorize).not.toHaveBeenCalled()
       expect(mockClient.startTransaction).not.toHaveBeenCalled()
     })
@@ -352,7 +465,7 @@ describe('Dialogs', () => {
       await wrapper.find('#modern-tx-idtag').setValue('RFID-01')
       const checkbox = wrapper.find<HTMLInputElement>('input[type="checkbox"]')
       await checkbox.setValue(true)
-      await wrapper.findAll('.stub-modal__foot button')[1].trigger('click')
+      await wrapper.find('form').trigger('submit')
       await flushPromises()
       expect(mockClient.authorize).toHaveBeenCalledWith(TEST_HASH_ID, 'RFID-01', undefined)
       expect(mockClient.startTransaction).toHaveBeenCalledWith(
@@ -367,7 +480,7 @@ describe('Dialogs', () => {
       const checkbox = wrapper.find<HTMLInputElement>('input[type="checkbox"]')
       await checkbox.setValue(false)
       await wrapper.find('#modern-tx-idtag').setValue('RFID-01')
-      await wrapper.findAll('.stub-modal__foot button')[1].trigger('click')
+      await wrapper.find('form').trigger('submit')
       await flushPromises()
       expect(mockClient.authorize).not.toHaveBeenCalled()
       expect(mockClient.startTransaction).toHaveBeenCalled()
@@ -376,7 +489,7 @@ describe('Dialogs', () => {
     it('should include evseId and ocppVersion from props', async () => {
       const wrapper = mountDialog({ evseId: 2, ocppVersion: OCPPVersion.VERSION_16 })
       await wrapper.find('#modern-tx-idtag').setValue('RFID-01')
-      await wrapper.findAll('.stub-modal__foot button')[1].trigger('click')
+      await wrapper.find('form').trigger('submit')
       await flushPromises()
       expect(mockClient.startTransaction).toHaveBeenCalledWith(
         TEST_HASH_ID,
@@ -391,25 +504,27 @@ describe('Dialogs', () => {
       expect(wrapper.text()).not.toContain('EVSE')
     })
 
-    it('should toast error when authorize fails', async () => {
+    it('should show an in-dialog error when authorize fails', async () => {
       const wrapper = mountDialog()
       mockClient.authorize = vi.fn().mockRejectedValue(new Error('auth failed'))
       await wrapper.find('#modern-tx-idtag').setValue('BAD-TAG')
       const checkbox = wrapper.find<HTMLInputElement>('input[type="checkbox"]')
       await checkbox.setValue(true)
-      await wrapper.findAll('.stub-modal__foot button')[1].trigger('click')
+      await wrapper.find('form').trigger('submit')
       await flushPromises()
-      expect(toastMock.error).toHaveBeenCalled()
+      expect(wrapper.text()).toContain('auth failed')
+      expect(wrapper.find('[role="alert"]').exists()).toBe(true)
       expect(mockClient.startTransaction).not.toHaveBeenCalled()
     })
 
-    it('should toast error when startTransaction fails', async () => {
+    it('should show an in-dialog error when startTransaction fails', async () => {
       const wrapper = mountDialog()
       mockClient.startTransaction = vi.fn().mockRejectedValue(new Error('tx failed'))
       await wrapper.find('#modern-tx-idtag').setValue('RFID')
-      await wrapper.findAll('.stub-modal__foot button')[1].trigger('click')
+      await wrapper.find('form').trigger('submit')
       await flushPromises()
-      expect(toastMock.error).toHaveBeenCalled()
+      expect(wrapper.text()).toContain('tx failed')
+      expect(wrapper.find('[role="alert"]').exists()).toBe(true)
     })
 
     it('should not close dialog when startTransaction rejects', async () => {
@@ -428,7 +543,7 @@ describe('Dialogs', () => {
         })
       )
       await wrapper.find('#modern-tx-idtag').setValue('BAD-TAG')
-      await wrapper.findAll('.stub-modal__foot button')[1].trigger('click')
+      await wrapper.find('form').trigger('submit')
       await flushPromises()
       expect(wrapper.emitted('close')).toBeUndefined()
     })
@@ -438,6 +553,14 @@ describe('Dialogs', () => {
       await wrapper.findAll('.stub-modal__foot button')[0].trigger('click')
       await flushPromises()
       expect(wrapper.emitted('close')).toHaveLength(1)
+    })
+
+    it('should link RFID hint to the input via aria-describedby', () => {
+      const wrapper = mountDialog()
+      expect(wrapper.find('#modern-tx-idtag').element.getAttribute('aria-describedby')).toBe(
+        'modern-tx-hint'
+      )
+      expect(wrapper.find('#modern-tx-hint').exists()).toBe(true)
     })
   })
 
@@ -454,16 +577,16 @@ describe('Dialogs', () => {
 
     it('should reject when idTag is empty', async () => {
       const wrapper = mountDialog()
-      await wrapper.findAll('.stub-modal__foot button')[1].trigger('click')
+      await wrapper.find('form').trigger('submit')
       await flushPromises()
-      expect(toastMock.error).toHaveBeenCalled()
+      expect(wrapper.text()).toContain('Provide an RFID tag')
       expect(mockClient.authorize).not.toHaveBeenCalled()
     })
 
     it('should call authorize and emit close on success', async () => {
       const wrapper = mountDialog()
       await wrapper.find('#modern-auth-tag').setValue('GOOD')
-      await wrapper.findAll('.stub-modal__foot button')[1].trigger('click')
+      await wrapper.find('form').trigger('submit')
       await flushPromises()
       expect(mockClient.authorize).toHaveBeenCalledWith(TEST_HASH_ID, 'GOOD', undefined)
       expect(toastMock.success).toHaveBeenCalled()
@@ -486,13 +609,11 @@ describe('Dialogs', () => {
         })
       )
       await wrapper.find('#modern-auth-tag').setValue('BAD')
-      await wrapper.findAll('.stub-modal__foot button')[1].trigger('click')
+      await wrapper.find('form').trigger('submit')
       await flushPromises()
-      expect(toastMock.error).toHaveBeenCalledWith(
-        expect.stringContaining('Authorize failed: Blocked')
-      )
       expect(wrapper.text()).toContain('Blocked')
       expect(wrapper.find('.modern-form__error-details').exists()).toBe(true)
+      expect(wrapper.find('[role="alert"]').exists()).toBe(true)
     })
 
     it('should emit close when cancel is clicked', async () => {
@@ -500,6 +621,25 @@ describe('Dialogs', () => {
       await wrapper.findAll('.stub-modal__foot button')[0].trigger('click')
       await flushPromises()
       expect(wrapper.emitted('close')).toHaveLength(1)
+    })
+
+    it('should link RFID hint to the input via aria-describedby', () => {
+      const wrapper = mountDialog()
+      expect(wrapper.find('#modern-auth-tag').element.getAttribute('aria-describedby')).toBe(
+        'modern-auth-hint'
+      )
+      expect(wrapper.find('#modern-auth-hint').exists()).toBe(true)
+    })
+
+    it('should render an error span for the RFID field with a data-error id', () => {
+      const wrapper = mountDialog()
+      const error = wrapper.find('#modern-auth-error')
+      expect(error.exists()).toBe(true)
+      expect(error.text()).toContain('Provide an RFID tag')
+      const input = wrapper.find('#modern-auth-tag').element
+      expect(input.getAttribute('data-error')).toBe('modern-auth-error')
+      // The error id is not listed in the markup (hidden text is announced even when hidden)
+      expect(input.getAttribute('aria-describedby')).toBe('modern-auth-hint')
     })
   })
 
@@ -567,7 +707,7 @@ describe('Dialogs', () => {
       await wrapper
         .find('#modern-connector-status-select')
         .setValue(OCPP16ChargePointStatus.FAULTED)
-      await wrapper.findAll('.stub-modal__foot button')[1].trigger('click')
+      await wrapper.find('form').trigger('submit')
       await flushPromises()
       expect(mockClient.setConnectorStatus).toHaveBeenCalledWith(
         hashId,
@@ -577,6 +717,7 @@ describe('Dialogs', () => {
         undefined,
         OCPP16ChargePointErrorCode.NO_ERROR
       )
+      expect(toastMock.success).toHaveBeenCalledWith('Connector status updated')
       expect(wrapper.emitted('close')).toHaveLength(1)
     })
 
@@ -590,6 +731,18 @@ describe('Dialogs', () => {
       const wrapper = mountDialog()
       await wrapper.findAll('.stub-modal__foot button')[0].trigger('click')
       expect(wrapper.emitted('close')).toHaveLength(1)
+    })
+
+    it('should link status and error-code hints to their selects via aria-describedby', () => {
+      const wrapper = mountDialog()
+      expect(
+        wrapper.find('#modern-connector-status-select').element.getAttribute('aria-describedby')
+      ).toBe('modern-status-hint')
+      expect(
+        wrapper.find('#modern-connector-error-code-select').element.getAttribute('aria-describedby')
+      ).toBe('modern-error-code-hint')
+      expect(wrapper.find('#modern-status-hint').exists()).toBe(true)
+      expect(wrapper.find('#modern-error-code-hint').exists()).toBe(true)
     })
   })
 
@@ -742,7 +895,7 @@ describe('Dialogs', () => {
       expect(wrapper.find('[aria-label="Save SecretKey"]').attributes('disabled')).toBeDefined()
     })
 
-    it('should call changeConfiguration and toast success on save', async () => {
+    it('should call changeConfiguration on save', async () => {
       const wrapper = mountDialog([
         createStationWithConfigurationKeys([
           { key: 'HeartbeatInterval', readonly: false, value: '30' },
@@ -756,9 +909,7 @@ describe('Dialogs', () => {
         'HeartbeatInterval',
         '45'
       )
-      expect(toastMock.success).toHaveBeenCalledWith(
-        "Configuration key 'HeartbeatInterval' successfully set"
-      )
+      expect(wrapper.text()).not.toContain('reboot required')
     })
 
     it('should render Yes/No cells for the readonly and reboot flags', () => {
@@ -816,9 +967,21 @@ describe('Dialogs', () => {
       ])
       await wrapper.find('[aria-label="Save RebootKey"]').trigger('click')
       await flushPromises()
-      expect(toastMock.success).toHaveBeenCalledWith(
+      expect(wrapper.text()).toContain(
         "Configuration key 'RebootKey' set, reboot required to take effect"
       )
+    })
+
+    it('should surface a confirmation notice for a successful non-reboot save', async () => {
+      const wrapper = mountDialog([
+        createStationWithConfigurationKeys([
+          { key: 'HeartbeatInterval', readonly: false, value: '30' },
+        ]),
+      ])
+      await wrapper.find('[aria-label="Value for HeartbeatInterval"]').setValue('45')
+      await wrapper.find('[aria-label="Save HeartbeatInterval"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain("Configuration key 'HeartbeatInterval' successfully set")
     })
 
     it('should not submit read-only keys', async () => {
@@ -830,7 +993,7 @@ describe('Dialogs', () => {
       expect(mockClient.changeConfiguration).not.toHaveBeenCalled()
     })
 
-    it('should toast an error when the backend rejects the change', async () => {
+    it('should show an in-dialog error when the backend rejects the change', async () => {
       mockClient.changeConfiguration = vi.fn().mockRejectedValue(new Error('boom'))
       const wrapper = mountDialog([
         createStationWithConfigurationKeys([
@@ -839,15 +1002,209 @@ describe('Dialogs', () => {
       ])
       await wrapper.find('[aria-label="Save HeartbeatInterval"]').trigger('click')
       await flushPromises()
-      expect(toastMock.error).toHaveBeenCalledWith(
-        "Error at setting configuration key 'HeartbeatInterval'"
+      expect(wrapper.text()).toContain("Error at setting configuration key 'HeartbeatInterval'")
+    })
+
+    it('should surface both a reboot notice and another key failure', async () => {
+      // Promise.withResolvers is unavailable under this project's TS lib, so a captured
+      // resolver is used instead. The RebootKey save is left in flight while the FailKey
+      // save rejects, so both outcomes land without either being cleared.
+      let resolveReboot: () => void = () => undefined
+      mockClient.changeConfiguration = vi.fn((hashId: string, key: string) => {
+        if (key === 'RebootKey') {
+          return new Promise<void>(resolve => {
+            resolveReboot = resolve
+          })
+        }
+        return Promise.reject(new Error('boom'))
+      })
+      const wrapper = mountDialog([
+        createStationWithConfigurationKeys([
+          { key: 'RebootKey', readonly: false, reboot: true, value: '1' },
+          { key: 'FailKey', readonly: false, value: 'x' },
+        ]),
+      ])
+      await wrapper.find('[aria-label="Save RebootKey"]').trigger('click')
+      await wrapper.find('[aria-label="Save FailKey"]').trigger('click')
+      await flushPromises()
+      resolveReboot()
+      await flushPromises()
+      expect(wrapper.text()).toContain(
+        "Configuration key 'RebootKey' set, reboot required to take effect"
       )
+      expect(wrapper.text()).toContain("Error at setting configuration key 'FailKey'")
     })
 
     it('should emit close when the Close button is clicked', async () => {
       const wrapper = mountDialog()
       await wrapper.findAll('.stub-modal__foot button')[0].trigger('click')
       expect(wrapper.emitted('close')).toHaveLength(1)
+    })
+
+    it('should keep the status region mounted while empty, then update it in place', async () => {
+      const wrapper = mountDialog([
+        createStationWithConfigurationKeys([
+          { key: 'HeartbeatInterval', readonly: false, value: '30' },
+        ]),
+      ])
+      const region = wrapper.find('.modern-form__notice[role="status"]')
+      expect(region.exists()).toBe(true)
+      expect(region.element.matches(':empty')).toBe(true)
+
+      await wrapper.find('[aria-label="Value for HeartbeatInterval"]').setValue('45')
+      await wrapper.find('[aria-label="Save HeartbeatInterval"]').trigger('click')
+      await flushPromises()
+
+      const updatedRegion = wrapper.find('.modern-form__notice[role="status"]')
+      expect(updatedRegion.exists()).toBe(true)
+      expect(updatedRegion.element.matches(':empty')).toBe(false)
+      expect(updatedRegion.text()).toContain('successfully set')
+    })
+  })
+
+  describe('Native submission (attached mount)', () => {
+    // Buttons are associated with their forms (type="submit" + form=) and the
+    // click/submit path is the browser's native activation — these tests prove the
+    // wiring on a mounted-to-document tree and that native validation blocks bad input.
+    it('should submit an AddStations form on a happy-path button click', async () => {
+      mockClient.listTemplates.mockResolvedValue({
+        status: ResponseStatus.SUCCESS,
+        templates: ['template-A.json'],
+      })
+      const wrapper = mount(AddStationsDialog, {
+        attachTo: document.body,
+        global: {
+          provide: {
+            [templatesKey as symbol]: ref(['template-A.json']),
+            [uiClientKey as symbol]: mockClient,
+          },
+        },
+      })
+      try {
+        await wrapper.find('#modern-add-template').setValue('template-A.json')
+        await wrapper.find('.stub-modal__foot button[type="submit"]').trigger('click')
+        await flushPromises()
+        expect(mockClient.addChargingStations).toHaveBeenCalledWith(
+          'template-A.json',
+          1,
+          expect.objectContaining({ supervisionUrls: undefined })
+        )
+        expect(wrapper.emitted('close')).toHaveLength(1)
+      } finally {
+        wrapper.unmount()
+      }
+    })
+
+    it('should block an out-of-range station count via native validation', async () => {
+      mockClient.listTemplates.mockResolvedValue({
+        status: ResponseStatus.SUCCESS,
+        templates: ['template-A.json'],
+      })
+      const wrapper = mount(AddStationsDialog, {
+        attachTo: document.body,
+        global: {
+          provide: {
+            [templatesKey as symbol]: ref(['template-A.json']),
+            [uiClientKey as symbol]: mockClient,
+          },
+        },
+      })
+      try {
+        await wrapper.find('#modern-add-template').setValue('template-A.json')
+        await wrapper.find('#modern-add-count').setValue('0')
+        await wrapper.find('.stub-modal__foot button[type="submit"]').trigger('click')
+        await flushPromises()
+        expect(mockClient.addChargingStations).not.toHaveBeenCalled()
+        expect(wrapper.emitted('close')).toBeUndefined()
+      } finally {
+        wrapper.unmount()
+      }
+    })
+
+    it('should block an empty RFID tag via native validation', async () => {
+      const wrapper = mount(AuthorizeDialog, {
+        attachTo: document.body,
+        global: { provide: { [uiClientKey as symbol]: mockClient } },
+        props: { chargingStationId: TEST_STATION_ID, hashId: TEST_HASH_ID },
+      })
+      try {
+        await wrapper.find('.stub-modal__foot button[type="submit"]').trigger('click')
+        await flushPromises()
+        expect(mockClient.authorize).not.toHaveBeenCalled()
+        expect(wrapper.emitted('close')).toBeUndefined()
+      } finally {
+        wrapper.unmount()
+      }
+    })
+
+    it('should block a malformed supervision URL via native validation', async () => {
+      const wrapper = mount(SetSupervisionUrlDialog, {
+        attachTo: document.body,
+        global: {
+          provide: {
+            [chargingStationsKey as symbol]: ref([
+              createChargingStationData({
+                supervisionUrl: `wss://host/${TEST_STATION_ID}`,
+              }),
+            ]),
+            [uiClientKey as symbol]: mockClient,
+          },
+        },
+        props: { chargingStationId: TEST_STATION_ID, hashId: TEST_HASH_ID },
+      })
+      try {
+        await wrapper.find('#modern-sup-url').setValue('not-a-url')
+        await wrapper.find('.stub-modal__foot button[type="submit"]').trigger('click')
+        await flushPromises()
+        expect(mockClient.setSupervisionUrl).not.toHaveBeenCalled()
+        expect(wrapper.emitted('close')).toBeUndefined()
+      } finally {
+        wrapper.unmount()
+      }
+    })
+
+    it('should start a transaction on a happy-path button click', async () => {
+      const wrapper = mount(StartTransactionDialog, {
+        attachTo: document.body,
+        global: { provide: { [uiClientKey as symbol]: mockClient } },
+        props: { chargingStationId: TEST_STATION_ID, connectorId: '1', hashId: TEST_HASH_ID },
+      })
+      try {
+        await wrapper.find('#modern-tx-idtag').setValue('RFID-01')
+        await wrapper.find('.stub-modal__foot button[type="submit"]').trigger('click')
+        await flushPromises()
+        expect(mockClient.startTransaction).toHaveBeenCalledWith(
+          TEST_HASH_ID,
+          expect.objectContaining({ connectorId: 1, idTag: 'RFID-01' })
+        )
+      } finally {
+        wrapper.unmount()
+      }
+    })
+
+    it('should set connector status on a happy-path button click', async () => {
+      const wrapper = mount(SetConnectorStatusDialog, {
+        attachTo: document.body,
+        global: { provide: { [uiClientKey as symbol]: mockClient } },
+        props: { chargingStationId: 'CS001', connectorId: 1, hashId: 'station-hash' },
+      })
+      try {
+        await wrapper
+          .find('#modern-connector-status-select')
+          .setValue(OCPP16ChargePointStatus.FAULTED)
+        await wrapper.find('.stub-modal__foot button[type="submit"]').trigger('click')
+        await flushPromises()
+        expect(mockClient.setConnectorStatus).toHaveBeenCalledWith(
+          'station-hash',
+          1,
+          OCPP16ChargePointStatus.FAULTED,
+          undefined,
+          undefined,
+          OCPP16ChargePointErrorCode.NO_ERROR
+        )
+      } finally {
+        wrapper.unmount()
+      }
     })
   })
 })
