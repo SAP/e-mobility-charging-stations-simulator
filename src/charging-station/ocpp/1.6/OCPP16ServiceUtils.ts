@@ -1209,7 +1209,6 @@ export class OCPP16ServiceUtils {
             error
           )
         }
-        // requestHandler is async: rejections are handled by .catch below
         chargingStation.ocppRequestService
           .requestHandler<MeterValuesRequest, MeterValuesResponse>(
             chargingStation,
