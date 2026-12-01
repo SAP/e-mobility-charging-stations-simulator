@@ -515,8 +515,12 @@ export class Bootstrap extends EventEmitter implements IBootstrap {
     let elementsPerWorker: number
     switch (workerConfiguration.elementsPerWorker) {
       case 'all':
-        elementsPerWorker =
+        // At least one element per worker: stations can be added at runtime
+        // through the UI server even when none is configured at startup.
+        elementsPerWorker = Math.max(
+          1,
           this.numberOfConfiguredChargingStations + this.numberOfProvisionedChargingStations
+        )
         break
       case 'auto':
         elementsPerWorker =
