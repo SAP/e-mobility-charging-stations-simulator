@@ -880,7 +880,9 @@ describe('Dialogs', () => {
       await flushPromises()
       resolveReboot()
       await flushPromises()
-      expect(wrapper.text()).toContain("Configuration key 'RebootKey' set, reboot required to take effect")
+      expect(wrapper.text()).toContain(
+        "Configuration key 'RebootKey' set, reboot required to take effect"
+      )
       expect(wrapper.text()).toContain("Error at setting configuration key 'FailKey'")
     })
 
