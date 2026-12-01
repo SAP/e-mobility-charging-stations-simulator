@@ -296,9 +296,9 @@ export class WorkerSet<D extends WorkerData, R extends WorkerData> extends Worke
       uuid: randomUUID(),
     } satisfies WorkerMessage<D>
     const wrapper: ResponseWrapper<R> = {
-      reject: () => undefined,
+      reject: EMPTY_FUNCTION,
       released: false,
-      resolve: () => undefined,
+      resolve: EMPTY_FUNCTION,
       workerSetElement,
     }
     const promise = new Promise<R>((resolve, reject) => {
