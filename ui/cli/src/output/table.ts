@@ -5,26 +5,21 @@ import { type ResponsePayload, ResponseStatus } from 'ui-common'
 import { borderlessTable, truncateId } from './format.js'
 import { tryRenderPayload } from './renderers.js'
 
-const hasHashIdsSucceeded = (payload: ResponsePayload): boolean =>
-  payload.hashIdsSucceeded != null && payload.hashIdsSucceeded.length > 0
-
-const hasHashIdsFailed = (payload: ResponsePayload): boolean =>
-  payload.hashIdsFailed != null && payload.hashIdsFailed.length > 0
-
-const renderSucceeded = (payload: ResponsePayload): void => {
+const renderSucceeded = (payload: ResponsePayload): boolean => {
   const ids = payload.hashIdsSucceeded
-  if (ids == null || ids.length === 0) return
+  if (ids == null || ids.length === 0) return false
   process.stdout.write(chalk.green(`✓ Succeeded (${ids.length.toString()}):\n`))
   const table = borderlessTable(['Hash ID'])
   for (const id of ids) {
     table.push([truncateId(id)])
   }
   process.stdout.write(table.toString() + '\n')
+  return true
 }
 
-const renderFailed = (payload: ResponsePayload): void => {
+const renderFailed = (payload: ResponsePayload): boolean => {
   const ids = payload.hashIdsFailed
-  if (ids == null || ids.length === 0) return
+  if (ids == null || ids.length === 0) return false
   process.stderr.write(chalk.red(`✗ Failed (${ids.length.toString()}):\n`))
   if (payload.responsesFailed != null && payload.responsesFailed.length > 0) {
     const table = borderlessTable(['Hash ID', 'Error'])
@@ -32,22 +27,23 @@ const renderFailed = (payload: ResponsePayload): void => {
       table.push([truncateId(entry.hashId ?? '(unknown)'), entry.errorMessage ?? 'Unknown error'])
     }
     process.stderr.write(table.toString() + '\n')
-    return
+    return true
   }
   const table = borderlessTable(['Hash ID'])
   for (const id of ids) {
     table.push([truncateId(id)])
   }
   process.stderr.write(table.toString() + '\n')
+  return true
 }
 
 export const outputTable = (payload: ResponsePayload): void => {
   if (tryRenderPayload(payload)) return
 
-  if (hasHashIdsSucceeded(payload)) renderSucceeded(payload)
-  if (hasHashIdsFailed(payload)) renderFailed(payload)
+  const renderedSucceeded = renderSucceeded(payload)
+  const renderedFailed = renderFailed(payload)
 
-  if (!hasHashIdsSucceeded(payload) && !hasHashIdsFailed(payload)) {
+  if (!renderedSucceeded && !renderedFailed) {
     displayGenericPayload(payload)
   }
 }

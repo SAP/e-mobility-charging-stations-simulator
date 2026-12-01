@@ -96,7 +96,7 @@ const renderSupervisionUrls = (state: SimulatorState): void => {
 const statCell = (value: number, greenPositive: boolean): string =>
   value > 0 ? (greenPositive ? chalk.green(value.toString()) : value.toString()) : chalk.dim('0')
 
-const renderTemplates = (stats: TemplateStatistics): void => {
+const renderTemplateStats = (stats: TemplateStatistics): void => {
   const activeTemplates = Object.entries(stats).filter(([, s]) => s.added > 0 || s.provisioned > 0)
   if (activeTemplates.length === 0) return
   process.stdout.write(chalk.bold('\nTemplates\n'))
@@ -124,7 +124,7 @@ const renderSimulatorState = (payload: SimulatorStatePayload): void => {
   process.stdout.write(`  Version    ${state.version}\n`)
   renderWorkerLine(state)
   renderSupervisionUrls(state)
-  renderTemplates(stats)
+  renderTemplateStats(stats)
 
   const totalAdded = Object.values(stats).reduce((sum, s) => sum + s.added, 0)
   const totalStarted = Object.values(stats).reduce((sum, s) => sum + s.started, 0)

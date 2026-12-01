@@ -217,16 +217,7 @@ export const createOcppCommands = (program: Command): Command => {
       ])
     )
     .action(
-      async (
-        hashIds: string[],
-        options: {
-          connectorId?: number
-          errorCode?: string
-          evseId?: number
-          payload?: string
-          status?: string
-        }
-      ) => {
+      async (hashIds: string[], options: StatusNotificationOptions & { payload?: string }) => {
         await handleActionErrors(program, async () => {
           if (options.payload == null) {
             const { config, payload } = await buildStatusNotificationHighLevelPayload(
