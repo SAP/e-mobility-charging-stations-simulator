@@ -345,7 +345,9 @@ describe('Dialogs', () => {
       await flushPromises()
       expect(wrapper.text()).toContain('Supervision URL saved, but reconnection failed')
       // The draft is preserved: URL and credentials are still in the form
-      expect(wrapper.find<HTMLInputElement>('#modern-sup-url').element.value).toBe('wss://new.example.com')
+      expect(wrapper.find<HTMLInputElement>('#modern-sup-url').element.value).toBe(
+        'wss://new.example.com'
+      )
       expect(wrapper.find<HTMLInputElement>('#modern-sup-user').element.value).toBe('alice')
       expect(wrapper.find<HTMLInputElement>('#modern-sup-pass').element.value).toBe('pw')
       // Retry: the identical values are sent again and the draft still survives the failure
@@ -358,7 +360,9 @@ describe('Dialogs', () => {
         'alice',
         'pw'
       )
-      expect(wrapper.find<HTMLInputElement>('#modern-sup-url').element.value).toBe('wss://new.example.com')
+      expect(wrapper.find<HTMLInputElement>('#modern-sup-url').element.value).toBe(
+        'wss://new.example.com'
+      )
     })
 
     it('should emit close when cancel button is clicked', async () => {
