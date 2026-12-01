@@ -13,21 +13,20 @@ import { useFormAriaInvalid } from '@/shared/composables/useFormAriaInvalid.js'
  * @param formRef - Optional form ref to attach the composable to
  * @returns The mounted wrapper and the form ref
  */
-function mountForm (formRef?: Ref<HTMLFormElement | null>): { el: Ref<HTMLFormElement | null>; wrapper: VueWrapper } {
+function mountForm (formRef?: Ref<HTMLFormElement | null>): {
+  el: Ref<HTMLFormElement | null>
+  wrapper: VueWrapper
+} {
   const el = formRef ?? ref<HTMLFormElement | null>(null)
   const TestForm = defineComponent({
     setup: () => {
       useFormAriaInvalid(el)
       return () =>
-        h(
-          'form',
-          { ref: el },
-          [
-            h('input', { id: 'f-text', type: 'text' }),
-            h('select', { id: 'f-select' }),
-            h('textarea', { id: 'f-area' }),
-          ]
-        )
+        h('form', { ref: el }, [
+          h('input', { id: 'f-text', type: 'text' }),
+          h('select', { id: 'f-select' }),
+          h('textarea', { id: 'f-area' }),
+        ])
     },
   })
   return { el, wrapper: mount(TestForm) }
@@ -62,10 +61,14 @@ describe('useFormAriaInvalid', () => {
     const originalMatches = input.matches.bind(input)
     const spy = vi
       .spyOn(input, 'matches')
-      .mockImplementation(selector => (selector === ':user-invalid' ? true : originalMatches(selector)))
+      .mockImplementation(selector =>
+        selector === ':user-invalid' ? true : originalMatches(selector)
+      )
     input.dispatchEvent(new Event('blur'))
     expect(input.getAttribute('aria-invalid')).toBe('true')
-    spy.mockImplementation(selector => (selector === ':user-invalid' ? false : originalMatches(selector)))
+    spy.mockImplementation(selector =>
+      selector === ':user-invalid' ? false : originalMatches(selector)
+    )
     input.dispatchEvent(new Event('input'))
     expect(input.getAttribute('aria-invalid')).toBe('false')
   })

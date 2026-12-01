@@ -34,7 +34,9 @@
         <span
           id="modern-status-hint"
           class="modern-form__hint"
-        > The OCPP status to simulate on this connector. </span>
+        >
+          The OCPP status to simulate on this connector.
+        </span>
       </div>
       <div
         v-if="error != null"
@@ -71,7 +73,9 @@
         <span
           id="modern-error-code-hint"
           class="modern-form__hint"
-        > OCPP 1.6 error code to simulate (NoError = normal). </span>
+        >
+          OCPP 1.6 error code to simulate (NoError = normal).
+        </span>
       </div>
     </form>
     <template #footer>
