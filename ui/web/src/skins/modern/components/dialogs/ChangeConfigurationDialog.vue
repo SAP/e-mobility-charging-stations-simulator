@@ -134,16 +134,19 @@ const close = (): void => {
 }
 
 /**
- * Saves the key, surfaces a reboot-required notice for reboot keys (the key's
- * `reboot` metadata flag is the only reliable signal - the worker response
- * collapses ACCEPTED and REBOOT_REQUIRED into a single boolean).
+ * Saves the key and surfaces a status notice for every successful save. The
+ * reboot variant keeps the reboot-required wording (the key's `reboot` metadata
+ * flag is the only reliable signal - the worker response collapses ACCEPTED and
+ * REBOOT_REQUIRED into a single boolean).
  * @param configurationKey - The key being saved
  */
 async function handleSave(configurationKey: ConfigurationKey): Promise<void> {
   savedNotice.value = null
   const ok = await save(configurationKey)
-  if (ok && configurationKey.reboot) {
-    savedNotice.value = `Configuration key '${configurationKey.key}' set, reboot required to take effect`
+  if (ok) {
+    savedNotice.value = configurationKey.reboot
+      ? `Configuration key '${configurationKey.key}' set, reboot required to take effect`
+      : `Configuration key '${configurationKey.key}' successfully set`
   }
 }
 </script>

@@ -869,6 +869,18 @@ describe('Dialogs', () => {
       )
     })
 
+    it('should surface a confirmation notice for a successful non-reboot save', async () => {
+      const wrapper = mountDialog([
+        createStationWithConfigurationKeys([
+          { key: 'HeartbeatInterval', readonly: false, value: '30' },
+        ]),
+      ])
+      await wrapper.find('[aria-label="Value for HeartbeatInterval"]').setValue('45')
+      await wrapper.find('[aria-label="Save HeartbeatInterval"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain("Configuration key 'HeartbeatInterval' successfully set")
+    })
+
     it('should not submit read-only keys', async () => {
       const wrapper = mountDialog([
         createStationWithConfigurationKeys([{ key: 'SecretKey', readonly: true, value: 'x' }]),
