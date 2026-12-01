@@ -334,6 +334,7 @@ await describe('OCPP16IncomingRequestService — Firmware', async () => {
         'updateFirmwareSimulation',
         mock.fn(async () => Promise.reject(new Error('firmware simulation error')))
       )
+      const errorMock = mock.method(logger, 'error')
 
       const request: OCPP16UpdateFirmwareRequest = {
         location: 'ftp://localhost/firmware.bin',
@@ -350,6 +351,8 @@ await describe('OCPP16IncomingRequestService — Firmware', async () => {
 
       // Assert: simulation was invoked and the rejection was handled (no unhandled rejection)
       assert.strictEqual(updateFirmwareMock.mock.callCount(), 1)
+      // Assert: the error was logged via the .catch handler
+      assert.strictEqual(errorMock.mock.callCount(), 1)
     })
   })
 

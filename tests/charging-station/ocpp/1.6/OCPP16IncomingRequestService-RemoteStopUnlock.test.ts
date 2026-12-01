@@ -20,6 +20,7 @@ import {
   OCPP16IncomingRequestCommand,
   OCPP16UnlockStatus,
 } from '../../../../src/types/index.js'
+import { logger } from '../../../../src/utils/index.js'
 import {
   flushMicrotasks,
   setupConnectorWithTransaction,
@@ -263,6 +264,7 @@ await describe('OCPP16IncomingRequestService — RemoteStopTransaction and Unloc
       const mockRemoteStop = mock.method(OCPP16ServiceUtils, 'remoteStopTransaction', async () =>
         Promise.reject(new Error('remoteStopTransaction failed'))
       )
+      const errorMock = mock.method(logger, 'error')
 
       const request: RemoteStopTransactionRequest = { transactionId: 77 }
       const response: GenericResponse = { status: GenericStatus.Accepted }
@@ -280,6 +282,8 @@ await describe('OCPP16IncomingRequestService — RemoteStopTransaction and Unloc
 
       // Assert: the listener invoked the (failing) simulation and swallowed the rejection
       assert.strictEqual(mockRemoteStop.mock.callCount(), 1)
+      // Assert: the error was logged via the .catch handler
+      assert.strictEqual(errorMock.mock.callCount(), 1)
     })
   })
 })

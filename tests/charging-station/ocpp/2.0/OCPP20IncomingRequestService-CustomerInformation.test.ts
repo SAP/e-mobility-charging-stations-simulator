@@ -19,7 +19,7 @@ import {
   OCPP20IncomingRequestCommand,
   OCPPVersion,
 } from '../../../../src/types/index.js'
-import { Constants } from '../../../../src/utils/index.js'
+import { Constants, logger } from '../../../../src/utils/index.js'
 import { flushMicrotasks, standardCleanup } from '../../../helpers/TestLifecycleHelpers.js'
 import { TEST_CHARGING_STATION_BASE_NAME } from '../../ChargingStationTestConstants.js'
 import { createMockChargingStation } from '../../helpers/StationHelpers.js'
@@ -263,6 +263,7 @@ await describe('N32 - CustomerInformation', async () => {
         'sendNotifyCustomerInformation',
         async () => Promise.reject(new Error('notification error'))
       )
+      const errorMock = mock.method(logger, 'error')
 
       const request: OCPP20CustomerInformationRequest = {
         clear: false,
@@ -285,6 +286,8 @@ await describe('N32 - CustomerInformation', async () => {
 
       // Assert: the listener invoked the (failing) notification and swallowed the rejection
       assert.strictEqual(mockSendNotify.mock.callCount(), 1)
+      // Assert: the error was logged via the .catch handler
+      assert.strictEqual(errorMock.mock.callCount(), 1)
     })
   })
 })
