@@ -811,7 +811,9 @@ describe('Dialogs', () => {
       ])
       await wrapper.find('[aria-label="Save RebootKey"]').trigger('click')
       await flushPromises()
-      expect(wrapper.text()).toContain("Configuration key 'RebootKey' set, reboot required to take effect")
+      expect(wrapper.text()).toContain(
+        "Configuration key 'RebootKey' set, reboot required to take effect"
+      )
     })
 
     it('should not submit read-only keys', async () => {

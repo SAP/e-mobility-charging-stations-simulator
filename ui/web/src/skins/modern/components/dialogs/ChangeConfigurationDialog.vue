@@ -139,7 +139,7 @@ const close = (): void => {
  * collapses ACCEPTED and REBOOT_REQUIRED into a single boolean).
  * @param configurationKey - The key being saved
  */
-async function handleSave (configurationKey: ConfigurationKey): Promise<void> {
+async function handleSave(configurationKey: ConfigurationKey): Promise<void> {
   savedNotice.value = null
   const ok = await save(configurationKey)
   if (ok && configurationKey.reboot) {

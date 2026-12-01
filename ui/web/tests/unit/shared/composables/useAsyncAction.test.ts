@@ -38,7 +38,11 @@ describe('useAsyncAction', () => {
 
   it('should show success toast on success', async () => {
     const [{ run }] = withSetup(() => useAsyncAction({ a: false }))
-    const promise = run('a', { action: () => Promise.resolve(), errorMsg: 'Error!', successMsg: 'Success!' })
+    const promise = run('a', {
+      action: () => Promise.resolve(),
+      errorMsg: 'Error!',
+      successMsg: 'Success!',
+    })
     await promise
     await flushPromises()
     expect(toastMock.success).toHaveBeenCalledWith('Success!')
@@ -58,7 +62,12 @@ describe('useAsyncAction', () => {
     const onRefresh = vi.fn(() => calls.push('refresh'))
     const onSuccess = vi.fn(() => calls.push('success'))
     const [{ run }] = withSetup(() => useAsyncAction({ a: false }, onRefresh))
-    const promise = run('a', { action: () => Promise.resolve(), errorMsg: 'err', onSuccess, successMsg: 'ok' })
+    const promise = run('a', {
+      action: () => Promise.resolve(),
+      errorMsg: 'err',
+      onSuccess,
+      successMsg: 'ok',
+    })
     await promise
     await flushPromises()
     expect(calls).toEqual(['success', 'refresh'])
@@ -85,7 +94,11 @@ describe('useAsyncAction', () => {
     const [{ pending, run }] = withSetup(() => useAsyncAction({ a: false }))
     const promise = run('a', { action, errorMsg: 'err', successMsg: 'first' })
     expect(pending.a).toBe(true)
-    const second = run('a', { action: () => Promise.resolve(), errorMsg: 'err', successMsg: 'second' })
+    const second = run('a', {
+      action: () => Promise.resolve(),
+      errorMsg: 'err',
+      successMsg: 'second',
+    })
     await expect(second).resolves.toBe(false)
     resolveAction(undefined)
     await promise
@@ -97,7 +110,11 @@ describe('useAsyncAction', () => {
   it('should not call onRefresh on failure', async () => {
     const onRefresh = vi.fn()
     const [{ run }] = withSetup(() => useAsyncAction({ a: false }, onRefresh))
-    const promise = run('a', { action: () => Promise.reject(new Error('fail')), errorMsg: 'err', successMsg: 'ok' })
+    const promise = run('a', {
+      action: () => Promise.reject(new Error('fail')),
+      errorMsg: 'err',
+      successMsg: 'ok',
+    })
     await promise
     await flushPromises()
     expect(onRefresh).not.toHaveBeenCalled()
