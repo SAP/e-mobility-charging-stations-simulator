@@ -759,7 +759,7 @@ process.stdout.write('READY\\n')
       // BootstrapInternal (no lifecycle/uiServer stubs are needed here).
       const instance = Object.create(Bootstrap.prototype) as {
         templateStatistics: Map<string, { configured: number; provisioned: number }>
-        workerImplementation?: { workerOptions: { elementsPerWorker?: number } }
+        workerImplementation?: { maxElementsPerWorker?: number }
       }
       EventEmitter.call(instance as unknown as EventEmitter)
       instance.templateStatistics = new Map([
@@ -775,7 +775,7 @@ process.stdout.write('READY\\n')
         elementsPerWorker,
         processType: WorkerProcessType.workerSet,
       })
-      return instance.workerImplementation?.workerOptions.elementsPerWorker
+      return instance.workerImplementation?.maxElementsPerWorker
     }
 
     await it("should use one element per worker for 'all' when no station is configured", () => {
