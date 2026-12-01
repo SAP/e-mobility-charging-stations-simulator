@@ -2,9 +2,11 @@
  * @file useFormAriaInvalid.ts
  * @description Syncs aria-invalid with the native :user-invalid state for every field
  * inside a form, and starts every field at aria-invalid="false" so Firefox and Safari
- * do not expose an empty required field as invalid from page load.
+ * do not expose an empty required field as invalid from page load. Fields are re-synced
+ * after every update, because programmatic writes to the form state (e.g. after a
+ * refresh) do not fire blur/input events.
  */
-import { onBeforeUnmount, onMounted, type Ref } from 'vue'
+import { onBeforeUnmount, onMounted, onUpdated, type Ref } from 'vue'
 
 const FIELD_SELECTOR = 'input, select, textarea'
 
@@ -35,6 +37,15 @@ export function useFormAriaInvalid (formRef: Ref<HTMLFormElement | null>): void 
     form.addEventListener('change', onEvent, true)
     form.addEventListener('input', onEvent, true)
     form.addEventListener('invalid', onEvent, true)
+  })
+
+  // Re-sync after reactive writes (e.g. a field reset from a watch): the
+  // browser-side :user-invalid state can change without any user event firing,
+  // leaving stale aria-invalid/aria-describedby behind.
+  onUpdated(() => {
+    const form = formRef.value
+    if (form == null) return
+    syncAll(form)
   })
 
   onBeforeUnmount(() => {

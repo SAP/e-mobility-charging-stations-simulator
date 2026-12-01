@@ -4,7 +4,7 @@
  */
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, ref, type Ref } from 'vue'
+import { defineComponent, h, nextTick, ref, type Ref } from 'vue'
 
 import { useFormAriaInvalid } from '@/shared/composables/useFormAriaInvalid.js'
 
@@ -14,9 +14,11 @@ import { useFormAriaInvalid } from '@/shared/composables/useFormAriaInvalid.js'
  */
 function mountForm (): {
   el: Ref<HTMLFormElement | null>
+  errorDraft: Ref<string>
   wrapper: VueWrapper
 } {
   const el = ref<HTMLFormElement | null>(null)
+  const errorDraft = ref('')
   const TestForm = defineComponent({
     setup: () => {
       useFormAriaInvalid(el)
@@ -31,13 +33,14 @@ function mountForm (): {
             id: 'f-err',
             required: true,
             type: 'text',
+            value: errorDraft.value,
           }),
           h('span', { id: 'f-hint' }, 'hint text'),
           h('span', { id: 'f-err-error' }, 'error text'),
         ])
     },
   })
-  return { el, wrapper: mount(TestForm) }
+  return { el, errorDraft, wrapper: mount(TestForm) }
 }
 
 describe('useFormAriaInvalid', () => {
@@ -85,6 +88,26 @@ describe('useFormAriaInvalid', () => {
       selector === ':user-invalid' ? false : originalMatches(selector)
     )
     input.dispatchEvent(new Event('input'))
+    expect(input.getAttribute('aria-invalid')).toBe('false')
+    expect(input.getAttribute('aria-describedby')).toBe('f-hint')
+  })
+
+  it('should re-sync after a programmatic value change (stale aria after a reactive write)', async () => {
+    const { errorDraft, wrapper } = mountForm()
+    const input = wrapper.find('input#f-err').element
+    const originalMatches = input.matches.bind(input)
+    const spy = vi
+      .spyOn(input, 'matches')
+      .mockImplementation(selector => (selector === ':user-invalid' ? true : originalMatches(selector)))
+    input.dispatchEvent(new Event('blur'))
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    expect(input.getAttribute('aria-describedby')).toBe('f-hint f-err-error')
+
+    // A reactive write (e.g. a watch resetting the draft) fires no user events:
+    // the browser-side validity can still change, so aria must follow.
+    spy.mockImplementation(selector => (selector === ':user-invalid' ? false : originalMatches(selector)))
+    errorDraft.value = 'wss://example.com'
+    await nextTick()
     expect(input.getAttribute('aria-invalid')).toBe('false')
     expect(input.getAttribute('aria-describedby')).toBe('f-hint')
   })
