@@ -151,6 +151,14 @@ describe('Dialogs', () => {
       await flushPromises()
       expect(wrapper.emitted('close')).toHaveLength(1)
     })
+
+    it('should link supervision hint to its fields via aria-describedby', () => {
+      const wrapper = mountDialog()
+      for (const id of ['#modern-add-url', '#modern-add-user', '#modern-add-pass']) {
+        expect(wrapper.find(id).element.getAttribute('aria-describedby')).toBe('modern-add-sup-hint')
+      }
+      expect(wrapper.find('#modern-add-sup-hint').exists()).toBe(true)
+    })
   })
 
   describe('SetSupervisionUrlDialog', () => {
@@ -371,6 +379,15 @@ describe('Dialogs', () => {
       await flushPromises()
       expect(wrapper.emitted('close')).toHaveLength(1)
     })
+
+    it('should link credentials and reconnect hints to their fields via aria-describedby', () => {
+      const wrapper = mountDialog()
+      expect(wrapper.find('#modern-sup-user').element.getAttribute('aria-describedby')).toBe('modern-sup-cred-hint')
+      expect(wrapper.find('#modern-sup-pass').element.getAttribute('aria-describedby')).toBe('modern-sup-cred-hint')
+      expect(wrapper.find('input[type="checkbox"]').element.getAttribute('aria-describedby')).toBe('modern-sup-reconnect-hint')
+      expect(wrapper.find('#modern-sup-cred-hint').exists()).toBe(true)
+      expect(wrapper.find('#modern-sup-reconnect-hint').exists()).toBe(true)
+    })
   })
 
   describe('StartTransactionDialog', () => {
@@ -495,6 +512,12 @@ describe('Dialogs', () => {
       await flushPromises()
       expect(wrapper.emitted('close')).toHaveLength(1)
     })
+
+    it('should link RFID hint to the input via aria-describedby', () => {
+      const wrapper = mountDialog()
+      expect(wrapper.find('#modern-tx-idtag').element.getAttribute('aria-describedby')).toBe('modern-tx-hint')
+      expect(wrapper.find('#modern-tx-hint').exists()).toBe(true)
+    })
   })
 
   describe('AuthorizeDialog', () => {
@@ -554,6 +577,12 @@ describe('Dialogs', () => {
       await wrapper.findAll('.stub-modal__foot button')[0].trigger('click')
       await flushPromises()
       expect(wrapper.emitted('close')).toHaveLength(1)
+    })
+
+    it('should link RFID hint to the input via aria-describedby', () => {
+      const wrapper = mountDialog()
+      expect(wrapper.find('#modern-auth-tag').element.getAttribute('aria-describedby')).toBe('modern-auth-hint')
+      expect(wrapper.find('#modern-auth-hint').exists()).toBe(true)
     })
   })
 
@@ -645,6 +674,14 @@ describe('Dialogs', () => {
       const wrapper = mountDialog()
       await wrapper.findAll('.stub-modal__foot button')[0].trigger('click')
       expect(wrapper.emitted('close')).toHaveLength(1)
+    })
+
+    it('should link status and error-code hints to their selects via aria-describedby', () => {
+      const wrapper = mountDialog()
+      expect(wrapper.find('#modern-connector-status-select').element.getAttribute('aria-describedby')).toBe('modern-status-hint')
+      expect(wrapper.find('#modern-connector-error-code-select').element.getAttribute('aria-describedby')).toBe('modern-error-code-hint')
+      expect(wrapper.find('#modern-status-hint').exists()).toBe(true)
+      expect(wrapper.find('#modern-error-code-hint').exists()).toBe(true)
     })
   })
 

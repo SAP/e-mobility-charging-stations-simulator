@@ -1100,7 +1100,7 @@ p {
   border: 1px solid var(--skin-border);
   border-radius: var(--skin-radius-md);
   font-family: var(--skin-font);
-  font-size: 0.875rem;
+  font-size: max(1rem, 1em);
   box-sizing: border-box;
   transition:
     border-color var(--skin-transition),
@@ -1112,6 +1112,11 @@ p {
   outline: none;
   border-color: var(--color-primary);
   box-shadow: 0 0 0 3px var(--skin-primary-ghost);
+}
+
+.modern-form__input:user-invalid,
+.modern-form__select:user-invalid {
+  border-color: var(--color-state-err);
 }
 
 .modern-form__check {

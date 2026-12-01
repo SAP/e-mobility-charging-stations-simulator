@@ -5,6 +5,7 @@
   >
     <form
       id="modern-set-url-form"
+      ref="formEl"
       class="modern-form"
       @submit.prevent="submit"
     >
@@ -33,6 +34,7 @@
         <input
           id="modern-sup-user"
           v-model.trim="formState.supervisionUser"
+          aria-describedby="modern-sup-cred-hint"
           class="modern-form__input"
           type="text"
           placeholder="Username"
@@ -46,11 +48,15 @@
         <input
           id="modern-sup-pass"
           v-model="formState.supervisionPassword"
+          aria-describedby="modern-sup-cred-hint"
           class="modern-form__input"
           type="password"
           placeholder="Password"
         >
-        <span class="modern-form__hint">
+        <span
+          id="modern-sup-cred-hint"
+          class="modern-form__hint"
+        >
           Unchanged credentials are kept as they are. Clear a field to remove the stored value. The
           username must not contain &quot;:&quot; (RFC 7617).
         </span>
@@ -59,10 +65,14 @@
         <input
           v-model="reconnect"
           type="checkbox"
+          aria-describedby="modern-sup-reconnect-hint"
         >
         Reconnect after saving
       </label>
-      <span class="modern-form__hint">
+      <span
+        id="modern-sup-reconnect-hint"
+        class="modern-form__hint"
+      >
         New credentials only take effect on the next CSMS connection. Leave this checked to drop
         &amp; reopen the existing connection.
       </span>
@@ -101,6 +111,7 @@ import { computed, ref, watch } from 'vue'
 import { useToast } from 'vue-toast-notification'
 
 import { useChargingStations, useUIClient } from '@/core/index.js'
+import { useFormAriaInvalid } from '@/shared/composables/useFormAriaInvalid.js'
 import { useSetUrlForm } from '@/shared/composables/useSetUrlForm.js'
 import { stripStationId } from '@/shared/utils/index.js'
 
@@ -113,6 +124,9 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ close: [] }>()
+
+const formEl = ref<HTMLFormElement | null>(null)
+useFormAriaInvalid(formEl)
 const $toast = useToast()
 
 const $uiClient = useUIClient()

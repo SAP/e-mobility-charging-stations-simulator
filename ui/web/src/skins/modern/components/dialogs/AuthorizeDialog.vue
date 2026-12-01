@@ -5,6 +5,7 @@
   >
     <form
       id="modern-authorize-form"
+      ref="formEl"
       class="modern-form"
       @submit.prevent="submit"
     >
@@ -19,13 +20,17 @@
         <input
           id="modern-auth-tag"
           v-model.trim="idTag"
+          aria-describedby="modern-auth-hint"
           class="modern-form__input"
           type="text"
           autocomplete="off"
           placeholder="e.g. RFID-1234"
           required
         >
-        <span class="modern-form__hint">
+        <span
+          id="modern-auth-hint"
+          class="modern-form__hint"
+        >
           Sends a standalone Authorize request for this tag. Does not start a transaction.
         </span>
       </div>
@@ -72,6 +77,7 @@ import { computed, ref } from 'vue'
 import { useToast } from 'vue-toast-notification'
 
 import { useUIClient } from '@/core/index.js'
+import { useFormAriaInvalid } from '@/shared/composables/useFormAriaInvalid.js'
 
 import { type FailureInfo, getFailureInfo } from '../../utils/errors.js'
 import ActionButton from '../ActionButton.vue'
@@ -84,6 +90,9 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ close: [] }>()
+
+const formEl = ref<HTMLFormElement | null>(null)
+useFormAriaInvalid(formEl)
 
 const $uiClient = useUIClient()
 const $toast = useToast()

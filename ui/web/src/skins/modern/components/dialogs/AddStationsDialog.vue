@@ -5,6 +5,7 @@
   >
     <form
       id="modern-add-form"
+      ref="formEl"
       class="modern-form"
       @submit.prevent="submit"
     >
@@ -89,6 +90,7 @@
         <input
           id="modern-add-url"
           v-model.trim="formState.supervisionUrl"
+          aria-describedby="modern-add-sup-hint"
           class="modern-form__input"
           type="url"
           placeholder="wss://..."
@@ -100,6 +102,7 @@
         <input
           id="modern-add-user"
           v-model.trim="formState.supervisionUser"
+          aria-describedby="modern-add-sup-hint"
           class="modern-form__input"
           type="text"
           placeholder="Username"
@@ -111,11 +114,15 @@
         <input
           id="modern-add-pass"
           v-model="formState.supervisionPassword"
+          aria-describedby="modern-add-sup-hint"
           class="modern-form__input"
           type="password"
           placeholder="Password"
         >
-        <span class="modern-form__hint">
+        <span
+          id="modern-add-sup-hint"
+          class="modern-form__hint"
+        >
           Leave blank to use the template's defaults. Any value entered overrides them.
         </span>
       </fieldset>
@@ -180,15 +187,20 @@
 </template>
 
 <script setup lang="ts">
+import { ref } from 'vue'
 import { useToast } from 'vue-toast-notification'
 
 import { MAX_STATIONS_PER_ADD } from '@/core/index.js'
 import { useAddStationsForm } from '@/shared/composables/useAddStationsForm.js'
+import { useFormAriaInvalid } from '@/shared/composables/useFormAriaInvalid.js'
 
 import ActionButton from '../ActionButton.vue'
 import Modal from '../ModernModal.vue'
 
 const emit = defineEmits<{ close: [] }>()
+
+const formEl = ref<HTMLFormElement | null>(null)
+useFormAriaInvalid(formEl)
 const $toast = useToast()
 
 const { error, formState, pending, submitForm, templates } = useAddStationsForm()
