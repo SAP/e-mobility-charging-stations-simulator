@@ -1,5 +1,4 @@
 import { type MaybeRefOrGetter, readonly, ref, type Ref, toValue } from 'vue'
-import { useToast } from 'vue-toast-notification'
 
 import { useUIClient } from '@/core/index.js'
 
@@ -31,16 +30,17 @@ export function useSetUrlForm (
   baseCredentials?: MaybeRefOrGetter<SetUrlFormBaseCredentials | undefined>
 ): {
   chargingStationId: string
+  error: Ref<null | string>
   formState: Ref<SetUrlFormState>
   pending: Readonly<Ref<boolean>>
   resetForm: () => void
   submitForm: () => Promise<boolean>
 } {
   const $uiClient = useUIClient()
-  const $toast = useToast()
 
   const formState = ref<SetUrlFormState>(makeInitialState())
   const pending = ref(false)
+  const error = ref<null | string>(null)
 
   /** Resets form state to initial defaults. */
   function resetForm (): void {
@@ -67,14 +67,15 @@ export function useSetUrlForm (
    * @returns Whether the submission was successful
    */
   async function submitForm (): Promise<boolean> {
+    error.value = null
     if (pending.value) return false
     if (formState.value.supervisionUrl.length === 0) {
-      $toast.error('Supervision url is required')
+      error.value = 'Supervision url is required'
       return false
     }
     const supervisionUser = credentialToSubmit('supervisionUser', formState.value.supervisionUser)
     if (supervisionUser?.includes(':') === true) {
-      $toast.error('Supervision username must not contain ":"')
+      error.value = 'Supervision username must not contain ":"'
       return false
     }
     pending.value = true
@@ -85,11 +86,11 @@ export function useSetUrlForm (
         supervisionUser,
         credentialToSubmit('supervisionPassword', formState.value.supervisionPassword)
       )
-      $toast.success('Supervision url successfully set')
+      resetForm()
       return true
-    } catch (error: unknown) {
-      $toast.error('Error at setting supervision url')
-      console.error('Error at setting supervision url:', error)
+    } catch (submitError: unknown) {
+      console.error('Error at setting supervision url:', submitError)
+      error.value = 'Error at setting supervision url'
       return false
     } finally {
       pending.value = false
@@ -98,6 +99,7 @@ export function useSetUrlForm (
 
   return {
     chargingStationId,
+    error,
     formState,
     pending: readonly(pending),
     resetForm,

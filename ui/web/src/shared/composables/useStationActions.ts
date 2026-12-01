@@ -28,7 +28,8 @@ export function useStationActions (options?: { onRefresh?: () => void }): {
   )
 
   const startStation = (hashId: string): void => {
-    run('startStop', {
+    // eslint-disable-next-line no-void -- fire-and-forget; run() handles its own rejections
+    void run('startStop', {
       action: () => $uiClient.startChargingStation(hashId),
       errorMsg: 'Error starting charging station',
       successMsg: 'Charging station started',
@@ -36,7 +37,8 @@ export function useStationActions (options?: { onRefresh?: () => void }): {
   }
 
   const stopStation = (hashId: string): void => {
-    run('startStop', {
+    // eslint-disable-next-line no-void -- fire-and-forget; run() handles its own rejections
+    void run('startStop', {
       action: () => $uiClient.stopChargingStation(hashId),
       errorMsg: 'Error stopping charging station',
       successMsg: 'Charging station stopped',
@@ -44,7 +46,8 @@ export function useStationActions (options?: { onRefresh?: () => void }): {
   }
 
   const openConnection = (hashId: string): void => {
-    run('connection', {
+    // eslint-disable-next-line no-void -- fire-and-forget; run() handles its own rejections
+    void run('connection', {
       action: () => $uiClient.openConnection(hashId),
       errorMsg: 'Error opening connection',
       successMsg: 'Connection opened',
@@ -52,7 +55,8 @@ export function useStationActions (options?: { onRefresh?: () => void }): {
   }
 
   const closeConnection = (hashId: string): void => {
-    run('connection', {
+    // eslint-disable-next-line no-void -- fire-and-forget; run() handles its own rejections
+    void run('connection', {
       action: () => $uiClient.closeConnection(hashId),
       errorMsg: 'Error closing connection',
       successMsg: 'Connection closed',
@@ -60,7 +64,8 @@ export function useStationActions (options?: { onRefresh?: () => void }): {
   }
 
   const deleteStation = (hashId: string, onSuccess?: () => void): void => {
-    run('delete', {
+    // eslint-disable-next-line no-void -- fire-and-forget; run() handles its own rejections
+    void run('delete', {
       action: () => $uiClient.deleteChargingStation(hashId),
       errorMsg: 'Error deleting charging station',
       onSuccess,

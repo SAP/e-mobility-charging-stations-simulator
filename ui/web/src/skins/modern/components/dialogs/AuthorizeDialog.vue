@@ -4,6 +4,7 @@
     @close="close"
   >
     <form
+      id="modern-authorize-form"
       class="modern-form"
       @submit.prevent="submit"
     >
@@ -11,7 +12,10 @@
         <label
           class="modern-form__label"
           for="modern-auth-tag"
-        >RFID / ID Tag</label>
+        >RFID / ID Tag <span
+          aria-hidden="true"
+          class="modern-form__required"
+        >*</span></label>
         <input
           id="modern-auth-tag"
           v-model.trim="idTag"
@@ -19,6 +23,7 @@
           type="text"
           autocomplete="off"
           placeholder="e.g. RFID-1234"
+          required
         >
         <span class="modern-form__hint">
           Sends a standalone Authorize request for this tag. Does not start a transaction.
@@ -50,6 +55,8 @@
       </ActionButton>
       <ActionButton
         variant="primary"
+        type="submit"
+        form="modern-authorize-form"
         :pending="pending"
         @click="submit"
       >
@@ -97,20 +104,19 @@ const close = (): void => {
 const submit = async (): Promise<void> => {
   if (pending.value) return
   if (idTag.value.length === 0) {
-    $toast.error('Provide an RFID tag')
+    lastFailure.value = getFailureInfo('Provide an RFID tag')
     return
   }
   pending.value = true
   lastFailure.value = null
   try {
     await $uiClient.authorize(props.hashId, idTag.value, props.ocppVersion)
-    $toast.success(`Authorized ${idTag.value}`)
     close()
+    $toast.success(`Authorized ${idTag.value}`)
   } catch (error: unknown) {
     console.error('Error authorizing:', error)
     const info = getFailureInfo(error)
     lastFailure.value = info
-    $toast.error(`Authorize failed: ${info.summary}`)
   } finally {
     pending.value = false
   }

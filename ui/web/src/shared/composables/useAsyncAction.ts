@@ -25,9 +25,10 @@ export function useAsyncAction<T extends Record<string, boolean>> (
       action: () => Promise<unknown>
       errorMsg: string
       onSuccess?: () => void
+      silent?: boolean
       successMsg: string
     }
-  ) => void
+  ) => Promise<boolean>
 } {
   const $toast = useToast()
   /**
@@ -50,7 +51,9 @@ export function useAsyncAction<T extends Record<string, boolean>> (
    * @param options.action - The async operation to execute
    * @param options.errorMsg - Toast message and console prefix on failure
    * @param options.onSuccess - Optional callback invoked after success (before onRefresh)
+   * @param options.silent - When true, skip toast notifications (in-dialog feedback only)
    * @param options.successMsg - Toast message on success
+   * @returns Whether the action completed successfully
    */
   function run (
     key: keyof T,
@@ -58,32 +61,34 @@ export function useAsyncAction<T extends Record<string, boolean>> (
       action: () => Promise<unknown>
       errorMsg: string
       onSuccess?: () => void
+      silent?: boolean
       successMsg: string
     }
-  ): void {
-    const { action, errorMsg, onSuccess, successMsg } = options
-    if (pending[key]) return
+  ): Promise<boolean> {
+    const { action, errorMsg, onSuccess, silent, successMsg } = options
+    if (pending[key]) return Promise.resolve(false)
     pending[key] = true as T[keyof T]
-    // eslint-disable-next-line no-void -- fire-and-forget IIFE; the returned promise is intentionally discarded (rejections are handled inside the try/catch)
-    void (async () => {
+    return (async () => {
       try {
         await action()
-        if (disposed) return
+        if (disposed) return false
         try {
           onSuccess?.()
         } catch (error: unknown) {
           console.error('Error in onSuccess callback:', error)
         }
-        $toast.success(successMsg)
+        if (!silent) $toast.success(successMsg)
         try {
           onRefresh?.()
         } catch (error: unknown) {
           console.error('Error in onRefresh callback:', error)
         }
+        return true
       } catch (error: unknown) {
-        if (disposed) return
+        if (disposed) return false
         console.error(`${errorMsg}:`, error)
-        $toast.error(errorMsg)
+        if (!silent) $toast.error(errorMsg)
+        return false
       } finally {
         if (!disposed) {
           pending[key] = false as T[keyof T]

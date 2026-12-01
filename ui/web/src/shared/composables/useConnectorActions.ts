@@ -29,8 +29,9 @@ export function useConnectorActions (deps: ConnectorActionsDeps): {
   setConnectorStatus: (
     status: ChargePointStatus,
     onSuccess?: () => void,
-    errorCode?: OCPP16ChargePointErrorCode
-  ) => void
+    errorCode?: OCPP16ChargePointErrorCode,
+    silent?: boolean
+  ) => Promise<boolean>
   startATG: () => void
   stopATG: () => void
   stopTransaction: (
@@ -61,7 +62,8 @@ export function useConnectorActions (deps: ConnectorActionsDeps): {
       $toast.error('No transaction to stop')
       return
     }
-    run('stopTx', {
+    // eslint-disable-next-line no-void -- fire-and-forget; run() handles its own rejections
+    void run('stopTx', {
       action: () =>
         $uiClient.stopTransaction(hashId.value, {
           ocppVersion,
@@ -74,7 +76,8 @@ export function useConnectorActions (deps: ConnectorActionsDeps): {
 
   const lockConnector = (): void => {
     // 'lock' key is shared by lockConnector and unlockConnector
-    run('lock', {
+    // eslint-disable-next-line no-void -- fire-and-forget; run() handles its own rejections
+    void run('lock', {
       action: () => $uiClient.lockConnector(hashId.value, connectorId.value),
       errorMsg: 'Error locking connector',
       successMsg: 'Connector locked',
@@ -82,7 +85,8 @@ export function useConnectorActions (deps: ConnectorActionsDeps): {
   }
 
   const unlockConnector = (): void => {
-    run('lock', {
+    // eslint-disable-next-line no-void -- fire-and-forget; run() handles its own rejections
+    void run('lock', {
       action: () => $uiClient.unlockConnector(hashId.value, connectorId.value),
       errorMsg: 'Error unlocking connector',
       successMsg: 'Connector unlocked',
@@ -90,7 +94,8 @@ export function useConnectorActions (deps: ConnectorActionsDeps): {
   }
 
   const startATG = (): void => {
-    run('atg', {
+    // eslint-disable-next-line no-void -- fire-and-forget; run() handles its own rejections
+    void run('atg', {
       action: () => $uiClient.startAutomaticTransactionGenerator(hashId.value, connectorId.value),
       errorMsg: 'Error starting ATG',
       successMsg: 'ATG started',
@@ -98,7 +103,8 @@ export function useConnectorActions (deps: ConnectorActionsDeps): {
   }
 
   const stopATG = (): void => {
-    run('atg', {
+    // eslint-disable-next-line no-void -- fire-and-forget; run() handles its own rejections
+    void run('atg', {
       action: () => $uiClient.stopAutomaticTransactionGenerator(hashId.value, connectorId.value),
       errorMsg: 'Error stopping ATG',
       successMsg: 'ATG stopped',
@@ -108,9 +114,10 @@ export function useConnectorActions (deps: ConnectorActionsDeps): {
   const setConnectorStatus = (
     status: ChargePointStatus,
     onSuccess?: () => void,
-    errorCode?: OCPP16ChargePointErrorCode
-  ): void => {
-    run('setStatus', {
+    errorCode?: OCPP16ChargePointErrorCode,
+    silent?: boolean
+  ): Promise<boolean> => {
+    return run('setStatus', {
       action: () =>
         $uiClient.setConnectorStatus(
           hashId.value,
@@ -122,6 +129,7 @@ export function useConnectorActions (deps: ConnectorActionsDeps): {
         ),
       errorMsg: 'Error setting connector status',
       onSuccess,
+      silent,
       successMsg: 'Connector status updated',
     })
   }

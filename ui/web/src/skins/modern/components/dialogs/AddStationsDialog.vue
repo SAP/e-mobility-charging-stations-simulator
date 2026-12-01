@@ -4,6 +4,7 @@
     @close="close"
   >
     <form
+      id="modern-add-form"
       class="modern-form"
       @submit.prevent="submit"
     >
@@ -11,7 +12,10 @@
         <label
           class="modern-form__label"
           for="modern-add-template"
-        >Template</label>
+        >Template <span
+          aria-hidden="true"
+          class="modern-form__required"
+        >*</span></label>
         <select
           id="modern-add-template"
           v-model="formState.template"
@@ -37,7 +41,10 @@
         <label
           class="modern-form__label"
           for="modern-add-count"
-        >Number of stations</label>
+        >Number of stations <span
+          aria-hidden="true"
+          class="modern-form__required"
+        >*</span></label>
         <input
           id="modern-add-count"
           v-model.number="formState.numberOfStations"
@@ -112,6 +119,16 @@
           Leave blank to use the template's defaults. Any value entered overrides them.
         </span>
       </fieldset>
+      <div
+        v-if="error != null"
+        class="modern-form__error"
+        role="alert"
+      >
+        <div class="modern-form__error-summary">
+          <strong>Error</strong>
+          <span>{{ error }}</span>
+        </div>
+      </div>
       <div class="modern-form__row">
         <label class="modern-form__check">
           <input
@@ -152,6 +169,8 @@
       </ActionButton>
       <ActionButton
         variant="primary"
+        type="submit"
+        form="modern-add-form"
         :pending="pending"
         @click="submit"
       >
@@ -162,6 +181,8 @@
 </template>
 
 <script setup lang="ts">
+import { useToast } from 'vue-toast-notification'
+
 import { MAX_STATIONS_PER_ADD } from '@/core/index.js'
 import { useAddStationsForm } from '@/shared/composables/useAddStationsForm.js'
 
@@ -169,15 +190,20 @@ import ActionButton from '../ActionButton.vue'
 import Modal from '../ModernModal.vue'
 
 const emit = defineEmits<{ close: [] }>()
+const $toast = useToast()
 
-const { formState, pending, submitForm, templates } = useAddStationsForm()
+const { error, formState, pending, submitForm, templates } = useAddStationsForm()
 
 const close = (): void => {
   emit('close')
 }
 
 const submit = async (): Promise<void> => {
+  if (pending.value) return
   const success = await submitForm()
-  if (success) close()
+  if (success) {
+    close()
+    $toast.success('Charging stations successfully added')
+  }
 }
 </script>

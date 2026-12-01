@@ -4,6 +4,7 @@
     @close="close"
   >
     <form
+      id="modern-start-tx-form"
       class="modern-form"
       @submit.prevent="submit"
     >
@@ -66,6 +67,8 @@
       </ActionButton>
       <ActionButton
         variant="primary"
+        type="submit"
+        form="modern-start-tx-form"
         :pending="pending"
         @click="submit"
       >
@@ -79,6 +82,7 @@
 import type { OCPPVersion } from 'ui-common'
 
 import { computed, ref, watch } from 'vue'
+import { useToast } from 'vue-toast-notification'
 
 import { useStartTxForm } from '@/shared/composables/useStartTxForm.js'
 
@@ -95,6 +99,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ close: [] }>()
+const $toast = useToast()
 
 const lastFailure = ref<FailureInfo | null>(null)
 const errorStep = ref<'authorize' | 'startTransaction' | null>(null)
@@ -139,6 +144,9 @@ const submit = async (): Promise<void> => {
   if (pending.value) return
   lastFailure.value = null
   const success = await submitForm()
-  if (success) emit('close')
+  if (success) {
+    emit('close')
+    $toast.success('Transaction successfully started')
+  }
 }
 </script>

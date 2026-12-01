@@ -4,6 +4,7 @@
     @close="close"
   >
     <form
+      id="modern-set-url-form"
       class="modern-form"
       @submit.prevent="submit"
     >
@@ -11,7 +12,10 @@
         <label
           class="modern-form__label"
           for="modern-sup-url"
-        >Supervision URL</label>
+        >Supervision URL <span
+          aria-hidden="true"
+          class="modern-form__required"
+        >*</span></label>
         <input
           id="modern-sup-url"
           v-model.trim="formState.supervisionUrl"
@@ -62,6 +66,16 @@
         New credentials only take effect on the next CSMS connection. Leave this checked to drop
         &amp; reopen the existing connection.
       </span>
+      <div
+        v-if="error != null"
+        class="modern-form__error"
+        role="alert"
+      >
+        <div class="modern-form__error-summary">
+          <strong>Error</strong>
+          <span>{{ error }}</span>
+        </div>
+      </div>
     </form>
     <template #footer>
       <ActionButton
@@ -72,6 +86,8 @@
       </ActionButton>
       <ActionButton
         variant="primary"
+        type="submit"
+        form="modern-set-url-form"
         :pending="pending"
         @click="submit"
       >
@@ -83,6 +99,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useToast } from 'vue-toast-notification'
 
 import { useChargingStations, useUIClient } from '@/core/index.js'
 import { useSetUrlForm } from '@/shared/composables/useSetUrlForm.js'
@@ -97,6 +114,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ close: [] }>()
+const $toast = useToast()
 
 const $uiClient = useUIClient()
 const $chargingStations = useChargingStations()
@@ -109,7 +127,7 @@ const currentStation = computed(() =>
 
 // Omit unchanged credentials so URL-only edits preserve inherited usernames
 // containing ":" that the server would reject if resubmitted.
-const { formState, pending, submitForm } = useSetUrlForm(
+const { error, formState, pending, submitForm } = useSetUrlForm(
   props.hashId,
   props.chargingStationId,
   computed(() => ({
@@ -147,8 +165,9 @@ const submit = async (): Promise<void> => {
       await $uiClient.openConnection(props.hashId)
     }
     close()
+    $toast.success('Supervision url successfully set')
   } catch {
-    // submitForm handles its own errors via toast
+    // submitForm handles its own errors via in-dialog feedback
   }
 }
 </script>

@@ -4,6 +4,7 @@
     @close="close"
   >
     <form
+      id="modern-connector-status-form"
       class="modern-form"
       @submit.prevent="submit"
     >
@@ -29,6 +30,16 @@
           </option>
         </select>
         <span class="modern-form__hint"> The OCPP status to simulate on this connector. </span>
+      </div>
+      <div
+        v-if="error != null"
+        class="modern-form__error"
+        role="alert"
+      >
+        <div class="modern-form__error-summary">
+          <strong>Error</strong>
+          <span>{{ error }}</span>
+        </div>
       </div>
       <div
         v-if="!isOCPP20x(ocppVersion)"
@@ -63,6 +74,8 @@
       </ActionButton>
       <ActionButton
         variant="primary"
+        type="submit"
+        form="modern-connector-status-form"
         :pending="pendingState.setStatus"
         @click="submit"
       >
@@ -118,6 +131,7 @@ const selectedErrorCode = ref<OCPP16ChargePointErrorCode>(
   props.currentErrorCode ?? OCPP16ChargePointErrorCode.NO_ERROR
 )
 
+const error = ref<null | string>(null)
 const { pending: pendingState, setConnectorStatus } = useConnectorActions({
   connectorId: computed(() => props.connectorId),
   evseId: computed(() => props.evseId),
@@ -135,9 +149,17 @@ const close = (): void => {
   emit('close')
 }
 
-const submit = (): void => {
+const submit = async (): Promise<void> => {
   if (pendingState.setStatus) return
+  error.value = null
   const errorCode = isOCPP20x(props.ocppVersion) ? undefined : selectedErrorCode.value
-  setConnectorStatus(selectedStatus.value, close, errorCode)
+  const success = await setConnectorStatus(
+    selectedStatus.value,
+    close,
+    errorCode,
+    // In-dialog feedback only: the dialog stays open on failure so errors render here.
+    true
+  )
+  if (!success) error.value = 'Error at setting connector status'
 }
 </script>

@@ -117,6 +117,7 @@ html[data-skin='modern'] #app {
   padding: var(--skin-space-4) clamp(var(--skin-space-4), 3vw, var(--skin-space-6))
     var(--skin-space-6);
   font-family: var(--skin-font);
+  font-size-adjust: from-font;
   color: var(--color-text);
   background-color: var(--skin-base);
   box-sizing: border-box;
@@ -149,6 +150,19 @@ html[data-skin='modern'] #app {
   font-size: 1.25rem;
   font-weight: 600;
   letter-spacing: -0.015em;
+}
+
+/* ── Typographic layout ──────────────────────────────────────────────── */
+/* Balanced headlines and pretty-wrapped paragraphs (progressive enhancement;
+   unsupported browsers ignore the property). */
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
 }
 
 /* ── Top bar ───────────────────────────────────────────────────────── */
@@ -948,7 +962,7 @@ html[data-skin='modern'] #app {
   background-color: transparent;
   color: var(--color-text-strong);
   cursor: pointer;
-  height: 34px;
+  min-height: 34px;
   white-space: nowrap;
   transition:
     background-color var(--skin-transition),
@@ -1114,6 +1128,10 @@ html[data-skin='modern'] #app {
   color: var(--color-text-muted);
 }
 
+.modern-form__required {
+  color: var(--color-state-err);
+}
+
 /* Inline error banner inside a form — shows a status summary plus an
  * expandable JSON dump of the backend response. */
 .modern-form__error {
@@ -1182,6 +1200,31 @@ html[data-skin='modern'] #app {
   color: var(--color-text);
   max-height: 280px;
   overflow-y: auto;
+}
+
+/* Inline info notice inside a form — e.g. reboot-required after a successful
+ * change. Warning-styled, non-blocking. */
+.modern-form__notice {
+  padding: var(--skin-space-3);
+  background-color: color-mix(in srgb, var(--color-state-warn) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-state-warn) 40%, transparent);
+  border-radius: var(--skin-radius-md);
+  color: var(--color-text-strong);
+  font-size: 0.875rem;
+}
+
+/* Forced Colors Mode fallback: use system colors instead of theme tokens so
+   borders and text stay visible under the browser's forced color scheme. */
+@media (forced-colors: active) {
+  .modern-btn,
+  .modern-bar__select,
+  .modern-form__input,
+  .modern-card,
+  .modern-connector,
+  .modern-modal,
+  .modern-pill {
+    border-color: CanvasText;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

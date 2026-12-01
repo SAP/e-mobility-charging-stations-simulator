@@ -4,8 +4,6 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { toastMock } from '../../../setup.js'
-
 const mockAuthorize = vi.fn().mockResolvedValue({ status: 'success' })
 const mockStartTransaction = vi.fn().mockResolvedValue({ status: 'success' })
 
@@ -60,7 +58,6 @@ describe('useStartTxForm', () => {
       idTag: 'TAG001',
       ocppVersion: OCPPVersion.VERSION_16,
     })
-    expect(toastMock.success).toHaveBeenCalledWith('Transaction successfully started')
   })
 
   it('should pass undefined idTag when empty on submit', async () => {
@@ -84,33 +81,48 @@ describe('useStartTxForm', () => {
     expect(mockStartTransaction).toHaveBeenCalled()
   })
 
-  it('should show error when authorizeIdTag is true but idTag is empty', async () => {
-    const { formState, submitForm } = useStartTxForm({ connectorId: '1', hashId: 'hash1' })
+  it('should call onError when authorizeIdTag is true but idTag is empty', async () => {
+    const onError = vi.fn()
+    const { formState, submitForm } = useStartTxForm({
+      connectorId: '1',
+      hashId: 'hash1',
+      options: { onError },
+    })
     formState.value.authorizeIdTag = true
     formState.value.idTag = ''
     await submitForm()
-    expect(toastMock.error).toHaveBeenCalledWith('Please provide an RFID tag to authorize')
+    expect(onError).toHaveBeenCalledWith('Please provide an RFID tag to authorize')
     expect(mockStartTransaction).not.toHaveBeenCalled()
   })
 
   it('should handle authorize failure', async () => {
     mockAuthorize.mockRejectedValueOnce(new Error('auth failed'))
-    const { formState, submitForm } = useStartTxForm({ connectorId: '1', hashId: 'hash1' })
+    const onError = vi.fn()
+    const { formState, submitForm } = useStartTxForm({
+      connectorId: '1',
+      hashId: 'hash1',
+      options: { onError },
+    })
     formState.value.authorizeIdTag = true
     formState.value.idTag = 'TAG001'
     const result = await submitForm()
     expect(result).toBe(false)
-    expect(toastMock.error).toHaveBeenCalledWith('Error at authorizing RFID tag')
+    expect(onError).toHaveBeenCalledWith(expect.any(Error), 'authorize')
     expect(mockStartTransaction).not.toHaveBeenCalled()
   })
 
   it('should handle startTransaction failure', async () => {
     mockStartTransaction.mockRejectedValueOnce(new Error('tx failed'))
-    const { formState, submitForm } = useStartTxForm({ connectorId: '1', hashId: 'hash1' })
+    const onError = vi.fn()
+    const { formState, submitForm } = useStartTxForm({
+      connectorId: '1',
+      hashId: 'hash1',
+      options: { onError },
+    })
     formState.value.idTag = 'TAG001'
     const result = await submitForm()
     expect(result).toBe(false)
-    expect(toastMock.error).toHaveBeenCalledWith('Error at starting transaction')
+    expect(onError).toHaveBeenCalledWith(expect.any(Error), 'startTransaction')
   })
 
   it('should call onCleanup on authorize failure', async () => {

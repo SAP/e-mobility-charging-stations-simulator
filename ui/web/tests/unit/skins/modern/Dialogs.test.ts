@@ -253,7 +253,7 @@ describe('Dialogs', () => {
       const wrapper = mountDialog([])
       await wrapper.findAll('.stub-modal__foot button')[1].trigger('click')
       await flushPromises()
-      expect(toastMock.error).toHaveBeenCalled()
+      expect(wrapper.text()).toContain('Supervision url is required')
       expect(mockClient.setSupervisionUrl).not.toHaveBeenCalled()
     })
 
@@ -342,7 +342,7 @@ describe('Dialogs', () => {
       await checkbox.setValue(true)
       await wrapper.findAll('.stub-modal__foot button')[1].trigger('click')
       await flushPromises()
-      expect(toastMock.error).toHaveBeenCalled()
+      expect(wrapper.text()).toContain('Please provide an RFID tag to authorize')
       expect(mockClient.authorize).not.toHaveBeenCalled()
       expect(mockClient.startTransaction).not.toHaveBeenCalled()
     })
@@ -391,7 +391,7 @@ describe('Dialogs', () => {
       expect(wrapper.text()).not.toContain('EVSE')
     })
 
-    it('should toast error when authorize fails', async () => {
+    it('should show an in-dialog error when authorize fails', async () => {
       const wrapper = mountDialog()
       mockClient.authorize = vi.fn().mockRejectedValue(new Error('auth failed'))
       await wrapper.find('#modern-tx-idtag').setValue('BAD-TAG')
@@ -399,17 +399,17 @@ describe('Dialogs', () => {
       await checkbox.setValue(true)
       await wrapper.findAll('.stub-modal__foot button')[1].trigger('click')
       await flushPromises()
-      expect(toastMock.error).toHaveBeenCalled()
+      expect(wrapper.text()).toContain('auth failed')
       expect(mockClient.startTransaction).not.toHaveBeenCalled()
     })
 
-    it('should toast error when startTransaction fails', async () => {
+    it('should show an in-dialog error when startTransaction fails', async () => {
       const wrapper = mountDialog()
       mockClient.startTransaction = vi.fn().mockRejectedValue(new Error('tx failed'))
       await wrapper.find('#modern-tx-idtag').setValue('RFID')
       await wrapper.findAll('.stub-modal__foot button')[1].trigger('click')
       await flushPromises()
-      expect(toastMock.error).toHaveBeenCalled()
+      expect(wrapper.text()).toContain('tx failed')
     })
 
     it('should not close dialog when startTransaction rejects', async () => {
@@ -456,7 +456,7 @@ describe('Dialogs', () => {
       const wrapper = mountDialog()
       await wrapper.findAll('.stub-modal__foot button')[1].trigger('click')
       await flushPromises()
-      expect(toastMock.error).toHaveBeenCalled()
+      expect(wrapper.text()).toContain('Provide an RFID tag')
       expect(mockClient.authorize).not.toHaveBeenCalled()
     })
 
@@ -488,9 +488,6 @@ describe('Dialogs', () => {
       await wrapper.find('#modern-auth-tag').setValue('BAD')
       await wrapper.findAll('.stub-modal__foot button')[1].trigger('click')
       await flushPromises()
-      expect(toastMock.error).toHaveBeenCalledWith(
-        expect.stringContaining('Authorize failed: Blocked')
-      )
       expect(wrapper.text()).toContain('Blocked')
       expect(wrapper.find('.modern-form__error-details').exists()).toBe(true)
     })
@@ -742,7 +739,7 @@ describe('Dialogs', () => {
       expect(wrapper.find('[aria-label="Save SecretKey"]').attributes('disabled')).toBeDefined()
     })
 
-    it('should call changeConfiguration and toast success on save', async () => {
+    it('should call changeConfiguration on save', async () => {
       const wrapper = mountDialog([
         createStationWithConfigurationKeys([
           { key: 'HeartbeatInterval', readonly: false, value: '30' },
@@ -756,9 +753,7 @@ describe('Dialogs', () => {
         'HeartbeatInterval',
         '45'
       )
-      expect(toastMock.success).toHaveBeenCalledWith(
-        "Configuration key 'HeartbeatInterval' successfully set"
-      )
+      expect(wrapper.text()).not.toContain('reboot required')
     })
 
     it('should render Yes/No cells for the readonly and reboot flags', () => {
@@ -816,9 +811,7 @@ describe('Dialogs', () => {
       ])
       await wrapper.find('[aria-label="Save RebootKey"]').trigger('click')
       await flushPromises()
-      expect(toastMock.success).toHaveBeenCalledWith(
-        "Configuration key 'RebootKey' set, reboot required to take effect"
-      )
+      expect(wrapper.text()).toContain("Configuration key 'RebootKey' set, reboot required to take effect")
     })
 
     it('should not submit read-only keys', async () => {
@@ -830,7 +823,7 @@ describe('Dialogs', () => {
       expect(mockClient.changeConfiguration).not.toHaveBeenCalled()
     })
 
-    it('should toast an error when the backend rejects the change', async () => {
+    it('should show an in-dialog error when the backend rejects the change', async () => {
       mockClient.changeConfiguration = vi.fn().mockRejectedValue(new Error('boom'))
       const wrapper = mountDialog([
         createStationWithConfigurationKeys([
@@ -839,9 +832,7 @@ describe('Dialogs', () => {
       ])
       await wrapper.find('[aria-label="Save HeartbeatInterval"]').trigger('click')
       await flushPromises()
-      expect(toastMock.error).toHaveBeenCalledWith(
-        "Error at setting configuration key 'HeartbeatInterval'"
-      )
+      expect(wrapper.text()).toContain("Error at setting configuration key 'HeartbeatInterval'")
     })
 
     it('should emit close when the Close button is clicked', async () => {
