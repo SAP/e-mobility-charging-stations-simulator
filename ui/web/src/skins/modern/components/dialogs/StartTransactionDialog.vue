@@ -38,6 +38,7 @@
       <div
         v-if="lastFailure != null"
         class="modern-form__error"
+        role="alert"
       >
         <div class="modern-form__error-summary">
           <strong>{{

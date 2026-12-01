@@ -450,6 +450,7 @@ describe('Dialogs', () => {
       await wrapper.find('form').trigger('submit')
       await flushPromises()
       expect(wrapper.text()).toContain('auth failed')
+      expect(wrapper.find('[role="alert"]').exists()).toBe(true)
       expect(mockClient.startTransaction).not.toHaveBeenCalled()
     })
 
@@ -460,6 +461,7 @@ describe('Dialogs', () => {
       await wrapper.find('form').trigger('submit')
       await flushPromises()
       expect(wrapper.text()).toContain('tx failed')
+      expect(wrapper.find('[role="alert"]').exists()).toBe(true)
     })
 
     it('should not close dialog when startTransaction rejects', async () => {
@@ -540,6 +542,7 @@ describe('Dialogs', () => {
       await flushPromises()
       expect(wrapper.text()).toContain('Blocked')
       expect(wrapper.find('.modern-form__error-details').exists()).toBe(true)
+      expect(wrapper.find('[role="alert"]').exists()).toBe(true)
     })
 
     it('should emit close when cancel is clicked', async () => {
