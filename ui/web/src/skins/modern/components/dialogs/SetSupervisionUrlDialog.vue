@@ -126,7 +126,7 @@ const currentStation = computed(() =>
 
 // Omit unchanged credentials so URL-only edits preserve inherited usernames
 // containing ":" that the server would reject if resubmitted.
-const { error, formState, pending, submitForm } = useSetUrlForm(
+const { error, formState, pending, resetForm, submitForm } = useSetUrlForm(
   props.hashId,
   props.chargingStationId,
   computed(() => ({
@@ -170,6 +170,9 @@ const submit = async (): Promise<void> => {
       error.value = 'Supervision URL saved, but reconnection failed'
       return
     }
+    // Reset the draft only after the whole flow succeeded: after a reconnect
+    // failure the dialog stays open with the draft intact for a retry.
+    resetForm()
     close()
     $toast.success('Supervision url successfully set')
   } catch {

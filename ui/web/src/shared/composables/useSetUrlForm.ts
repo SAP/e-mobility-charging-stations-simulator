@@ -86,7 +86,8 @@ export function useSetUrlForm (
         supervisionUser,
         credentialToSubmit('supervisionPassword', formState.value.supervisionPassword)
       )
-      resetForm()
+      // The draft is preserved on purpose: callers reset it only once the whole
+      // flow (save + reconnect) has succeeded, so a partial failure can be retried.
       return true
     } catch (submitError: unknown) {
       console.error('Error at setting supervision url:', submitError)

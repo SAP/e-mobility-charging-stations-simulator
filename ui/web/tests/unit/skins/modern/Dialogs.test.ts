@@ -330,6 +330,37 @@ describe('Dialogs', () => {
       expect(toastMock.success).not.toHaveBeenCalled()
     })
 
+    it('should preserve the draft and allow a retry after reconnection fails', async () => {
+      mockClient.closeConnection = vi.fn().mockRejectedValue(new Error('boom'))
+      const wrapper = mountDialog([
+        createChargingStationData({
+          started: true,
+          supervisionUrl: `wss://host/${TEST_STATION_ID}`,
+        }),
+      ])
+      await wrapper.find('#modern-sup-url').setValue('wss://new.example.com')
+      await wrapper.find('#modern-sup-user').setValue('alice')
+      await wrapper.find('#modern-sup-pass').setValue('pw')
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      expect(wrapper.text()).toContain('Supervision URL saved, but reconnection failed')
+      // The draft is preserved: URL and credentials are still in the form
+      expect(wrapper.find<HTMLInputElement>('#modern-sup-url').element.value).toBe('wss://new.example.com')
+      expect(wrapper.find<HTMLInputElement>('#modern-sup-user').element.value).toBe('alice')
+      expect(wrapper.find<HTMLInputElement>('#modern-sup-pass').element.value).toBe('pw')
+      // Retry: the identical values are sent again and the draft still survives the failure
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      expect(mockClient.setSupervisionUrl).toHaveBeenCalledTimes(2)
+      expect(mockClient.setSupervisionUrl).toHaveBeenLastCalledWith(
+        TEST_HASH_ID,
+        'wss://new.example.com',
+        'alice',
+        'pw'
+      )
+      expect(wrapper.find<HTMLInputElement>('#modern-sup-url').element.value).toBe('wss://new.example.com')
+    })
+
     it('should emit close when cancel button is clicked', async () => {
       const wrapper = mountDialog([])
       await wrapper.findAll('.stub-modal__foot button')[0].trigger('click')
