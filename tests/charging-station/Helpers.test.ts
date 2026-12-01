@@ -893,7 +893,9 @@ await describe('Helpers', async () => {
     })
 
     await it('should be a no-op for undefined input', () => {
-      resetConnectorStatus(undefined)
+      assert.doesNotThrow(() => {
+        resetConnectorStatus(undefined)
+      }, 'undefined input must be a safe no-op')
     })
 
     await it('should reset all transaction fields', () => {

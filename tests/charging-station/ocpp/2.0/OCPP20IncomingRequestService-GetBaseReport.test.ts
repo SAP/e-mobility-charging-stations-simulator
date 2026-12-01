@@ -34,7 +34,7 @@ import {
   SetVariableStatusEnumType,
   StandardParametersKey,
 } from '../../../../src/types/index.js'
-import { Constants } from '../../../../src/utils/index.js'
+import { Constants, logger } from '../../../../src/utils/index.js'
 import { flushMicrotasks, standardCleanup } from '../../../helpers/TestLifecycleHelpers.js'
 import {
   TEST_CHARGE_POINT_MODEL,
@@ -682,7 +682,7 @@ await describe('B07 - Get Base Report', async () => {
     })
 
     await it('should handle sendNotifyReportRequest rejection gracefully', async () => {
-      mock.method(
+      const mockSendNotify = mock.method(
         listenerService as unknown as {
           sendNotifyReportRequest: (
             chargingStation: ChargingStation,
@@ -693,6 +693,7 @@ await describe('B07 - Get Base Report', async () => {
         'sendNotifyReportRequest',
         async () => Promise.reject(new Error('notify report error'))
       )
+      const errorMock = mock.method(logger, 'error')
 
       const request: OCPP20GetBaseReportRequest = {
         reportBase: ReportBaseEnumType.FullInventory,
@@ -705,6 +706,11 @@ await describe('B07 - Get Base Report', async () => {
       listenerService.emit(OCPP20IncomingRequestCommand.GET_BASE_REPORT, station, request, response)
 
       await flushMicrotasks()
+
+      // Assert: the listener invoked the (failing) notification and swallowed the rejection
+      assert.strictEqual(mockSendNotify.mock.callCount(), 1)
+      // Assert: the error was logged via the .catch handler
+      assert.strictEqual(errorMock.mock.callCount(), 1)
     })
   })
 })

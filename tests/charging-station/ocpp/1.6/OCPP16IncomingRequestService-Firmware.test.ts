@@ -327,13 +327,14 @@ await describe('OCPP16IncomingRequestService — Firmware', async () => {
     await it('should handle updateFirmwareSimulation failure gracefully', async () => {
       // Arrange
       const { station } = createOCPP16ListenerStation('listener-station-error')
-      mock.method(
+      const updateFirmwareMock = mock.method(
         listenerService as unknown as {
           updateFirmwareSimulation: (chargingStation: unknown) => Promise<void>
         },
         'updateFirmwareSimulation',
         mock.fn(async () => Promise.reject(new Error('firmware simulation error')))
       )
+      const errorMock = mock.method(logger, 'error')
 
       const request: OCPP16UpdateFirmwareRequest = {
         location: 'ftp://localhost/firmware.bin',
@@ -348,7 +349,10 @@ await describe('OCPP16IncomingRequestService — Firmware', async () => {
       await flushMicrotasks()
       await flushMicrotasks()
 
-      // Assert: test passes if no unhandled rejection was thrown
+      // Assert: simulation was invoked and the rejection was handled (no unhandled rejection)
+      assert.strictEqual(updateFirmwareMock.mock.callCount(), 1)
+      // Assert: the error was logged via the .catch handler
+      assert.strictEqual(errorMock.mock.callCount(), 1)
     })
   })
 

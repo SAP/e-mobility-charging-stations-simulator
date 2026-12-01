@@ -23,6 +23,7 @@ import {
   OCPP16MeterValueUnit,
   OCPP16RequestCommand,
 } from '../../../../src/types/index.js'
+import { logger } from '../../../../src/utils/index.js'
 import {
   setupConnectorWithTransaction,
   standardCleanup,
@@ -351,13 +352,17 @@ await describe('OCPP16ResponseService — StartTransaction and StopTransaction',
         idTagInfo: { status: OCPP16AuthorizationStatus.ACCEPTED },
       }
 
-      // Act & Assert — should not throw, just log error and return
+      // Act — should not throw, just log error and return
+      const warnMock = mock.method(logger, 'warn')
       await responseService.responseHandler(
         station,
         OCPP16RequestCommand.STOP_TRANSACTION,
         responsePayload,
         requestPayload
       )
+
+      // Assert: the handler warned exactly once (non-matching transactionId)
+      assert.strictEqual(warnMock.mock.callCount(), 1)
     })
   })
 })
