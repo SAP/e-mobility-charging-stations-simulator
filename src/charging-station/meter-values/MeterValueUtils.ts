@@ -9,6 +9,12 @@ import {
 } from '../../types/index.js'
 import { Constants } from '../../utils/index.js'
 
+const compareKeys = (a: string, b: string): number => {
+  if (a < b) return -1
+  if (a > b) return 1
+  return 0
+}
+
 /**
  * Serializes custom data with recursively sorted object keys for stable meter-value identities.
  * Array order remains significant.
@@ -19,7 +25,7 @@ export const canonicalizeCustomData = (customData: unknown): string | undefined 
   JSON.stringify(customData, (_key: string, value: unknown): unknown => {
     if (value == null || typeof value !== 'object' || Array.isArray(value)) return value
     const sortedValue: Record<string, unknown> = {}
-    for (const key of Object.keys(value).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
+    for (const key of Object.keys(value).sort(compareKeys)) {
       sortedValue[key] = (value as Record<string, unknown>)[key]
     }
     return sortedValue

@@ -93,8 +93,12 @@ const renderSupervisionUrls = (state: SimulatorState): void => {
   process.stdout.write(`  CSMS       ${chalk.dim(urls.join(', '))}\n`)
 }
 
-const statCell = (value: number, greenPositive: boolean): string =>
-  value > 0 ? (greenPositive ? chalk.green(value.toString()) : value.toString()) : chalk.dim('0')
+const statCell = (value: number, greenPositive: boolean): string => {
+  if (value > 0) {
+    return greenPositive ? chalk.green(value.toString()) : value.toString()
+  }
+  return chalk.dim('0')
+}
 
 const renderTemplateStats = (stats: TemplateStatistics): void => {
   const activeTemplates = Object.entries(stats).filter(([, s]) => s.added > 0 || s.provisioned > 0)
