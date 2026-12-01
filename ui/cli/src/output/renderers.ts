@@ -75,6 +75,44 @@ const renderPerformanceStats = (payload: PerformancePayload): void => {
   process.stdout.write(JSON.stringify(stats, null, 2) + '\n')
 }
 
+type SimulatorState = SimulatorStatePayload['state']
+type TemplateStatistics = SimulatorState['templateStatistics']
+
+const renderWorkerLine = (state: SimulatorState): void => {
+  const w = state.configuration?.worker
+  if (w == null) return
+  process.stdout.write(
+    `  Worker     ${w.processType ?? EMPTY_VALUE_PLACEHOLDER} (${w.elementsPerWorker ?? EMPTY_VALUE_PLACEHOLDER})\n`
+  )
+}
+
+const renderSupervisionUrls = (state: SimulatorState): void => {
+  const urlsRaw = state.configuration?.supervisionUrls
+  if (urlsRaw == null || urlsRaw.length === 0) return
+  const urls = Array.isArray(urlsRaw) ? urlsRaw : [urlsRaw]
+  process.stdout.write(`  CSMS       ${chalk.dim(urls.join(', '))}\n`)
+}
+
+const statCell = (value: number, greenPositive: boolean): string =>
+  value > 0 ? (greenPositive ? chalk.green(value.toString()) : value.toString()) : chalk.dim('0')
+
+const renderTemplateStats = (stats: TemplateStatistics): void => {
+  const activeTemplates = Object.entries(stats).filter(([, s]) => s.added > 0 || s.provisioned > 0)
+  if (activeTemplates.length === 0) return
+  process.stdout.write(chalk.bold('\nTemplates\n'))
+  const table = borderlessTable(['Name', 'Added', 'Started', 'Provisioned', 'Configured'])
+  for (const [name, s] of activeTemplates) {
+    table.push([
+      stripTemplateSuffix(name),
+      statCell(s.added, true),
+      statCell(s.started, true),
+      statCell(s.provisioned, false),
+      statCell(s.configured, false),
+    ])
+  }
+  process.stdout.write(`${table.toString()}\n`)
+}
+
 const renderSimulatorState = (payload: SimulatorStatePayload): void => {
   const { state } = payload
   const stats = state.templateStatistics
@@ -84,37 +122,9 @@ const renderSimulatorState = (payload: SimulatorStatePayload): void => {
     `  Status     ${statusIcon(state.started)} ${state.started ? 'started' : 'stopped'}\n`
   )
   process.stdout.write(`  Version    ${state.version}\n`)
-  if (state.configuration?.worker != null) {
-    const w = state.configuration.worker
-    process.stdout.write(
-      `  Worker     ${w.processType ?? EMPTY_VALUE_PLACEHOLDER} (${w.elementsPerWorker ?? EMPTY_VALUE_PLACEHOLDER})\n`
-    )
-  }
-  if (
-    state.configuration?.supervisionUrls != null &&
-    state.configuration.supervisionUrls.length > 0
-  ) {
-    const urls = Array.isArray(state.configuration.supervisionUrls)
-      ? state.configuration.supervisionUrls
-      : [state.configuration.supervisionUrls]
-    process.stdout.write(`  CSMS       ${chalk.dim(urls.join(', '))}\n`)
-  }
-
-  const activeTemplates = Object.entries(stats).filter(([, s]) => s.added > 0 || s.provisioned > 0)
-  if (activeTemplates.length > 0) {
-    process.stdout.write(chalk.bold('\nTemplates\n'))
-    const table = borderlessTable(['Name', 'Added', 'Started', 'Provisioned', 'Configured'])
-    for (const [name, s] of activeTemplates) {
-      table.push([
-        stripTemplateSuffix(name),
-        s.added > 0 ? chalk.green(s.added.toString()) : chalk.dim('0'),
-        s.started > 0 ? chalk.green(s.started.toString()) : chalk.dim('0'),
-        s.provisioned > 0 ? s.provisioned.toString() : chalk.dim('0'),
-        s.configured > 0 ? s.configured.toString() : chalk.dim('0'),
-      ])
-    }
-    process.stdout.write(`${table.toString()}\n`)
-  }
+  renderWorkerLine(state)
+  renderSupervisionUrls(state)
+  renderTemplateStats(stats)
 
   const totalAdded = Object.values(stats).reduce((sum, s) => sum + s.added, 0)
   const totalStarted = Object.values(stats).reduce((sum, s) => sum + s.started, 0)

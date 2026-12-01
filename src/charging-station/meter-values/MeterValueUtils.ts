@@ -19,7 +19,7 @@ export const canonicalizeCustomData = (customData: unknown): string | undefined 
   JSON.stringify(customData, (_key: string, value: unknown): unknown => {
     if (value == null || typeof value !== 'object' || Array.isArray(value)) return value
     const sortedValue: Record<string, unknown> = {}
-    for (const key of Object.keys(value).sort()) {
+    for (const key of Object.keys(value).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
       sortedValue[key] = (value as Record<string, unknown>)[key]
     }
     return sortedValue

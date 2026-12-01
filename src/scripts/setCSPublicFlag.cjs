@@ -12,11 +12,12 @@ const fs = require('node:fs')
 const config = JSON.parse(fs.readFileSync('scriptConfig.json', 'utf8'))
 
 // Mongo Connection and Query
-if (config?.mongoConnectionString) {
-  MongoClient.connect(config.mongoConnectionString, async (_err, client) => {
+const run = async () => {
+  const client = new MongoClient(config.mongoConnectionString)
+  await client.connect()
+  try {
     const db = client.db()
-
-    for await (const tenantID of config.tenantIDs) {
+    for (const tenantID of config.tenantIDs) {
       const response = await db
         .collection(`${tenantID}.chargingstations`)
         .updateMany({ _id: { $regex: config.idPattern } }, { $set: { public: config.publicFlag } })
@@ -26,6 +27,14 @@ if (config?.mongoConnectionString) {
         tenantID
       )
     }
-    client.close()
+  } finally {
+    await client.close()
+  }
+}
+
+if (config?.mongoConnectionString) {
+  run().catch(error => {
+    console.error(error)
+    process.exitCode = 1
   })
 }

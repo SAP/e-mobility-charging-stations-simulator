@@ -73,27 +73,25 @@ const statusLetter = (status: string | undefined): string => {
   return STATUS_ABBREVIATIONS[status] ?? status.charAt(0).toUpperCase()
 }
 
+const appendConnectorEntries = (connectors: ConnectorEntry[], entries: string[]): void => {
+  for (const c of connectors) {
+    if (c.connectorId > 0) {
+      entries.push(`${c.connectorId.toString()}:${statusLetter(c.connectorStatus.status)}`)
+    }
+  }
+}
+
 export const formatConnectors = (evses: EvseEntry[], connectors: ConnectorEntry[]): string => {
   const entries: string[] = []
-
   if (evses.length > 0) {
     for (const evse of evses) {
       if (evse.evseId > 0) {
-        for (const c of evse.evseStatus.connectors) {
-          if (c.connectorId > 0) {
-            entries.push(`${c.connectorId.toString()}:${statusLetter(c.connectorStatus.status)}`)
-          }
-        }
+        appendConnectorEntries(evse.evseStatus.connectors, entries)
       }
     }
   } else {
-    for (const c of connectors) {
-      if (c.connectorId > 0) {
-        entries.push(`${c.connectorId.toString()}:${statusLetter(c.connectorStatus.status)}`)
-      }
-    }
+    appendConnectorEntries(connectors, entries)
   }
-
   return entries.length > 0 ? chalk.dim(entries.join(' ')) : chalk.dim(EMPTY_VALUE_PLACEHOLDER)
 }
 

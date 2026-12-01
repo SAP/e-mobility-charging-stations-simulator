@@ -9,6 +9,7 @@ import {
   OCPPVersion,
   ProcedureName,
   type RequestPayload,
+  type UIServerConfigurationSection,
 } from 'ui-common'
 
 import {
@@ -19,6 +20,56 @@ import {
   UNSUPPORTED_OCPP_VERSION_ERROR,
 } from './action.js'
 import { buildHashIdsPayload, PAYLOAD_DESC, PAYLOAD_OPTION, pickDefined } from './payload.js'
+
+interface StatusNotificationOptions {
+  connectorId?: number
+  errorCode?: string
+  evseId?: number
+  status?: string
+}
+
+const buildStatusNotificationHighLevelPayload = async (
+  program: Command,
+  hashIds: string[],
+  options: StatusNotificationOptions
+): Promise<{ config: UIServerConfigurationSection; payload: RequestPayload }> => {
+  if (options.connectorId == null) {
+    throw new Error('--connector-id is required when -p/--payload is not provided')
+  }
+  if (options.status == null) {
+    throw new Error('--status is required when -p/--payload is not provided')
+  }
+  // High-level: detect OCPP version and build correct payload
+  const { config, ocppVersion, resolvedHashIds } = await resolveOcppVersionFromProgram(
+    program,
+    hashIds
+  )
+  if (ocppVersion === OCPPVersion.VERSION_16 && options.errorCode == null) {
+    throw new Error('--error-code is required for OCPP 1.6 stations')
+  }
+  const status =
+    ocppVersion === OCPPVersion.VERSION_16
+      ? getEnumStringValue(OCPP16ChargePointStatus, options.status)
+      : getEnumStringValue(OCPP20ConnectorStatusEnumType, options.status)
+  if (status == null) {
+    throw new Error(`Unsupported connector status '${options.status}'`)
+  }
+  const errorCode =
+    options.errorCode == null
+      ? undefined
+      : getEnumStringValue(OCPP16ChargePointErrorCode, options.errorCode)
+  if (options.errorCode != null && errorCode == null) {
+    throw new Error(`Unsupported OCPP 1.6 error code '${options.errorCode}'`)
+  }
+  const payload: RequestPayload = {
+    ...buildStatusNotificationPayload(options.connectorId, status, ocppVersion, {
+      errorCode,
+      evseId: options.evseId,
+    }),
+    ...buildHashIdsPayload(resolvedHashIds),
+  }
+  return { config, payload }
+}
 
 export const createOcppCommands = (program: Command): Command => {
   const cmd = new Command('ocpp').description('OCPP protocol commands')
@@ -166,58 +217,18 @@ export const createOcppCommands = (program: Command): Command => {
       ])
     )
     .action(
-      async (
-        hashIds: string[],
-        options: {
-          connectorId?: number
-          errorCode?: string
-          evseId?: number
-          payload?: string
-          status?: string
-        }
-      ) => {
+      async (hashIds: string[], options: StatusNotificationOptions & { payload?: string }) => {
         await handleActionErrors(program, async () => {
-          let payload: RequestPayload
           if (options.payload == null) {
-            if (options.connectorId == null) {
-              throw new Error('--connector-id is required when -p/--payload is not provided')
-            }
-            if (options.status == null) {
-              throw new Error('--status is required when -p/--payload is not provided')
-            }
-            // High-level: detect OCPP version and build correct payload
-            const { config, ocppVersion, resolvedHashIds } = await resolveOcppVersionFromProgram(
+            const { config, payload } = await buildStatusNotificationHighLevelPayload(
               program,
-              hashIds
+              hashIds,
+              options
             )
-            if (ocppVersion === OCPPVersion.VERSION_16 && options.errorCode == null) {
-              throw new Error('--error-code is required for OCPP 1.6 stations')
-            }
-            const status =
-              ocppVersion === OCPPVersion.VERSION_16
-                ? getEnumStringValue(OCPP16ChargePointStatus, options.status)
-                : getEnumStringValue(OCPP20ConnectorStatusEnumType, options.status)
-            if (status == null) {
-              throw new Error(`Unsupported connector status '${options.status}'`)
-            }
-            const errorCode =
-              options.errorCode == null
-                ? undefined
-                : getEnumStringValue(OCPP16ChargePointErrorCode, options.errorCode)
-            if (options.errorCode != null && errorCode == null) {
-              throw new Error(`Unsupported OCPP 1.6 error code '${options.errorCode}'`)
-            }
-            payload = {
-              ...buildStatusNotificationPayload(options.connectorId, status, ocppVersion, {
-                errorCode,
-                evseId: options.evseId,
-              }),
-              ...buildHashIdsPayload(resolvedHashIds),
-            }
             await runAction(program, ProcedureName.STATUS_NOTIFICATION, payload, undefined, config)
           } else {
             // Low-level passthrough: -p provided, use only routing fields; raw payload has full control
-            payload = buildHashIdsPayload(hashIds)
+            const payload: RequestPayload = buildHashIdsPayload(hashIds)
             await runAction(program, ProcedureName.STATUS_NOTIFICATION, payload, options.payload)
           }
         })
