@@ -94,6 +94,7 @@ import {
   OCPP20ConnectorStatusEnumType,
 } from 'ui-common'
 import { computed, ref } from 'vue'
+import { useToast } from 'vue-toast-notification'
 
 import { useConnectorActions } from '@/shared/composables/useConnectorActions.js'
 
@@ -131,6 +132,7 @@ const selectedErrorCode = ref<OCPP16ChargePointErrorCode>(
 )
 
 const error = ref<null | string>(null)
+const $toast = useToast()
 const { pending: pendingState, setConnectorStatus } = useConnectorActions({
   connectorId: computed(() => props.connectorId),
   evseId: computed(() => props.evseId),
@@ -156,9 +158,13 @@ const submit = async (): Promise<void> => {
     selectedStatus.value,
     close,
     errorCode,
-    // In-dialog feedback only: the dialog stays open on failure so errors render here.
+    // Keep the error toast silent: the dialog stays open and errors render in-dialog.
     true
   )
-  if (!success) error.value = 'Error at setting connector status'
+  if (success) {
+    $toast.success('Connector status updated')
+  } else {
+    error.value = 'Error at setting connector status'
+  }
 }
 </script>

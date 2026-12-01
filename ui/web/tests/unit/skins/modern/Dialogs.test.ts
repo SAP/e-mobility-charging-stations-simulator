@@ -627,6 +627,7 @@ describe('Dialogs', () => {
         undefined,
         OCPP16ChargePointErrorCode.NO_ERROR
       )
+      expect(toastMock.success).toHaveBeenCalledWith('Connector status updated')
       expect(wrapper.emitted('close')).toHaveLength(1)
     })
 
