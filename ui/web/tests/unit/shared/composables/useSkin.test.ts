@@ -1,11 +1,12 @@
 /// <reference lib="es2024.promise" />
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-
 /**
  * @file Tests for useSkin composable
  * @description Tests for the useSkin shared composable.
  */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
 import type * as RegistryModule from '@/skins/registry.js'
 
 import { DEFAULT_SKIN } from '@/core/index.js'
