@@ -755,6 +755,8 @@ process.stdout.write('READY\\n')
       provisioned: number,
       elementsPerWorker: 'all' | 'auto' | number
     ): number | undefined => {
+      // Minimal view of Bootstrap internals: intentionally tighter than
+      // BootstrapInternal (no lifecycle/uiServer stubs are needed here).
       const instance = Object.create(Bootstrap.prototype) as {
         templateStatistics: Map<string, { configured: number; provisioned: number }>
         workerImplementation?: { workerOptions: { elementsPerWorker?: number } }
