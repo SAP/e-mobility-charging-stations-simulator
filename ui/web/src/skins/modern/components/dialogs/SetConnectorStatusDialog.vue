@@ -109,7 +109,10 @@ import {
 import { computed, ref } from 'vue'
 import { useToast } from 'vue-toast-notification'
 
-import { CONNECTOR_STATUS_UPDATED_MESSAGE, useConnectorActions } from '@/shared/composables/useConnectorActions.js'
+import {
+  CONNECTOR_STATUS_UPDATED_MESSAGE,
+  useConnectorActions,
+} from '@/shared/composables/useConnectorActions.js'
 import { useFormAriaInvalid } from '@/shared/composables/useFormAriaInvalid.js'
 
 import ActionButton from '../ActionButton.vue'
