@@ -11,6 +11,8 @@ import { useToast } from 'vue-toast-notification'
 import { useUIClient } from '@/core/index.js'
 import { useAsyncAction } from '@/shared/composables/useAsyncAction.js'
 
+export const CONNECTOR_STATUS_UPDATED_MESSAGE = 'Connector status updated'
+
 interface ConnectorActionsDeps {
   connectorId: MaybeRefOrGetter<number>
   evseId?: MaybeRefOrGetter<number | undefined>
@@ -130,7 +132,7 @@ export function useConnectorActions (deps: ConnectorActionsDeps): {
       errorMsg: 'Error setting connector status',
       onSuccess,
       silent,
-      successMsg: 'Connector status updated',
+      successMsg: CONNECTOR_STATUS_UPDATED_MESSAGE,
     })
   }
 

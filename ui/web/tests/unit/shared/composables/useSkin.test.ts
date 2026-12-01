@@ -1,14 +1,15 @@
 /// <reference lib="es2024.promise" />
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-
 /**
  * @file Tests for useSkin composable
  * @description Tests for the useSkin shared composable.
  */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
 import type * as RegistryModule from '@/skins/registry.js'
 
-import { DEFAULT_SKIN } from '@/core/index.js'
+import { DEFAULT_SKIN, SKIN_STORAGE_KEY } from '@/core/index.js'
 import { useSkin } from '@/shared/composables/useSkin.js'
 import { skins } from '@/skins/registry.js'
 
@@ -74,7 +75,7 @@ describe('useSkin', () => {
     const result = await switchSkin('test-fixture')
     expect(result).toBe(false)
     expect(activeSkinId.value).toBe('modern')
-    expect(localStorage.getItem('ecs-ui-skin')).toBeNull()
+    expect(localStorage.getItem(SKIN_STORAGE_KEY)).toBeNull()
   })
 
   it('should guard against concurrent switchSkin calls', async () => {
@@ -120,7 +121,7 @@ describe('useSkin', () => {
   it('should persist the active skin to localStorage', async () => {
     const { switchSkin } = useSkin()
     await switchSkin('test-fixture')
-    expect(localStorage.getItem('ecs-ui-skin')).toBe('"test-fixture"')
+    expect(localStorage.getItem(SKIN_STORAGE_KEY)).toBe('"test-fixture"')
   })
 
   it('should ignore invalid skin id', async () => {
@@ -129,7 +130,7 @@ describe('useSkin', () => {
     const result = await switchSkin('nonexistent')
     expect(result).toBe(false)
     expect(activeSkinId.value).toBe(before)
-    expect(localStorage.getItem('ecs-ui-skin')).toBeNull()
+    expect(localStorage.getItem(SKIN_STORAGE_KEY)).toBeNull()
   })
 
   it('should return true without reload when switching to already-active skin', async () => {
@@ -138,11 +139,11 @@ describe('useSkin', () => {
     const result = await switchSkin(before)
     expect(result).toBe(true)
     expect(activeSkinId.value).toBe(before)
-    expect(localStorage.getItem('ecs-ui-skin')).toBeNull()
+    expect(localStorage.getItem(SKIN_STORAGE_KEY)).toBeNull()
   })
 
   it('should return the singleton activeSkinId regardless of later localStorage writes', () => {
-    localStorage.setItem('ecs-ui-skin', '"test-fixture"')
+    localStorage.setItem(SKIN_STORAGE_KEY, '"test-fixture"')
     const { activeSkinId } = useSkin()
     expect(activeSkinId.value).toBe('modern')
   })
@@ -155,7 +156,7 @@ describe('useSkin', () => {
 
   it('should handle corrupted localStorage value gracefully', () => {
     // Manually set a non-JSON value
-    localStorage.setItem('ecs-ui-skin', 'not-valid-json{')
+    localStorage.setItem(SKIN_STORAGE_KEY, 'not-valid-json{')
     // Re-call useSkin — the singleton already initialized, so this tests
     // the getFromLocalStorage fallback path
     const { activeSkinId } = useSkin()
@@ -189,7 +190,7 @@ describe('useSkin', () => {
     const result = await switchSkin('modern')
     expect(result).toBe(false)
     expect(activeSkinId.value).toBe('modern')
-    expect(localStorage.getItem('ecs-ui-skin')).toBeNull()
+    expect(localStorage.getItem(SKIN_STORAGE_KEY)).toBeNull()
   })
   it('should not inherit a failed different-skin switch for the already-active skin', async () => {
     // Concurrent no-op same-skin call must keep its honest same-skin outcome.
@@ -215,7 +216,7 @@ describe('useSkin', () => {
     expect(aResult).toBe(false)
     expect(bResult).toBe(true)
     expect(activeSkinId.value).toBe('modern')
-    expect(localStorage.getItem('ecs-ui-skin')).toBeNull()
+    expect(localStorage.getItem(SKIN_STORAGE_KEY)).toBeNull()
   })
 
   it('should return false for the requested skin when the concurrent in-flight one fails', async () => {
@@ -263,7 +264,7 @@ describe('useSkin', () => {
 
     expect(await Promise.all([first, second, third])).toEqual([true, false, false])
     expect(activeSkinId.value).toBe('modern')
-    expect(localStorage.getItem('ecs-ui-skin')).toBeNull()
+    expect(localStorage.getItem(SKIN_STORAGE_KEY)).toBeNull()
   })
 
   it.each([true, false])(

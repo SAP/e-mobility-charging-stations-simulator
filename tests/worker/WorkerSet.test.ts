@@ -34,7 +34,7 @@ interface WorkerSetElementView {
 
 interface WorkerSetInternals {
   elementMap: Map<string, WorkerSetElementView>
-  pendingSlotByElement: Map<unknown, number>
+  pendingSlotByElement: Map<WorkerSetElementView, number>
   promiseResponseMap: Map<unknown, unknown>
   workerSet: Set<WorkerSetElementView>
 }
@@ -277,7 +277,7 @@ await describe('WorkerSet', async () => {
     const rejecting = workerSet.addElement({ hold: true, id: 'cs-2' })
     await flushMicrotasks()
     const internals = internalsOf(workerSet)
-    const [hostingWorker] = [...internals.workerSet]
+    const [hostingWorker] = [...internals.pendingSlotByElement.keys()]
     const realTerminate = hostingWorker.worker.terminate.bind(hostingWorker.worker)
     hostingWorker.worker.terminate = () => Promise.reject(new Error('ERR_WORKER_NOT_RUNNING'))
 

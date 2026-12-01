@@ -8,6 +8,8 @@ import { defineComponent, h, nextTick, ref, type Ref } from 'vue'
 
 import { useFormAriaInvalid } from '@/shared/composables/useFormAriaInvalid.js'
 
+const wrappers: VueWrapper[] = []
+
 /**
  * Mounts a form holding an input, a select, a textarea and an error-annotated input.
  * @returns The mounted wrapper and the form ref
@@ -40,11 +42,14 @@ function mountForm (): {
         ])
     },
   })
-  return { el, errorDraft, wrapper: mount(TestForm) }
+  const wrapper = mount(TestForm)
+  wrappers.push(wrapper)
+  return { el, errorDraft, wrapper }
 }
 
 describe('useFormAriaInvalid', () => {
   afterEach(() => {
+    for (const wrapper of wrappers.splice(0)) wrapper.unmount()
     vi.restoreAllMocks()
   })
 

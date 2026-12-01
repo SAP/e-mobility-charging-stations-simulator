@@ -1,10 +1,11 @@
-import { mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-
 /**
  * @file Tests for App root component
  * @description Smoke test verifying the App.vue skin switching shell mounts without errors.
  */
+
+import { mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
 import type * as RegistryModule from '@/skins/registry.js'
 
 import App from '@/App.vue'
