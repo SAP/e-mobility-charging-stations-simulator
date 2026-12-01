@@ -671,7 +671,8 @@ await describe('ConfigurationValidation', async () => {
       assert.strictEqual(worker.poolMaxSize, 2)
     })
 
-    await it('should derive canonical bounds from legacy alias keys', () => {
+    await it('should derive canonical bounds from legacy alias keys', t => {
+      t.mock.method(console, 'warn', () => undefined)
       const parsed = buildMinimalConfiguration({
         worker: { processType: 'dynamicPool' },
         workerPoolMinSize: 3,
