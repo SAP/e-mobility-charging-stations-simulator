@@ -175,9 +175,15 @@ describe('Dialogs', () => {
       expect(urlError.exists()).toBe(true)
       expect(urlError.text()).toContain('valid URL')
 
-      expect(wrapper.find('#modern-add-template').element.getAttribute('data-error')).toBe('modern-add-template-error')
-      expect(wrapper.find('#modern-add-count').element.getAttribute('data-error')).toBe('modern-add-count-error')
-      expect(wrapper.find('#modern-add-url').element.getAttribute('data-error')).toBe('modern-add-url-error')
+      expect(wrapper.find('#modern-add-template').element.getAttribute('data-error')).toBe(
+        'modern-add-template-error'
+      )
+      expect(wrapper.find('#modern-add-count').element.getAttribute('data-error')).toBe(
+        'modern-add-count-error'
+      )
+      expect(wrapper.find('#modern-add-url').element.getAttribute('data-error')).toBe(
+        'modern-add-url-error'
+      )
     })
   })
 
@@ -420,7 +426,9 @@ describe('Dialogs', () => {
       const error = wrapper.find('#modern-sup-url-error')
       expect(error.exists()).toBe(true)
       expect(error.text()).toContain('valid supervision URL')
-      expect(wrapper.find('#modern-sup-url').element.getAttribute('data-error')).toBe('modern-sup-url-error')
+      expect(wrapper.find('#modern-sup-url').element.getAttribute('data-error')).toBe(
+        'modern-sup-url-error'
+      )
     })
   })
 

@@ -56,7 +56,9 @@ export function useFormAriaInvalid (formRef: Ref<HTMLFormElement | null>): void 
 function linkError (el: HTMLElement, invalid: boolean): void {
   const errorId = el.dataset.error
   if (!errorId) return
-  const ids = (el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(id => id && id !== errorId)
+  const ids = (el.getAttribute('aria-describedby') ?? '')
+    .split(/\s+/)
+    .filter(id => id && id !== errorId)
   if (invalid) ids.push(errorId)
   if (ids.length) el.setAttribute('aria-describedby', ids.join(' '))
   else el.removeAttribute('aria-describedby')

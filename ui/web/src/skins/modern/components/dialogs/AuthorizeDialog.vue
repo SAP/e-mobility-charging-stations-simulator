@@ -31,9 +31,7 @@
         <span
           id="modern-auth-error"
           class="modern-form__error-msg"
-        >
-          Provide an RFID tag.
-        </span>
+        > Provide an RFID tag. </span>
         <span
           id="modern-auth-hint"
           class="modern-form__hint"
