@@ -75,7 +75,6 @@
       </tbody>
     </table>
     <div
-      v-if="savedNotice != null"
       class="modern-form__notice"
       role="status"
     >

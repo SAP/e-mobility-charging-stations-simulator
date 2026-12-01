@@ -26,7 +26,14 @@
           autocomplete="off"
           placeholder="e.g. RFID-1234"
           required
+          data-error="modern-auth-error"
         >
+        <span
+          id="modern-auth-error"
+          class="modern-form__error-msg"
+        >
+          Provide an RFID tag.
+        </span>
         <span
           id="modern-auth-hint"
           class="modern-form__hint"

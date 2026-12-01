@@ -48,6 +48,21 @@ export function useFormAriaInvalid (formRef: Ref<HTMLFormElement | null>): void 
 }
 
 /**
+ * Lists the field's error message id in aria-describedby only while the field is
+ * invalid. Other ids (e.g. hints) are preserved.
+ * @param el - The field being synced
+ * @param invalid - Whether the field matches :user-invalid
+ */
+function linkError (el: HTMLElement, invalid: boolean): void {
+  const errorId = el.dataset.error
+  if (!errorId) return
+  const ids = (el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(id => id && id !== errorId)
+  if (invalid) ids.push(errorId)
+  if (ids.length) el.setAttribute('aria-describedby', ids.join(' '))
+  else el.removeAttribute('aria-describedby')
+}
+
+/**
  * Walks all fields inside the form and syncs their aria-invalid attributes.
  * @param form - The form element holding the fields
  */
@@ -59,9 +74,14 @@ function syncAll (form: HTMLFormElement): void {
 
 /**
  * Sets aria-invalid for a single field based on whether it matches :user-invalid.
+ * When the field has a data-error attribute, the error message id is also added
+ * to aria-describedby while invalid, and removed once valid (never listed in
+ * the markup — hidden text is announced even when hidden).
  * @param el - The element being synced
  */
 function syncField (el: Element): void {
   if (!el.matches(FIELD_SELECTOR)) return
-  el.setAttribute('aria-invalid', String(el.matches(':user-invalid')))
+  const invalid = el.matches(':user-invalid')
+  el.setAttribute('aria-invalid', String(invalid))
+  linkError(el as HTMLElement, invalid)
 }

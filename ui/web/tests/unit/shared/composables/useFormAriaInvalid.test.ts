@@ -9,15 +9,14 @@ import { defineComponent, h, ref, type Ref } from 'vue'
 import { useFormAriaInvalid } from '@/shared/composables/useFormAriaInvalid.js'
 
 /**
- * Mounts a form holding an input, a select and a textarea with the composable attached.
- * @param formRef - Optional form ref to attach the composable to
+ * Mounts a form holding an input, a select, a textarea and an error-annotated input.
  * @returns The mounted wrapper and the form ref
  */
-function mountForm (formRef?: Ref<HTMLFormElement | null>): {
+function mountForm (): {
   el: Ref<HTMLFormElement | null>
   wrapper: VueWrapper
 } {
-  const el = formRef ?? ref<HTMLFormElement | null>(null)
+  const el = ref<HTMLFormElement | null>(null)
   const TestForm = defineComponent({
     setup: () => {
       useFormAriaInvalid(el)
@@ -26,6 +25,15 @@ function mountForm (formRef?: Ref<HTMLFormElement | null>): {
           h('input', { id: 'f-text', type: 'text' }),
           h('select', { id: 'f-select' }),
           h('textarea', { id: 'f-area' }),
+          h('input', {
+            'aria-describedby': 'f-hint',
+            'data-error': 'f-err-error',
+            id: 'f-err',
+            required: true,
+            type: 'text',
+          }),
+          h('span', { id: 'f-hint' }, 'hint text'),
+          h('span', { id: 'f-err-error' }, 'error text'),
         ])
     },
   })
@@ -44,7 +52,44 @@ describe('useFormAriaInvalid', () => {
     }
   })
 
-  it('should sync aria-invalid="true" when a field matches :user-invalid on blur', () => {
+  it('should keep the error id out of aria-describedby while the field is valid', () => {
+    const { wrapper } = mountForm()
+    const input = wrapper.find('input#f-err').element
+    expect(input.getAttribute('aria-describedby')).toBe('f-hint')
+  })
+
+  it('should sync aria-invalid="true" and link the error id on blur', () => {
+    const { wrapper } = mountForm()
+    const input = wrapper.find('input#f-err').element
+    const originalMatches = input.matches.bind(input)
+    vi.spyOn(input, 'matches').mockImplementation(selector =>
+      selector === ':user-invalid' ? true : originalMatches(selector)
+    )
+    input.dispatchEvent(new Event('blur'))
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    expect(input.getAttribute('aria-describedby')).toBe('f-hint f-err-error')
+  })
+
+  it('should sync aria-invalid="false" and unlink the error id on input', () => {
+    const { wrapper } = mountForm()
+    const input = wrapper.find('input#f-err').element
+    const originalMatches = input.matches.bind(input)
+    const spy = vi
+      .spyOn(input, 'matches')
+      .mockImplementation(selector =>
+        selector === ':user-invalid' ? true : originalMatches(selector)
+      )
+    input.dispatchEvent(new Event('blur'))
+    expect(input.getAttribute('aria-describedby')).toBe('f-hint f-err-error')
+    spy.mockImplementation(selector =>
+      selector === ':user-invalid' ? false : originalMatches(selector)
+    )
+    input.dispatchEvent(new Event('input'))
+    expect(input.getAttribute('aria-invalid')).toBe('false')
+    expect(input.getAttribute('aria-describedby')).toBe('f-hint')
+  })
+
+  it('should sync aria-invalid="true" when a plain field matches :user-invalid on blur', () => {
     const { wrapper } = mountForm()
     const input = wrapper.find('input#f-text').element
     const originalMatches = input.matches.bind(input)
@@ -53,23 +98,5 @@ describe('useFormAriaInvalid', () => {
     )
     input.dispatchEvent(new Event('blur'))
     expect(input.getAttribute('aria-invalid')).toBe('true')
-  })
-
-  it('should sync aria-invalid="false" when a field no longer matches :user-invalid on input', () => {
-    const { wrapper } = mountForm()
-    const input = wrapper.find('input#f-text').element
-    const originalMatches = input.matches.bind(input)
-    const spy = vi
-      .spyOn(input, 'matches')
-      .mockImplementation(selector =>
-        selector === ':user-invalid' ? true : originalMatches(selector)
-      )
-    input.dispatchEvent(new Event('blur'))
-    expect(input.getAttribute('aria-invalid')).toBe('true')
-    spy.mockImplementation(selector =>
-      selector === ':user-invalid' ? false : originalMatches(selector)
-    )
-    input.dispatchEvent(new Event('input'))
-    expect(input.getAttribute('aria-invalid')).toBe('false')
   })
 })

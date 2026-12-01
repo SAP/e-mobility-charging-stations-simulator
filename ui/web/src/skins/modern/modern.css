@@ -1119,6 +1119,21 @@ p {
   border-color: var(--color-state-err);
 }
 
+/* Per-field error text next to native validation: the browser blocks the submit
+   and the field keeps its red border, but without text the state stays color-only.
+   Hidden by default, shown only while the field is :user-invalid. */
+.modern-form__error-msg {
+  display: none;
+  color: var(--color-state-err);
+  font-size: 0.8125rem;
+  margin-top: var(--skin-space-1);
+}
+
+.modern-form__input:user-invalid + .modern-form__error-msg,
+.modern-form__select:user-invalid + .modern-form__error-msg {
+  display: block;
+}
+
 .modern-form__check {
   display: inline-flex;
   gap: var(--skin-space-2);
@@ -1208,14 +1223,17 @@ p {
 }
 
 /* Inline info notice inside a form — e.g. reboot-required after a successful
- * change. Warning-styled, non-blocking. */
+ * change. Warning-styled, non-blocking. The polite status region stays mounted
+ * (empty) so change announcements reach screen readers; it is invisible while empty. */
 .modern-form__notice {
+  font-size: 0.875rem;
+  color: var(--color-text-strong);
+}
+.modern-form__notice:not(:empty) {
   padding: var(--skin-space-3);
   background-color: color-mix(in srgb, var(--color-state-warn) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--color-state-warn) 40%, transparent);
   border-radius: var(--skin-radius-md);
-  color: var(--color-text-strong);
-  font-size: 0.875rem;
 }
 
 /* Forced Colors Mode fallback: use system colors instead of theme tokens so

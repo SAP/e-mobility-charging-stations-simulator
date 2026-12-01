@@ -24,7 +24,14 @@
           type="url"
           placeholder="wss://..."
           required
+          data-error="modern-sup-url-error"
         >
+        <span
+          id="modern-sup-url-error"
+          class="modern-form__error-msg"
+        >
+          Please enter a valid supervision URL (e.g. wss://...).
+        </span>
       </div>
       <div class="modern-form__row">
         <label

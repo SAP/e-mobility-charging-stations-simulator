@@ -22,6 +22,7 @@
           v-model="formState.template"
           class="modern-form__select"
           required
+          data-error="modern-add-template-error"
         >
           <option
             disabled
@@ -37,6 +38,12 @@
             {{ t }}
           </option>
         </select>
+        <span
+          id="modern-add-template-error"
+          class="modern-form__error-msg"
+        >
+          Select a template.
+        </span>
       </div>
       <div class="modern-form__row">
         <label
@@ -54,7 +61,14 @@
           min="1"
           type="number"
           required
+          data-error="modern-add-count-error"
         >
+        <span
+          id="modern-add-count-error"
+          class="modern-form__error-msg"
+        >
+          Enter a number between 1 and {{ MAX_STATIONS_PER_ADD }}.
+        </span>
       </div>
       <fieldset class="modern-form__row modern-form__fieldset">
         <legend class="modern-form__label">
@@ -94,7 +108,14 @@
           class="modern-form__input"
           type="url"
           placeholder="wss://..."
+          data-error="modern-add-url-error"
         >
+        <span
+          id="modern-add-url-error"
+          class="modern-form__error-msg"
+        >
+          Please enter a valid URL (e.g. wss://...).
+        </span>
         <label
           class="modern-form__label"
           for="modern-add-user"

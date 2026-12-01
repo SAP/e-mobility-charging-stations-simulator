@@ -161,6 +161,24 @@ describe('Dialogs', () => {
       }
       expect(wrapper.find('#modern-add-sup-hint').exists()).toBe(true)
     })
+
+    it('should render error spans for the template, count and URL fields', () => {
+      const wrapper = mountDialog()
+      const templateError = wrapper.find('#modern-add-template-error')
+      expect(templateError.exists()).toBe(true)
+      expect(templateError.text()).toContain('Select a template')
+
+      const countError = wrapper.find('#modern-add-count-error')
+      expect(countError.exists()).toBe(true)
+
+      const urlError = wrapper.find('#modern-add-url-error')
+      expect(urlError.exists()).toBe(true)
+      expect(urlError.text()).toContain('valid URL')
+
+      expect(wrapper.find('#modern-add-template').element.getAttribute('data-error')).toBe('modern-add-template-error')
+      expect(wrapper.find('#modern-add-count').element.getAttribute('data-error')).toBe('modern-add-count-error')
+      expect(wrapper.find('#modern-add-url').element.getAttribute('data-error')).toBe('modern-add-url-error')
+    })
   })
 
   describe('SetSupervisionUrlDialog', () => {
@@ -396,6 +414,14 @@ describe('Dialogs', () => {
       expect(wrapper.find('#modern-sup-cred-hint').exists()).toBe(true)
       expect(wrapper.find('#modern-sup-reconnect-hint').exists()).toBe(true)
     })
+
+    it('should render an error span for the supervision URL field', () => {
+      const wrapper = mountDialog()
+      const error = wrapper.find('#modern-sup-url-error')
+      expect(error.exists()).toBe(true)
+      expect(error.text()).toContain('valid supervision URL')
+      expect(wrapper.find('#modern-sup-url').element.getAttribute('data-error')).toBe('modern-sup-url-error')
+    })
   })
 
   describe('StartTransactionDialog', () => {
@@ -595,6 +621,17 @@ describe('Dialogs', () => {
         'modern-auth-hint'
       )
       expect(wrapper.find('#modern-auth-hint').exists()).toBe(true)
+    })
+
+    it('should render an error span for the RFID field with a data-error id', () => {
+      const wrapper = mountDialog()
+      const error = wrapper.find('#modern-auth-error')
+      expect(error.exists()).toBe(true)
+      expect(error.text()).toContain('Provide an RFID tag')
+      const input = wrapper.find('#modern-auth-tag').element
+      expect(input.getAttribute('data-error')).toBe('modern-auth-error')
+      // The error id is not listed in the markup (hidden text is announced even when hidden)
+      expect(input.getAttribute('aria-describedby')).toBe('modern-auth-hint')
     })
   })
 
@@ -994,6 +1031,26 @@ describe('Dialogs', () => {
       const wrapper = mountDialog()
       await wrapper.findAll('.stub-modal__foot button')[0].trigger('click')
       expect(wrapper.emitted('close')).toHaveLength(1)
+    })
+
+    it('should keep the status region mounted while empty, then update it in place', async () => {
+      const wrapper = mountDialog([
+        createStationWithConfigurationKeys([
+          { key: 'HeartbeatInterval', readonly: false, value: '30' },
+        ]),
+      ])
+      const region = wrapper.find('.modern-form__notice[role="status"]')
+      expect(region.exists()).toBe(true)
+      expect(region.element.matches(':empty')).toBe(true)
+
+      await wrapper.find('[aria-label="Value for HeartbeatInterval"]').setValue('45')
+      await wrapper.find('[aria-label="Save HeartbeatInterval"]').trigger('click')
+      await flushPromises()
+
+      const updatedRegion = wrapper.find('.modern-form__notice[role="status"]')
+      expect(updatedRegion.exists()).toBe(true)
+      expect(updatedRegion.element.matches(':empty')).toBe(false)
+      expect(updatedRegion.text()).toContain('successfully set')
     })
   })
 
