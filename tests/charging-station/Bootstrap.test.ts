@@ -748,4 +748,46 @@ process.stdout.write('READY\\n')
       )
     })
   })
+
+  await describe('workerSet elementsPerWorker resolution', async () => {
+    const initializeWithStations = (
+      configured: number,
+      provisioned: number,
+      elementsPerWorker: 'all' | 'auto' | number
+    ): number | undefined => {
+      // Minimal view of Bootstrap internals: intentionally tighter than
+      // BootstrapInternal (no lifecycle/uiServer stubs are needed here).
+      const instance = Object.create(Bootstrap.prototype) as {
+        templateStatistics: Map<string, { configured: number; provisioned: number }>
+        workerImplementation?: { workerOptions: { elementsPerWorker?: number } }
+      }
+      EventEmitter.call(instance as unknown as EventEmitter)
+      instance.templateStatistics = new Map([
+        ['template.station-template.json', { configured, provisioned }],
+      ])
+      const initializeFn = (
+        Bootstrap.prototype as unknown as {
+          initializeWorkerImplementation: (this: unknown, configuration: unknown) => void
+        }
+      ).initializeWorkerImplementation
+      initializeFn.call(instance, {
+        elementAddDelay: 0,
+        elementsPerWorker,
+        processType: WorkerProcessType.workerSet,
+      })
+      return instance.workerImplementation?.workerOptions.elementsPerWorker
+    }
+
+    await it("should use one element per worker for 'all' when no station is configured", () => {
+      assert.strictEqual(initializeWithStations(0, 0, 'all'), 1)
+    })
+
+    await it("should use the configured and provisioned station count for 'all'", () => {
+      assert.strictEqual(initializeWithStations(3, 2, 'all'), 5)
+    })
+
+    await it('should preserve the one-element auto resolution when no station is configured', () => {
+      assert.strictEqual(initializeWithStations(0, 0, 'auto'), 1)
+    })
+  })
 })
