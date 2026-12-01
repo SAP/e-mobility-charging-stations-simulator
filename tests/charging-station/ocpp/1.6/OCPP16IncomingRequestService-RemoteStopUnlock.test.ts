@@ -260,7 +260,7 @@ await describe('OCPP16IncomingRequestService — RemoteStopTransaction and Unloc
       // Arrange
       setupConnectorWithTransaction(listenerStation, 1, { transactionId: 77 })
 
-      mock.method(OCPP16ServiceUtils, 'remoteStopTransaction', async () =>
+      const mockRemoteStop = mock.method(OCPP16ServiceUtils, 'remoteStopTransaction', async () =>
         Promise.reject(new Error('remoteStopTransaction failed'))
       )
 
@@ -278,7 +278,8 @@ await describe('OCPP16IncomingRequestService — RemoteStopTransaction and Unloc
       // Flush microtask queue so .catch() executes
       await flushMicrotasks()
 
-      // Assert — no crash, test completes normally
+      // Assert: the listener invoked the (failing) simulation and swallowed the rejection
+      assert.strictEqual(mockRemoteStop.mock.callCount(), 1)
     })
   })
 })

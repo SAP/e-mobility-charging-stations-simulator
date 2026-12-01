@@ -162,13 +162,22 @@ Object.preventExtensions(logger)
 assert.ok(Reflect.ownKeys(logger).includes(key))
 
 // Configuration keeps a watcher open; all assertions have completed.
+console.log('logger-proxy-fixture-ok')
 process.exit(0)
 `
     )
 
-    await promisify(execFile)(process.execPath, ['--import', 'tsx', fixturePath], {
-      env: { ...process.env, EVSE_ASSETS_DIR: assetsDir, NODE_ENV: 'test' },
-      timeout: 30_000,
-    })
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      ['--import', 'tsx', fixturePath],
+      {
+        env: { ...process.env, EVSE_ASSETS_DIR: assetsDir, NODE_ENV: 'test' },
+        timeout: 30_000,
+      }
+    )
+    assert.ok(
+      stdout.includes('logger-proxy-fixture-ok'),
+      'child fixture must complete its assertions and exit cleanly'
+    )
   })
 })

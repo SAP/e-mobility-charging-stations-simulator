@@ -141,6 +141,7 @@ await describe('MikroOrmStorage', async () => {
     await it('should not fail when closing without prior open', async () => {
       await storage.close()
       await storage.close()
+      assert.strictEqual(storage.getOrm(), undefined)
     })
 
     await it('should log error when orm.close throws', async t => {

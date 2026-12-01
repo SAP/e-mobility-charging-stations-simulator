@@ -253,7 +253,7 @@ await describe('N32 - CustomerInformation', async () => {
     })
 
     await it('should handle sendNotifyCustomerInformation rejection gracefully', async () => {
-      mock.method(
+      const mockSendNotify = mock.method(
         incomingRequestService as unknown as {
           sendNotifyCustomerInformation: (
             chargingStation: ChargingStation,
@@ -282,6 +282,9 @@ await describe('N32 - CustomerInformation', async () => {
       )
 
       await flushMicrotasks()
+
+      // Assert: the listener invoked the (failing) notification and swallowed the rejection
+      assert.strictEqual(mockSendNotify.mock.callCount(), 1)
     })
   })
 })

@@ -682,7 +682,7 @@ await describe('B07 - Get Base Report', async () => {
     })
 
     await it('should handle sendNotifyReportRequest rejection gracefully', async () => {
-      mock.method(
+      const mockSendNotify = mock.method(
         listenerService as unknown as {
           sendNotifyReportRequest: (
             chargingStation: ChargingStation,
@@ -705,6 +705,9 @@ await describe('B07 - Get Base Report', async () => {
       listenerService.emit(OCPP20IncomingRequestCommand.GET_BASE_REPORT, station, request, response)
 
       await flushMicrotasks()
+
+      // Assert: the listener invoked the (failing) notification and swallowed the rejection
+      assert.strictEqual(mockSendNotify.mock.callCount(), 1)
     })
   })
 })
