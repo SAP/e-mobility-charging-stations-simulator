@@ -786,7 +786,7 @@ process.stdout.write('READY\\n')
       assert.strictEqual(initializeWithStations(3, 2, 'all'), 5)
     })
 
-    await it("should preserve the one-element auto resolution when no station is configured", () => {
+    await it('should preserve the one-element auto resolution when no station is configured', () => {
       assert.strictEqual(initializeWithStations(0, 0, 'auto'), 1)
     })
   })
