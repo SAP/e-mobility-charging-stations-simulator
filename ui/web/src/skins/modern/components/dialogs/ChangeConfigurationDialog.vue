@@ -66,7 +66,7 @@
               :disabled="configurationKey.readonly"
               :pending="pending.has(configurationKey.key)"
               variant="primary"
-              @click="save(configurationKey)"
+              @click="handleSave(configurationKey)"
             >
               Save
             </ActionButton>
@@ -74,6 +74,22 @@
         </tr>
       </tbody>
     </table>
+    <div
+      class="modern-form__notice"
+      role="status"
+    >
+      {{ savedNotice }}
+    </div>
+    <div
+      v-if="error != null"
+      class="modern-form__error"
+      role="alert"
+    >
+      <div class="modern-form__error-summary">
+        <strong>Error</strong>
+        <span>{{ error }}</span>
+      </div>
+    </div>
     <template #footer>
       <ActionButton
         variant="ghost"
@@ -86,6 +102,10 @@
 </template>
 
 <script setup lang="ts">
+import type { ConfigurationKey } from 'ui-common'
+
+import { ref } from 'vue'
+
 import { useChangeConfigurationForm } from '@/shared/composables/useChangeConfigurationForm.js'
 import { useStationDetails } from '@/shared/composables/useStationDetails.js'
 import { formatBoolean } from '@/shared/utils/index.js'
@@ -101,13 +121,32 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 
 const { station, visibleConfigurationKeys } = useStationDetails(props.hashId)
-const { draftValues, pending, save } = useChangeConfigurationForm(
+const { draftValues, error, pending, save } = useChangeConfigurationForm(
   props.hashId,
   visibleConfigurationKeys
 )
 
+const savedNotice = ref<null | string>(null)
+
 const close = (): void => {
   emit('close')
+}
+
+/**
+ * Saves the key and surfaces a status notice for every successful save. The
+ * reboot variant keeps the reboot-required wording (the key's `reboot` metadata
+ * flag is the only reliable signal - the worker response collapses ACCEPTED and
+ * REBOOT_REQUIRED into a single boolean).
+ * @param configurationKey - The key being saved
+ */
+async function handleSave(configurationKey: ConfigurationKey): Promise<void> {
+  savedNotice.value = null
+  const ok = await save(configurationKey)
+  if (ok) {
+    savedNotice.value = configurationKey.reboot
+      ? `Configuration key '${configurationKey.key}' set, reboot required to take effect`
+      : `Configuration key '${configurationKey.key}' successfully set`
+  }
 }
 </script>
 

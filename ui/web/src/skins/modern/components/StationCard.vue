@@ -51,13 +51,7 @@
     <div class="modern-card__body">
       <div
         class="modern-card__url-row"
-        role="button"
-        tabindex="0"
-        aria-label="Edit supervision URL"
         :title="chargingStation.supervisionUrl"
-        @click="emitOpenSetUrl"
-        @keydown.enter.prevent="emitOpenSetUrl"
-        @keydown.space.prevent="emitOpenSetUrl"
       >
         <span class="modern-card__url-badge">CSMS</span>
         <p class="modern-card__url">

@@ -117,6 +117,7 @@ html[data-skin='modern'] #app {
   padding: var(--skin-space-4) clamp(var(--skin-space-4), 3vw, var(--skin-space-6))
     var(--skin-space-6);
   font-family: var(--skin-font);
+  font-size-adjust: from-font;
   color: var(--color-text);
   background-color: var(--skin-base);
   box-sizing: border-box;
@@ -149,6 +150,19 @@ html[data-skin='modern'] #app {
   font-size: 1.25rem;
   font-weight: 600;
   letter-spacing: -0.015em;
+}
+
+/* ── Typographic layout ──────────────────────────────────────────────── */
+/* Balanced headlines and pretty-wrapped paragraphs (progressive enhancement;
+   unsupported browsers ignore the property). */
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
 }
 
 /* ── Top bar ───────────────────────────────────────────────────────── */
@@ -948,7 +962,7 @@ html[data-skin='modern'] #app {
   background-color: transparent;
   color: var(--color-text-strong);
   cursor: pointer;
-  height: 34px;
+  min-height: 34px;
   white-space: nowrap;
   transition:
     background-color var(--skin-transition),
@@ -1086,7 +1100,7 @@ html[data-skin='modern'] #app {
   border: 1px solid var(--skin-border);
   border-radius: var(--skin-radius-md);
   font-family: var(--skin-font);
-  font-size: 0.875rem;
+  font-size: max(1rem, 1em);
   box-sizing: border-box;
   transition:
     border-color var(--skin-transition),
@@ -1098,6 +1112,26 @@ html[data-skin='modern'] #app {
   outline: none;
   border-color: var(--color-primary);
   box-shadow: 0 0 0 3px var(--skin-primary-ghost);
+}
+
+.modern-form__input:user-invalid,
+.modern-form__select:user-invalid {
+  border-color: var(--color-state-err);
+}
+
+/* Per-field error text next to native validation: the browser blocks the submit
+   and the field keeps its red border, but without text the state stays color-only.
+   Hidden by default, shown only while the field is :user-invalid. */
+.modern-form__error-msg {
+  display: none;
+  color: var(--color-state-err);
+  font-size: 0.8125rem;
+  margin-top: var(--skin-space-1);
+}
+
+.modern-form__input:user-invalid + .modern-form__error-msg,
+.modern-form__select:user-invalid + .modern-form__error-msg {
+  display: block;
 }
 
 .modern-form__check {
@@ -1112,6 +1146,10 @@ html[data-skin='modern'] #app {
 .modern-form__hint {
   font-size: 0.75rem;
   color: var(--color-text-muted);
+}
+
+.modern-form__required {
+  color: var(--color-state-err);
 }
 
 /* Inline error banner inside a form — shows a status summary plus an
@@ -1182,6 +1220,34 @@ html[data-skin='modern'] #app {
   color: var(--color-text);
   max-height: 280px;
   overflow-y: auto;
+}
+
+/* Inline info notice inside a form — e.g. reboot-required after a successful
+ * change. Warning-styled, non-blocking. The polite status region stays mounted
+ * (empty) so change announcements reach screen readers; it is invisible while empty. */
+.modern-form__notice {
+  font-size: 0.875rem;
+  color: var(--color-text-strong);
+}
+.modern-form__notice:not(:empty) {
+  padding: var(--skin-space-3);
+  background-color: color-mix(in srgb, var(--color-state-warn) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-state-warn) 40%, transparent);
+  border-radius: var(--skin-radius-md);
+}
+
+/* Forced Colors Mode fallback: use system colors instead of theme tokens so
+   borders and text stay visible under the browser's forced color scheme. */
+@media (forced-colors: active) {
+  .modern-btn,
+  .modern-bar__select,
+  .modern-form__input,
+  .modern-card,
+  .modern-connector,
+  .modern-modal,
+  .modern-pill {
+    border-color: CanvasText;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

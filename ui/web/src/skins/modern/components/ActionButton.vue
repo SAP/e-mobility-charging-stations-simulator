@@ -1,6 +1,6 @@
 <template>
   <button
-    type="button"
+    :type="type"
     :class="['modern-btn', variantClass, { 'modern-btn--icon': icon }]"
     :disabled="disabled || pending"
     :title="title"
@@ -24,6 +24,7 @@ const props = withDefaults(
     icon?: boolean
     pending?: boolean
     title?: string
+    type?: 'button' | 'submit'
     variant?: 'chip' | 'danger' | 'default' | 'ghost' | 'primary'
   }>(),
   {
@@ -31,6 +32,7 @@ const props = withDefaults(
     icon: false,
     pending: false,
     title: undefined,
+    type: 'button',
     variant: 'default',
   }
 )

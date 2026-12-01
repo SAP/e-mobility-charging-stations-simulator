@@ -4,6 +4,8 @@
     @close="close"
   >
     <form
+      id="modern-set-url-form"
+      ref="formEl"
       class="modern-form"
       @submit.prevent="submit"
     >
@@ -11,7 +13,10 @@
         <label
           class="modern-form__label"
           for="modern-sup-url"
-        >Supervision URL</label>
+        >Supervision URL <span
+          aria-hidden="true"
+          class="modern-form__required"
+        >*</span></label>
         <input
           id="modern-sup-url"
           v-model.trim="formState.supervisionUrl"
@@ -19,7 +24,14 @@
           type="url"
           placeholder="wss://..."
           required
+          data-error="modern-sup-url-error"
         >
+        <span
+          id="modern-sup-url-error"
+          class="modern-form__error-msg"
+        >
+          Please enter a valid supervision URL (e.g. wss://...).
+        </span>
       </div>
       <div class="modern-form__row">
         <label
@@ -29,6 +41,7 @@
         <input
           id="modern-sup-user"
           v-model.trim="formState.supervisionUser"
+          aria-describedby="modern-sup-cred-hint"
           class="modern-form__input"
           type="text"
           placeholder="Username"
@@ -42,11 +55,15 @@
         <input
           id="modern-sup-pass"
           v-model="formState.supervisionPassword"
+          aria-describedby="modern-sup-cred-hint"
           class="modern-form__input"
           type="password"
           placeholder="Password"
         >
-        <span class="modern-form__hint">
+        <span
+          id="modern-sup-cred-hint"
+          class="modern-form__hint"
+        >
           Unchanged credentials are kept as they are. Clear a field to remove the stored value. The
           username must not contain &quot;:&quot; (RFC 7617).
         </span>
@@ -55,13 +72,27 @@
         <input
           v-model="reconnect"
           type="checkbox"
+          aria-describedby="modern-sup-reconnect-hint"
         >
         Reconnect after saving
       </label>
-      <span class="modern-form__hint">
+      <span
+        id="modern-sup-reconnect-hint"
+        class="modern-form__hint"
+      >
         New credentials only take effect on the next CSMS connection. Leave this checked to drop
         &amp; reopen the existing connection.
       </span>
+      <div
+        v-if="error != null"
+        class="modern-form__error"
+        role="alert"
+      >
+        <div class="modern-form__error-summary">
+          <strong>Error</strong>
+          <span>{{ error }}</span>
+        </div>
+      </div>
     </form>
     <template #footer>
       <ActionButton
@@ -72,8 +103,9 @@
       </ActionButton>
       <ActionButton
         variant="primary"
+        type="submit"
+        form="modern-set-url-form"
         :pending="pending"
-        @click="submit"
       >
         Save
       </ActionButton>
@@ -83,8 +115,10 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useToast } from 'vue-toast-notification'
 
 import { useChargingStations, useUIClient } from '@/core/index.js'
+import { useFormAriaInvalid } from '@/shared/composables/useFormAriaInvalid.js'
 import { useSetUrlForm } from '@/shared/composables/useSetUrlForm.js'
 import { stripStationId } from '@/shared/utils/index.js'
 
@@ -98,6 +132,10 @@ const props = defineProps<{
 
 const emit = defineEmits<{ close: [] }>()
 
+const formEl = ref<HTMLFormElement | null>(null)
+useFormAriaInvalid(formEl)
+const $toast = useToast()
+
 const $uiClient = useUIClient()
 const $chargingStations = useChargingStations()
 
@@ -109,7 +147,7 @@ const currentStation = computed(() =>
 
 // Omit unchanged credentials so URL-only edits preserve inherited usernames
 // containing ":" that the server would reject if resubmitted.
-const { formState, pending, submitForm } = useSetUrlForm(
+const { error, formState, pending, resetForm, submitForm } = useSetUrlForm(
   props.hashId,
   props.chargingStationId,
   computed(() => ({
@@ -142,13 +180,24 @@ const submit = async (): Promise<void> => {
   try {
     const success = await submitForm()
     if (!success) return
-    if (reconnect.value && currentStation.value?.started === true) {
-      await $uiClient.closeConnection(props.hashId)
-      await $uiClient.openConnection(props.hashId)
+    try {
+      if (reconnect.value && currentStation.value?.started === true) {
+        await $uiClient.closeConnection(props.hashId)
+        await $uiClient.openConnection(props.hashId)
+      }
+    } catch (reconnectError: unknown) {
+      console.error('Error reconnecting after setting supervision URL:', reconnectError)
+      // The URL was saved but reconnection failed - surface a distinct partial-success error and stay open
+      error.value = 'Supervision URL saved, but reconnection failed'
+      return
     }
+    // Reset the draft only after the whole flow succeeded: after a reconnect
+    // failure the dialog stays open with the draft intact for a retry.
+    resetForm()
     close()
+    $toast.success('Supervision url successfully set')
   } catch {
-    // submitForm handles its own errors via toast
+    // submitForm handles its own errors via in-dialog feedback
   }
 }
 </script>

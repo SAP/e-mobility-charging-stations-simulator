@@ -5,8 +5,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, ref } from 'vue'
 
-import { toastMock } from '../../../setup.js'
-
 const mockAddChargingStations = vi.fn().mockResolvedValue({ status: 'success' })
 const mockTemplates = ref(['template1.json', 'template2.json'])
 
@@ -77,7 +75,6 @@ describe('useAddStationsForm', () => {
       supervisionUrls: undefined,
       supervisionUser: undefined,
     })
-    expect(toastMock.success).toHaveBeenCalledWith('Charging stations successfully added')
   })
 
   it('should pass optional fields when set on submit', async () => {
@@ -129,13 +126,13 @@ describe('useAddStationsForm', () => {
     expect(mockAddChargingStations).toHaveBeenCalledWith('boundary.json', 0, expect.any(Object))
   })
 
-  it('should show error toast on failure', async () => {
+  it('should surface an error via the error ref on failure', async () => {
     mockAddChargingStations.mockRejectedValueOnce(new Error('network error'))
-    const { formState, submitForm } = useAddStationsForm()
+    const { error, formState, submitForm } = useAddStationsForm()
     formState.value.template = 'tpl.json'
     const result = await submitForm()
     expect(result).toBe(false)
-    expect(toastMock.error).toHaveBeenCalledWith('Error at adding charging stations')
+    expect(error.value).toBe('Error at adding charging stations')
   })
 
   it('should expose pending state', () => {
@@ -143,11 +140,11 @@ describe('useAddStationsForm', () => {
     expect(pending.value).toBe(false)
   })
 
-  it('should show toast error and return false when template is empty', async () => {
-    const { submitForm } = useAddStationsForm()
+  it('should return false and surface an error when template is empty', async () => {
+    const { error, submitForm } = useAddStationsForm()
     const result = await submitForm()
     expect(result).toBe(false)
-    expect(toastMock.error).toHaveBeenCalledWith('Please select a template')
+    expect(error.value).toBe('Please select a template')
   })
 
   it('should return false and not call addChargingStations when pending', async () => {

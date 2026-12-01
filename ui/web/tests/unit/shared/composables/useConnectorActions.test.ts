@@ -272,7 +272,7 @@ describe('useConnectorActions', () => {
   describe('setConnectorStatus', () => {
     it('should call uiClient.setConnectorStatus with hashId, connectorId, and status', async () => {
       const [{ setConnectorStatus }] = withSetup(() => useConnectorActions({ connectorId, hashId }))
-      setConnectorStatus(OCPP16ChargePointStatus.FAULTED)
+      await setConnectorStatus(OCPP16ChargePointStatus.FAULTED)
       await flushPromises()
       expect(mockClient.setConnectorStatus).toHaveBeenCalledWith(
         hashId,
@@ -289,7 +289,7 @@ describe('useConnectorActions', () => {
       const [{ setConnectorStatus }] = withSetup(() =>
         useConnectorActions({ connectorId, evseId, hashId })
       )
-      setConnectorStatus(OCPP16ChargePointStatus.AVAILABLE)
+      await setConnectorStatus(OCPP16ChargePointStatus.AVAILABLE)
       await flushPromises()
       expect(mockClient.setConnectorStatus).toHaveBeenCalledWith(
         hashId,
@@ -303,7 +303,7 @@ describe('useConnectorActions', () => {
 
     it('should show success toast on successful status update', async () => {
       const [{ setConnectorStatus }] = withSetup(() => useConnectorActions({ connectorId, hashId }))
-      setConnectorStatus(OCPP16ChargePointStatus.UNAVAILABLE)
+      await setConnectorStatus(OCPP16ChargePointStatus.UNAVAILABLE)
       await flushPromises()
       expect(toastMock.success).toHaveBeenCalledWith('Connector status updated')
     })
@@ -311,7 +311,7 @@ describe('useConnectorActions', () => {
     it('should show error toast on failure', async () => {
       mockClient.setConnectorStatus.mockRejectedValueOnce(new Error('fail'))
       const [{ setConnectorStatus }] = withSetup(() => useConnectorActions({ connectorId, hashId }))
-      setConnectorStatus(OCPP16ChargePointStatus.FAULTED)
+      await setConnectorStatus(OCPP16ChargePointStatus.FAULTED)
       await flushPromises()
       expect(toastMock.error).toHaveBeenCalledWith('Error setting connector status')
     })
@@ -326,9 +326,10 @@ describe('useConnectorActions', () => {
       const [{ pending, setConnectorStatus }] = withSetup(() =>
         useConnectorActions({ connectorId, hashId })
       )
-      setConnectorStatus(OCPP16ChargePointStatus.FAULTED)
+      const promise = setConnectorStatus(OCPP16ChargePointStatus.FAULTED)
       expect(pending.setStatus).toBe(true)
       resolveAction({ status: 'success' })
+      await promise
       await flushPromises()
       expect(pending.setStatus).toBe(false)
     })
@@ -337,7 +338,7 @@ describe('useConnectorActions', () => {
       const [{ setConnectorStatus }] = withSetup(() =>
         useConnectorActions({ connectorId, hashId, ocppVersion: OCPPVersion.VERSION_201 })
       )
-      setConnectorStatus(OCPP20ConnectorStatusEnumType.AVAILABLE)
+      await setConnectorStatus(OCPP20ConnectorStatusEnumType.AVAILABLE)
       await flushPromises()
       expect(mockClient.setConnectorStatus).toHaveBeenCalledWith(
         hashId,
@@ -352,7 +353,7 @@ describe('useConnectorActions', () => {
     it('should invoke onSuccess callback after successful status update', async () => {
       const onSuccess = vi.fn()
       const [{ setConnectorStatus }] = withSetup(() => useConnectorActions({ connectorId, hashId }))
-      setConnectorStatus(OCPP16ChargePointStatus.AVAILABLE, onSuccess)
+      await setConnectorStatus(OCPP16ChargePointStatus.AVAILABLE, onSuccess)
       await flushPromises()
       expect(onSuccess).toHaveBeenCalledOnce()
     })

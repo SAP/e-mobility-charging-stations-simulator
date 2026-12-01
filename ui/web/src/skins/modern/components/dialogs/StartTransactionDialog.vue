@@ -4,6 +4,8 @@
     @close="close"
   >
     <form
+      id="modern-start-tx-form"
+      ref="formEl"
       class="modern-form"
       @submit.prevent="submit"
     >
@@ -18,12 +20,16 @@
         <input
           id="modern-tx-idtag"
           v-model.trim="formState.idTag"
+          aria-describedby="modern-tx-hint"
           class="modern-form__input"
           type="text"
           autocomplete="off"
           placeholder="e.g. RFID-1234"
         >
-        <span class="modern-form__hint">
+        <span
+          id="modern-tx-hint"
+          class="modern-form__hint"
+        >
           Tag used for authorization and transaction identification.
         </span>
       </div>
@@ -37,6 +43,7 @@
       <div
         v-if="lastFailure != null"
         class="modern-form__error"
+        role="alert"
       >
         <div class="modern-form__error-summary">
           <strong>{{
@@ -66,8 +73,9 @@
       </ActionButton>
       <ActionButton
         variant="primary"
+        type="submit"
+        form="modern-start-tx-form"
         :pending="pending"
-        @click="submit"
       >
         Start
       </ActionButton>
@@ -79,7 +87,9 @@
 import type { OCPPVersion } from 'ui-common'
 
 import { computed, ref, watch } from 'vue'
+import { useToast } from 'vue-toast-notification'
 
+import { useFormAriaInvalid } from '@/shared/composables/useFormAriaInvalid.js'
 import { useStartTxForm } from '@/shared/composables/useStartTxForm.js'
 
 import { type FailureInfo, getFailureInfo } from '../../utils/errors.js'
@@ -95,6 +105,10 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ close: [] }>()
+
+const formEl = ref<HTMLFormElement | null>(null)
+useFormAriaInvalid(formEl)
+const $toast = useToast()
 
 const lastFailure = ref<FailureInfo | null>(null)
 const errorStep = ref<'authorize' | 'startTransaction' | null>(null)
@@ -139,6 +153,9 @@ const submit = async (): Promise<void> => {
   if (pending.value) return
   lastFailure.value = null
   const success = await submitForm()
-  if (success) emit('close')
+  if (success) {
+    emit('close')
+    $toast.success('Transaction successfully started')
+  }
 }
 </script>
