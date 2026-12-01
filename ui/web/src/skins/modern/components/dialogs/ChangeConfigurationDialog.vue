@@ -82,7 +82,7 @@
       {{ savedNotice }}
     </div>
     <div
-      v-else-if="error != null"
+      v-if="error != null"
       class="modern-form__error"
       role="alert"
     >

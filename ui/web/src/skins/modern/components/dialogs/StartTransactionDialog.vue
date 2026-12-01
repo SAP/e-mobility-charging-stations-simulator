@@ -70,7 +70,6 @@
         type="submit"
         form="modern-start-tx-form"
         :pending="pending"
-        @click="submit"
       >
         Start
       </ActionButton>

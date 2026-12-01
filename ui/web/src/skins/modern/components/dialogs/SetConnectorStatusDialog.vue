@@ -77,7 +77,6 @@
         type="submit"
         form="modern-connector-status-form"
         :pending="pendingState.setStatus"
-        @click="submit"
       >
         Set Status
       </ActionButton>

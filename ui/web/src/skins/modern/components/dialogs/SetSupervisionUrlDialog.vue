@@ -89,7 +89,6 @@
         type="submit"
         form="modern-set-url-form"
         :pending="pending"
-        @click="submit"
       >
         Save
       </ActionButton>
@@ -160,9 +159,16 @@ const submit = async (): Promise<void> => {
   try {
     const success = await submitForm()
     if (!success) return
-    if (reconnect.value && currentStation.value?.started === true) {
-      await $uiClient.closeConnection(props.hashId)
-      await $uiClient.openConnection(props.hashId)
+    try {
+      if (reconnect.value && currentStation.value?.started === true) {
+        await $uiClient.closeConnection(props.hashId)
+        await $uiClient.openConnection(props.hashId)
+      }
+    } catch (reconnectError: unknown) {
+      console.error('Error reconnecting after setting supervision URL:', reconnectError)
+      // The URL was saved but reconnection failed - surface a distinct partial-success error and stay open
+      error.value = 'Supervision URL saved, but reconnection failed'
+      return
     }
     close()
     $toast.success('Supervision url successfully set')

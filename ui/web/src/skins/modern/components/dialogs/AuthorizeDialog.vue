@@ -58,7 +58,6 @@
         type="submit"
         form="modern-authorize-form"
         :pending="pending"
-        @click="submit"
       >
         Authorize
       </ActionButton>

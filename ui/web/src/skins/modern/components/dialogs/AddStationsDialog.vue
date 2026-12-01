@@ -172,7 +172,6 @@
         type="submit"
         form="modern-add-form"
         :pending="pending"
-        @click="submit"
       >
         Add
       </ActionButton>
