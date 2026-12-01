@@ -10,7 +10,7 @@ import {
 } from 'date-fns'
 import { maxTime } from 'date-fns/constants'
 import { randomInt } from 'node:crypto'
-import { createWriteStream, readdirSync } from 'node:fs'
+import { readdirSync } from 'node:fs'
 import { dirname, extname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { URL } from 'node:url'
@@ -1537,7 +1537,7 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
           .map(file => join(dirname(logFile), file))
         // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
         const diagnosticsArchive = `${chargingStation.stationInfo?.chargingStationId}_logs.tar.gz`
-        create({ gzip: true }, logFiles).pipe(createWriteStream(diagnosticsArchive))
+        await create({ file: diagnosticsArchive, gzip: true }, logFiles)
         ftpClient = new Client()
         const accessResponse = await ftpClient.access({
           host: uri.hostname,
