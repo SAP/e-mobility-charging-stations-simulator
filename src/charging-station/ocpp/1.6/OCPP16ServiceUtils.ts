@@ -1209,52 +1209,49 @@ export class OCPP16ServiceUtils {
             error
           )
         }
-        try {
-          chargingStation.ocppRequestService
-            .requestHandler<MeterValuesRequest, MeterValuesResponse>(
-              chargingStation,
-              RequestCommand.METER_VALUES,
-              request,
-              {
-                onError: (_error, isCallError) => {
-                  deliveryState.callError ||= isCallError
-                  if (isCallError || deliveryState.buffered) {
-                    const definitivelyRejected = !deliveryState.transportErrorAmbiguous
-                    if (definitivelyRejected) {
-                      restoreRejectedDelivery()
-                    } else {
-                      retainPublicKeyDelivery(publicKeyDeliveryToken)
-                    }
-                    markDeliverySettled(definitivelyRejected)
+        // requestHandler is async: rejections are handled by .catch below
+        chargingStation.ocppRequestService
+          .requestHandler<MeterValuesRequest, MeterValuesResponse>(
+            chargingStation,
+            RequestCommand.METER_VALUES,
+            request,
+            {
+              onError: (_error, isCallError) => {
+                deliveryState.callError ||= isCallError
+                if (isCallError || deliveryState.buffered) {
+                  const definitivelyRejected = !deliveryState.transportErrorAmbiguous
+                  if (definitivelyRejected) {
+                    restoreRejectedDelivery()
+                  } else {
+                    retainPublicKeyDelivery(publicKeyDeliveryToken)
                   }
-                },
-                onMessageSent: () => {
-                  deliveryState.sent = true
-                },
-                onRequestBuffered: () => {
-                  deliveryState.buffered = true
-                  delivery?.markBuffered()
-                },
-                onResponseReceived: () => {
-                  deliveryState.responseReceived = true
-                  retainPublicKeyDelivery(publicKeyDeliveryToken)
-                  markDeliverySettled()
-                },
-                onTransportError: (_error, deliveryAmbiguous) => {
-                  deliveryState.transportErrorAmbiguous ||= deliveryAmbiguous
-                },
-                throwError: true,
-              }
-            )
-            .then(() => {
-              retainPublicKeyDelivery(publicKeyDeliveryToken)
-              markDeliverySettled()
-              return undefined
-            })
-            .catch(handleDeliveryFailure)
-        } catch (error: unknown) {
-          handleDeliveryFailure(error)
-        }
+                  markDeliverySettled(definitivelyRejected)
+                }
+              },
+              onMessageSent: () => {
+                deliveryState.sent = true
+              },
+              onRequestBuffered: () => {
+                deliveryState.buffered = true
+                delivery?.markBuffered()
+              },
+              onResponseReceived: () => {
+                deliveryState.responseReceived = true
+                retainPublicKeyDelivery(publicKeyDeliveryToken)
+                markDeliverySettled()
+              },
+              onTransportError: (_error, deliveryAmbiguous) => {
+                deliveryState.transportErrorAmbiguous ||= deliveryAmbiguous
+              },
+              throwError: true,
+            }
+          )
+          .then(() => {
+            retainPublicKeyDelivery(publicKeyDeliveryToken)
+            markDeliverySettled()
+            return undefined
+          })
+          .catch(handleDeliveryFailure)
       })().catch((error: unknown) => {
         delivery?.settle(true)
         logger.error(

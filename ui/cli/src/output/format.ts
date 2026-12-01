@@ -73,27 +73,29 @@ const statusLetter = (status: string | undefined): string => {
   return STATUS_ABBREVIATIONS[status] ?? status.charAt(0).toUpperCase()
 }
 
-export const formatConnectors = (evses: EvseEntry[], connectors: ConnectorEntry[]): string => {
+const connectorEntries = (connectors: ConnectorEntry[]): string[] => {
   const entries: string[] = []
-
-  if (evses.length > 0) {
-    for (const evse of evses) {
-      if (evse.evseId > 0) {
-        for (const c of evse.evseStatus.connectors) {
-          if (c.connectorId > 0) {
-            entries.push(`${c.connectorId.toString()}:${statusLetter(c.connectorStatus.status)}`)
-          }
-        }
-      }
-    }
-  } else {
-    for (const c of connectors) {
-      if (c.connectorId > 0) {
-        entries.push(`${c.connectorId.toString()}:${statusLetter(c.connectorStatus.status)}`)
-      }
+  for (const c of connectors) {
+    if (c.connectorId > 0) {
+      entries.push(`${c.connectorId.toString()}:${statusLetter(c.connectorStatus.status)}`)
     }
   }
+  return entries
+}
 
+const evseConnectors = (evses: EvseEntry[]): ConnectorEntry[] => {
+  const connectors: ConnectorEntry[] = []
+  for (const evse of evses) {
+    if (evse.evseId > 0) {
+      connectors.push(...evse.evseStatus.connectors)
+    }
+  }
+  return connectors
+}
+
+export const formatConnectors = (evses: EvseEntry[], connectors: ConnectorEntry[]): string => {
+  const source = evses.length > 0 ? evseConnectors(evses) : connectors
+  const entries = connectorEntries(source)
   return entries.length > 0 ? chalk.dim(entries.join(' ')) : chalk.dim(EMPTY_VALUE_PLACEHOLDER)
 }
 
