@@ -24,6 +24,7 @@ export const TOKEN_CONTRACT = [
   'color-bg-surface',
   'color-border',
   'color-border-row',
+  'color-border-strong',
   'color-primary',
   'color-shadow-inset',
   'color-state-err',
