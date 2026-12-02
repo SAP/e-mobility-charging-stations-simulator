@@ -110,20 +110,30 @@
       </div>
     </div>
     <footer class="modern-card__foot">
+      <div class="modern-card__foot-row">
+        <div class="modern-card__foot-group">
+          <ActionButton
+            :variant="chargingStation.started === true ? 'default' : 'primary'"
+            :pending="pending.startStop"
+            @click="toggleStation"
+          >
+            {{ chargingStation.started === true ? 'Stop' : 'Start' }}
+          </ActionButton>
+          <ActionButton
+            :pending="pending.connection"
+            @click="toggleConnection"
+          >
+            {{ wsOpen ? 'Disconnect' : 'Connect' }}
+          </ActionButton>
+        </div>
+        <ActionButton
+          variant="danger"
+          @click="confirmingDelete = true"
+        >
+          Delete
+        </ActionButton>
+      </div>
       <div class="modern-card__foot-group">
-        <ActionButton
-          :variant="chargingStation.started === true ? 'default' : 'primary'"
-          :pending="pending.startStop"
-          @click="toggleStation"
-        >
-          {{ chargingStation.started === true ? 'Stop' : 'Start' }}
-        </ActionButton>
-        <ActionButton
-          :pending="pending.connection"
-          @click="toggleConnection"
-        >
-          {{ wsOpen ? 'Disconnect' : 'Connect' }}
-        </ActionButton>
         <ActionButton
           variant="ghost"
           @click="emitOpenChangeConfig"
@@ -143,12 +153,6 @@
           Details
         </ActionButton>
       </div>
-      <ActionButton
-        variant="danger"
-        @click="confirmingDelete = true"
-      >
-        Delete
-      </ActionButton>
     </footer>
     <ConfirmDialog
       v-if="confirmingDelete"
