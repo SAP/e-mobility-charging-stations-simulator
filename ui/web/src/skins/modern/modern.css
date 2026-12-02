@@ -1012,6 +1012,7 @@ p {
 
 .modern-btn--ghost:hover:not(:disabled) {
   background-color: var(--skin-primary-ghost);
+  border-color: transparent;
   color: var(--skin-primary-bright);
 }
 

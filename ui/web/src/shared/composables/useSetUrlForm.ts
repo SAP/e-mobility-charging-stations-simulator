@@ -1,6 +1,7 @@
 import { type MaybeRefOrGetter, readonly, ref, type Ref, toValue } from 'vue'
 
 import { useUIClient } from '@/core/index.js'
+import { useLateFeedback } from '@/shared/composables/useLateFeedback.js'
 
 /**
  * Stored credentials used to omit unchanged fields from URL updates.
@@ -37,6 +38,7 @@ export function useSetUrlForm (
   submitForm: () => Promise<boolean>
 } {
   const $uiClient = useUIClient()
+  const lateFeedback = useLateFeedback()
 
   const formState = ref<SetUrlFormState>(makeInitialState())
   const pending = ref(false)
@@ -92,6 +94,7 @@ export function useSetUrlForm (
     } catch (submitError: unknown) {
       console.error('Error at setting supervision url:', submitError)
       error.value = 'Error at setting supervision url'
+      lateFeedback.error(error.value)
       return false
     } finally {
       pending.value = false

@@ -119,6 +119,7 @@ import { useToast } from 'vue-toast-notification'
 
 import { useChargingStations, useUIClient } from '@/core/index.js'
 import { useFormAriaInvalid } from '@/shared/composables/useFormAriaInvalid.js'
+import { useLateFeedback } from '@/shared/composables/useLateFeedback.js'
 import { useSetUrlForm } from '@/shared/composables/useSetUrlForm.js'
 import { stripStationId } from '@/shared/utils/index.js'
 
@@ -135,6 +136,7 @@ const emit = defineEmits<{ close: [] }>()
 const formEl = ref<HTMLFormElement | null>(null)
 useFormAriaInvalid(formEl)
 const $toast = useToast()
+const lateFeedback = useLateFeedback()
 
 const $uiClient = useUIClient()
 const $chargingStations = useChargingStations()
@@ -189,6 +191,7 @@ const submit = async (): Promise<void> => {
       console.error('Error reconnecting after setting supervision URL:', reconnectError)
       // The URL was saved but reconnection failed - surface a distinct partial-success error and stay open
       error.value = 'Supervision URL saved, but reconnection failed'
+      lateFeedback.error(error.value)
       return
     }
     // Reset the draft only after the whole flow succeeded: after a reconnect

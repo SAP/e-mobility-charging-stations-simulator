@@ -1,6 +1,7 @@
 import { type DeepReadonly, readonly, ref, type Ref } from 'vue'
 
 import { useTemplates, useUIClient } from '@/core/index.js'
+import { useLateFeedback } from '@/shared/composables/useLateFeedback.js'
 import { nonEmptyStringOrUndefined } from '@/shared/utils/index.js'
 
 export interface AddStationsFormState {
@@ -33,6 +34,7 @@ export function useAddStationsForm (options?: { onFinally?: () => void }): {
 } {
   const $uiClient = useUIClient()
   const $templates = useTemplates()
+  const lateFeedback = useLateFeedback()
 
   const formState = ref<AddStationsFormState>(makeInitialState())
   const pending = ref(false)
@@ -80,6 +82,7 @@ export function useAddStationsForm (options?: { onFinally?: () => void }): {
     } catch (submitError: unknown) {
       console.error('Error at adding charging stations:', submitError)
       error.value = 'Error at adding charging stations'
+      lateFeedback.error(error.value)
       return false
     } finally {
       pending.value = false

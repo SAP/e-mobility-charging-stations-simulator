@@ -83,6 +83,7 @@ import { useToast } from 'vue-toast-notification'
 
 import { useUIClient } from '@/core/index.js'
 import { useFormAriaInvalid } from '@/shared/composables/useFormAriaInvalid.js'
+import { useLateFeedback } from '@/shared/composables/useLateFeedback.js'
 
 import { type FailureInfo, getFailureInfo } from '../../utils/errors.js'
 import ActionButton from '../ActionButton.vue'
@@ -101,6 +102,7 @@ useFormAriaInvalid(formEl)
 
 const $uiClient = useUIClient()
 const $toast = useToast()
+const lateFeedback = useLateFeedback()
 
 const pending = ref(false)
 const lastFailure = ref<FailureInfo | null>(null)
@@ -131,6 +133,7 @@ const submit = async (): Promise<void> => {
     console.error('Error authorizing:', error)
     const info = getFailureInfo(error)
     lastFailure.value = info
+    lateFeedback.error(`Authorize failed: ${info.summary}`)
   } finally {
     pending.value = false
   }

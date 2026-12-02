@@ -1,7 +1,6 @@
 /**
- * @file Tests for modern dialogs (Add / SetSupervisionUrl / StartTransaction / Authorize)
- * @description Form interaction, payload shaping, error display.
- *   Modal is mocked to render slots inline so wrapper.find() reaches dialog inputs.
+ * @file Tests for modern station and connector dialogs
+ * @description Verifies form payloads, validation, inline feedback and results after dismissal.
  */
 import { flushPromises, mount } from '@vue/test-utils'
 import {
@@ -13,7 +12,7 @@ import {
   ServerFailureError,
 } from 'ui-common'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, nextTick, ref } from 'vue'
+import { type Component, defineComponent, nextTick, ref } from 'vue'
 
 import {
   chargingStationsKey,
@@ -1060,6 +1059,206 @@ describe('Dialogs', () => {
       expect(updatedRegion.element.matches(':empty')).toBe(false)
       expect(updatedRegion.text()).toContain('successfully set')
     })
+  })
+
+  describe.each([false, true])('Pending feedback with dialog closed: %s', closed => {
+    // Deferred results exercise feedback before and after the dialog is dismissed.
+    it.each([
+      {
+        action: 'addChargingStations',
+        component: AddStationsDialog as Component,
+        input: '#modern-add-template',
+        message: 'Error at adding charging stations',
+        value: 'template-A.json',
+      },
+      {
+        action: 'authorize',
+        component: AuthorizeDialog as Component,
+        input: '#modern-auth-tag',
+        message: 'Authorize failed: late failure',
+        value: 'RFID',
+      },
+      {
+        action: 'setSupervisionUrl',
+        component: SetSupervisionUrlDialog as Component,
+        input: '#modern-sup-url',
+        message: 'Error at setting supervision url',
+        value: 'wss://new.example.com',
+      },
+      {
+        action: 'closeConnection',
+        component: SetSupervisionUrlDialog as Component,
+        input: '#modern-sup-url',
+        message: 'Supervision URL saved, but reconnection failed',
+        value: 'wss://new.example.com',
+      },
+      {
+        action: 'openConnection',
+        component: SetSupervisionUrlDialog as Component,
+        input: '#modern-sup-url',
+        message: 'Supervision URL saved, but reconnection failed',
+        value: 'wss://new.example.com',
+      },
+      {
+        action: 'authorize',
+        component: StartTransactionDialog as Component,
+        input: '#modern-tx-idtag',
+        message: 'Error at authorizing RFID tag',
+        value: 'RFID',
+      },
+      {
+        action: 'startTransaction',
+        component: StartTransactionDialog as Component,
+        input: '#modern-tx-idtag',
+        message: 'Error at starting transaction',
+        value: 'RFID',
+      },
+      {
+        action: 'changeConfiguration',
+        component: ChangeConfigurationDialog as Component,
+        input: '[aria-label="Value for RebootKey"]',
+        message: "Error at setting configuration key 'RebootKey'",
+        value: '2',
+      },
+    ] as const)('should preserve $action failure feedback: $message', async scenario => {
+      // Arrange
+      let rejectAction: (error: Error) => void = () => undefined
+      mockClient[scenario.action].mockReturnValueOnce(
+        new Promise<void>((_resolve, reject) => {
+          rejectAction = reject
+        })
+      )
+      const wrapper = mount(scenario.component, {
+        global: {
+          provide: {
+            [chargingStationsKey as symbol]: ref([
+              {
+                ...createStationWithConfigurationKeys([
+                  { key: 'RebootKey', readonly: false, reboot: true, value: '1' },
+                ]),
+                started: true,
+                supervisionUrl: `wss://host/${TEST_STATION_ID}`,
+              },
+            ]),
+            [templatesKey as symbol]: ref(['template-A.json']),
+            [uiClientKey as symbol]: mockClient,
+          },
+        },
+        props: {
+          chargingStationId: TEST_STATION_ID,
+          connectorId: '1',
+          hashId: TEST_HASH_ID,
+        },
+      })
+      let unmounted = false
+      try {
+        await wrapper.find(scenario.input).setValue(scenario.value)
+
+        // Act
+        if (scenario.action === 'changeConfiguration') {
+          await wrapper.find('[aria-label="Save RebootKey"]').trigger('click')
+        } else {
+          await wrapper.find('form').trigger('submit')
+        }
+        await flushPromises()
+
+        // Assert: the action is pending without premature feedback.
+        expect(mockClient[scenario.action]).toHaveBeenCalledTimes(1)
+        expect(toastMock.error).not.toHaveBeenCalled()
+
+        // Act: dismiss if requested, then complete the action with a failure.
+        if (closed) {
+          await wrapper.findAll('.stub-modal__foot button')[0].trigger('click')
+          expect(wrapper.emitted('close')).toHaveLength(1)
+          wrapper.unmount()
+          unmounted = true
+        }
+        rejectAction(new Error('late failure'))
+        await flushPromises()
+
+        // Assert
+        if (closed) {
+          expect(toastMock.error).toHaveBeenCalledTimes(1)
+          const renderedMessage = document.createElement('p')
+          renderedMessage.innerHTML = String(toastMock.error.mock.calls[0][0])
+          expect(renderedMessage.textContent).toBe(scenario.message)
+        } else {
+          expect(wrapper.find('[role="alert"]').text()).toContain(
+            scenario.action === 'authorize' || scenario.action === 'startTransaction'
+              ? 'late failure'
+              : scenario.message
+          )
+          expect(toastMock.error).not.toHaveBeenCalled()
+        }
+        expect(toastMock.success).not.toHaveBeenCalled()
+        if (scenario.component === StartTransactionDialog && scenario.action === 'authorize') {
+          expect(mockClient.startTransaction).not.toHaveBeenCalled()
+        }
+      } finally {
+        if (!unmounted) wrapper.unmount()
+      }
+    })
+
+    it.each([false, true])(
+      'should preserve configuration success feedback with reboot: %s',
+      async reboot => {
+        // Arrange
+        let resolveAction: () => void = () => undefined
+        mockClient.changeConfiguration.mockReturnValueOnce(
+          new Promise<void>(resolve => {
+            resolveAction = resolve
+          })
+        )
+        const wrapper = mount(ChangeConfigurationDialog, {
+          global: {
+            provide: {
+              [chargingStationsKey as symbol]: ref([
+                createStationWithConfigurationKeys([
+                  { key: 'SavedKey', readonly: false, reboot, value: '1' },
+                ]),
+              ]),
+              [uiClientKey as symbol]: mockClient,
+            },
+          },
+          props: { chargingStationId: TEST_STATION_ID, hashId: TEST_HASH_ID },
+        })
+        let unmounted = false
+        try {
+          // Act
+          await wrapper.find('[aria-label="Save SavedKey"]').trigger('click')
+
+          // Assert: the action starts before dismissal.
+          expect(mockClient.changeConfiguration).toHaveBeenCalledTimes(1)
+
+          // Act
+          if (closed) {
+            await wrapper.findAll('.stub-modal__foot button')[0].trigger('click')
+            expect(wrapper.emitted('close')).toHaveLength(1)
+            wrapper.unmount()
+            unmounted = true
+          }
+          resolveAction()
+          await flushPromises()
+
+          // Assert
+          const message = reboot
+            ? "Configuration key 'SavedKey' set, reboot required to take effect"
+            : "Configuration key 'SavedKey' successfully set"
+          if (closed) {
+            expect(toastMock.success).toHaveBeenCalledTimes(1)
+            const renderedMessage = document.createElement('p')
+            renderedMessage.innerHTML = String(toastMock.success.mock.calls[0][0])
+            expect(renderedMessage.textContent).toBe(message)
+          } else {
+            expect(wrapper.find('[role="status"]').text()).toContain(message)
+            expect(toastMock.success).not.toHaveBeenCalled()
+          }
+          expect(toastMock.error).not.toHaveBeenCalled()
+        } finally {
+          if (!unmounted) wrapper.unmount()
+        }
+      }
+    )
   })
 
   describe('Native submission (attached mount)', () => {

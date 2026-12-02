@@ -4,7 +4,6 @@
     class="modern-modal"
     :aria-labelledby="titleId"
     :closedby="closeOnBackdrop ? 'any' : 'closerequest'"
-    tabindex="-1"
     @close="handleNativeClose"
   >
     <header class="modern-modal__head">
@@ -48,7 +47,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, useId } from 'vue'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     closeOnBackdrop?: boolean
     title: string
@@ -68,6 +67,8 @@ const titleId = `modern-modal-${useId()}`
 // Set during teardown so the native close event fires the side effects
 // (focus restoration, inert cleanup) without re-emitting `close` to the parent.
 let teardown = false
+let lightDismissFallback = false
+let pressedOutsidePointer: null | number = null
 
 const focusableSelector =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
@@ -94,10 +95,13 @@ function close(): void {
 function focusFirst(): void {
   const dialog = dialogEl.value
   if (dialog == null) return
-  const focusables = [...dialog.querySelectorAll<HTMLElement>(focusableSelector)].filter(
-    el => !el.hasAttribute('data-modal-close')
-  )
-  ;(focusables[0] ?? dialog).focus()
+  for (const el of dialog.querySelectorAll<HTMLElement>(focusableSelector)) {
+    if (!el.hasAttribute('data-modal-close')) {
+      el.focus()
+      return
+    }
+  }
+  dialog.querySelector<HTMLButtonElement>('[data-modal-close]')?.focus()
 }
 
 /**
@@ -107,8 +111,64 @@ function focusFirst(): void {
  * suppressed to avoid double-notifying the parent.
  */
 function handleNativeClose(): void {
+  resetPointer()
   if (teardown) return
   emit('close')
+}
+
+/**
+ * Records an outside press for the matching pointer release.
+ * @param event - Pointer press event
+ */
+function handlePointerDown(event: PointerEvent): void {
+  const dialog = dialogEl.value
+  pressedOutsidePointer =
+    event.button === 0 && dialog?.open === true && props.closeOnBackdrop && isOutside(event, dialog)
+      ? event.pointerId
+      : null
+}
+
+/**
+ * Closes only when the same pointer's primary-button gesture starts and ends outside.
+ * @param event - Pointer release event
+ */
+function handlePointerUp(event: PointerEvent): void {
+  const pressedOutside = pressedOutsidePointer === event.pointerId
+  resetPointer()
+  const dialog = dialogEl.value
+  // Both ends must be outside: selecting text and releasing on the backdrop
+  // must not dismiss, nor should clicks on the dialog padding or child gaps.
+  if (
+    pressedOutside &&
+    event.button === 0 &&
+    event.buttons === 0 &&
+    dialog?.open === true &&
+    props.closeOnBackdrop &&
+    isOutside(event, dialog)
+  ) {
+    dialog.close()
+  }
+}
+
+/**
+ * Tests viewport coordinates against the dialog border box.
+ * @param event - Pointer event carrying viewport coordinates
+ * @param dialog - Dialog whose bounds are tested
+ * @returns Whether the pointer lies outside the dialog
+ */
+function isOutside(event: PointerEvent, dialog: HTMLDialogElement): boolean {
+  const rect = dialog.getBoundingClientRect()
+  return (
+    event.clientX < rect.left ||
+    event.clientX > rect.right ||
+    event.clientY < rect.top ||
+    event.clientY > rect.bottom
+  )
+}
+
+/** Clears the pending outside press after release, cancellation or close. */
+function resetPointer(): void {
+  pressedOutsidePointer = null
 }
 
 onMounted(() => {
@@ -118,12 +178,24 @@ onMounted(() => {
   // when available so the dialog is not broken by a missing API.
   if (typeof dialog.showModal === 'function') {
     dialog.showModal()
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      lightDismissFallback = true
+      dialog.addEventListener('pointerdown', handlePointerDown)
+      dialog.addEventListener('pointerup', handlePointerUp)
+      dialog.addEventListener('pointercancel', resetPointer)
+    }
   }
   focusFirst()
 })
 
 onBeforeUnmount(() => {
   const dialog = dialogEl.value
+  resetPointer()
+  if (lightDismissFallback && dialog != null) {
+    dialog.removeEventListener('pointerdown', handlePointerDown)
+    dialog.removeEventListener('pointerup', handlePointerUp)
+    dialog.removeEventListener('pointercancel', resetPointer)
+  }
   if (dialog?.open === true) {
     // Native close: restores focus to the opener and removes the inert background.
     // Emit is suppressed via the teardown flag (see handleNativeClose).
@@ -141,9 +213,11 @@ onBeforeUnmount(() => {
   border: 1px solid var(--skin-border);
   border-radius: var(--skin-radius-lg);
   box-shadow: var(--skin-shadow-modal);
+  padding: 0;
+  box-sizing: border-box;
   width: 100%;
-  max-width: 560px;
-  max-height: 90vh;
+  max-width: min(560px, calc(100dvw - 2rem));
+  max-height: min(90dvh, calc(100dvh - 2rem));
   overflow: hidden;
   overscroll-behavior: contain;
   animation: modern-pop var(--skin-transition);

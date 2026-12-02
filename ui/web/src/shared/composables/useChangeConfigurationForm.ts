@@ -2,13 +2,15 @@ import { type ConfigurationKey } from 'ui-common'
 import { type DeepReadonly, reactive, readonly, ref, type Ref, watch } from 'vue'
 
 import { useUIClient } from '@/core/index.js'
+import { useLateFeedback } from '@/shared/composables/useLateFeedback.js'
+import { formatConfigurationUpdateMessage } from '@/shared/utils/formatConfigurationUpdateMessage.js'
 
 /**
  * Returns per-key draft state and submission logic for changing OCPP configuration keys,
  * shared across skins so the draft seeding, mutation flow and pending tracking stay
  * single-sourced. Read-only keys are never submitted (the backend also rejects them).
- * Failures are surfaced through the `error` ref; the caller decides how to display them
- * (including any reboot-required notice for keys with the `reboot` metadata flag).
+ * Failures are surfaced through the `error` ref; the caller displays inline feedback.
+ * Feedback that arrives after scope disposal is preserved through global toasts.
  * @param hashId - The charging station hash identifier
  * @param visibleConfigurationKeys - The reactive set of configuration keys the form operates on
  * @returns The per-key draft values, the keys with an in-flight change, the last error message,
@@ -24,6 +26,7 @@ export function useChangeConfigurationForm (
   save: (configurationKey: ConfigurationKey) => Promise<boolean>
 } {
   const $uiClient = useUIClient()
+  const lateFeedback = useLateFeedback()
 
   const pending = reactive(new Set<string>())
   const draftValues = reactive<Record<string, string>>({})
@@ -60,13 +63,12 @@ export function useChangeConfigurationForm (
         configurationKey.key,
         draftValues[configurationKey.key] ?? ''
       )
-      // The reboot notice is driven by the key's `reboot` metadata flag, not the runtime
-      // ConfigurationStatus: the worker broadcast-channel response collapses ACCEPTED and
-      // REBOOT_REQUIRED into a single boolean success, so the actual status is not observable here.
+      lateFeedback.success(formatConfigurationUpdateMessage(configurationKey))
       return true
     } catch (submitError: unknown) {
       console.error(`Error at setting configuration key '${configurationKey.key}':`, submitError)
       error.value = `Error at setting configuration key '${configurationKey.key}'`
+      lateFeedback.error(error.value)
       return false
     } finally {
       pending.delete(configurationKey.key)
