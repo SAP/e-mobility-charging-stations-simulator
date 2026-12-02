@@ -45,7 +45,9 @@ const securityHeaders = {
   'X-Frame-Options': 'DENY',
 }
 
-// Files with a known extension are static assets.
+// Old client routes use business identifiers that may contain periods.
+const legacyStationRoute =
+  /^\/(?:show-details|change-configuration|set-supervision-url)\/[^/]+\/[^/]+\/?$/
 const assetExtension = /\.[a-z0-9]+$/i
 
 const server = createServer((req, res) => {
@@ -68,8 +70,8 @@ const server = createServer((req, res) => {
       return
     }
 
-    // Missing asset (has a file extension): return a real 404 instead of the shell.
-    if (assetExtension.test(url.pathname)) {
+    // Missing assets return a real 404; old station URLs still need the SPA shell.
+    if (assetExtension.test(url.pathname) && !legacyStationRoute.test(url.pathname)) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
       res.end('Not Found')
       return
@@ -88,4 +90,6 @@ const server = createServer((req, res) => {
   })
 })
 
-server.listen(PORT, () => console.info(`Web UI running at: http://localhost:${PORT}`))
+server.listen(PORT, () => {
+  console.info(`Web UI running at: http://localhost:${server.address().port}`)
+})

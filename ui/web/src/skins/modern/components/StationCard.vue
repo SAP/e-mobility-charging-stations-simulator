@@ -124,13 +124,22 @@
         >
           {{ wsOpen ? 'Disconnect' : 'Connect' }}
         </ActionButton>
-        <ActionButton @click="emitOpenChangeConfig">
+        <ActionButton
+          variant="ghost"
+          @click="emitOpenChangeConfig"
+        >
           Configuration
         </ActionButton>
-        <ActionButton @click="emitOpenAuthorize">
+        <ActionButton
+          variant="ghost"
+          @click="emitOpenAuthorize"
+        >
           Authorize
         </ActionButton>
-        <ActionButton @click="emitOpenDetails">
+        <ActionButton
+          variant="ghost"
+          @click="emitOpenDetails"
+        >
           Details
         </ActionButton>
       </div>

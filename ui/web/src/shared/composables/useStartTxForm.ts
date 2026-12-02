@@ -2,6 +2,7 @@ import { convertToInt, type OCPPVersion } from 'ui-common'
 import { type MaybeRef, readonly, ref, type Ref, toValue } from 'vue'
 
 import { useUIClient } from '@/core/index.js'
+import { useLateFeedback } from '@/shared/composables/useLateFeedback.js'
 import { nonEmptyStringOrUndefined } from '@/shared/utils/index.js'
 
 export interface StartTxFormConfig {
@@ -33,6 +34,7 @@ export function useStartTxForm (config: StartTxFormConfig): {
 } {
   const { connectorId, evseId, hashId, ocppVersion, options } = config
   const $uiClient = useUIClient()
+  const lateFeedback = useLateFeedback()
 
   const formState = ref<StartTxFormState>({
     authorizeIdTag: true,
@@ -68,6 +70,7 @@ export function useStartTxForm (config: StartTxFormConfig): {
           await $uiClient.authorize(hashId, idTag, toValue(ocppVersion))
         } catch (error: unknown) {
           console.error('Error at authorizing RFID tag:', error)
+          lateFeedback.error('Error at authorizing RFID tag')
           options?.onError?.(error, 'authorize')
           options?.onCleanup?.()
           return false
@@ -84,6 +87,7 @@ export function useStartTxForm (config: StartTxFormConfig): {
         return true
       } catch (error: unknown) {
         console.error('Error at starting transaction:', error)
+        lateFeedback.error('Error at starting transaction')
         options?.onError?.(error, 'startTransaction')
         return false
       } finally {

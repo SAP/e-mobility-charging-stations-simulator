@@ -13,7 +13,7 @@ import {
   ServerFailureError,
 } from 'ui-common'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, nextTick, ref } from 'vue'
+import { type Component, defineComponent, nextTick, ref } from 'vue'
 
 import {
   chargingStationsKey,
@@ -1060,6 +1060,174 @@ describe('Dialogs', () => {
       expect(updatedRegion.element.matches(':empty')).toBe(false)
       expect(updatedRegion.text()).toContain('successfully set')
     })
+  })
+
+  describe.each([false, true])('Pending feedback with dialog closed: %s', closed => {
+    // Captured resolvers keep these tests compatible with the project's TS lib,
+    // which does not expose Promise.withResolvers (see the per-key pending test).
+    it.each([
+      {
+        action: 'addChargingStations',
+        component: AddStationsDialog as Component,
+        input: '#modern-add-template',
+        message: 'Error at adding charging stations',
+        value: 'template-A.json',
+      },
+      {
+        action: 'authorize',
+        component: AuthorizeDialog as Component,
+        input: '#modern-auth-tag',
+        message: 'Authorize failed: late failure',
+        value: 'RFID',
+      },
+      {
+        action: 'setSupervisionUrl',
+        component: SetSupervisionUrlDialog as Component,
+        input: '#modern-sup-url',
+        message: 'Error at setting supervision url',
+        value: 'wss://new.example.com',
+      },
+      {
+        action: 'closeConnection',
+        component: SetSupervisionUrlDialog as Component,
+        input: '#modern-sup-url',
+        message: 'Supervision URL saved, but reconnection failed',
+        value: 'wss://new.example.com',
+      },
+      {
+        action: 'openConnection',
+        component: SetSupervisionUrlDialog as Component,
+        input: '#modern-sup-url',
+        message: 'Supervision URL saved, but reconnection failed',
+        value: 'wss://new.example.com',
+      },
+      {
+        action: 'authorize',
+        component: StartTransactionDialog as Component,
+        input: '#modern-tx-idtag',
+        message: 'Error at authorizing RFID tag',
+        value: 'RFID',
+      },
+      {
+        action: 'startTransaction',
+        component: StartTransactionDialog as Component,
+        input: '#modern-tx-idtag',
+        message: 'Error at starting transaction',
+        value: 'RFID',
+      },
+      {
+        action: 'changeConfiguration',
+        component: ChangeConfigurationDialog as Component,
+        input: '[aria-label="Value for RebootKey"]',
+        message: "Error at setting configuration key 'RebootKey'",
+        value: '2',
+      },
+    ] as const)('should preserve $action failure feedback: $message', async scenario => {
+      let rejectAction: (error: Error) => void = () => undefined
+      mockClient[scenario.action].mockReturnValueOnce(
+        new Promise<void>((_resolve, reject) => {
+          rejectAction = reject
+        })
+      )
+      const wrapper = mount(scenario.component, {
+        global: {
+          provide: {
+            [chargingStationsKey as symbol]: ref([
+              {
+                ...createStationWithConfigurationKeys([
+                  { key: 'RebootKey', readonly: false, reboot: true, value: '1' },
+                ]),
+                started: true,
+                supervisionUrl: `wss://host/${TEST_STATION_ID}`,
+              },
+            ]),
+            [templatesKey as symbol]: ref(['template-A.json']),
+            [uiClientKey as symbol]: mockClient,
+          },
+        },
+        props: {
+          chargingStationId: TEST_STATION_ID,
+          connectorId: '1',
+          hashId: TEST_HASH_ID,
+        },
+      })
+      await wrapper.find(scenario.input).setValue(scenario.value)
+      if (scenario.action === 'changeConfiguration') {
+        await wrapper.find('[aria-label="Save RebootKey"]').trigger('click')
+      } else {
+        await wrapper.find('form').trigger('submit')
+      }
+      await flushPromises()
+      expect(mockClient[scenario.action]).toHaveBeenCalledTimes(1)
+      expect(toastMock.error).not.toHaveBeenCalled()
+      if (closed) {
+        await wrapper.findAll('.stub-modal__foot button')[0].trigger('click')
+        expect(wrapper.emitted('close')).toHaveLength(1)
+        wrapper.unmount()
+      }
+      rejectAction(new Error('late failure'))
+      await flushPromises()
+      if (closed) {
+        expect(toastMock.error).toHaveBeenCalledExactlyOnceWith(scenario.message)
+      } else {
+        expect(wrapper.find('[role="alert"]').text()).toContain(
+          scenario.action === 'authorize' || scenario.action === 'startTransaction'
+            ? 'late failure'
+            : scenario.message
+        )
+        expect(toastMock.error).not.toHaveBeenCalled()
+        wrapper.unmount()
+      }
+      expect(toastMock.success).not.toHaveBeenCalled()
+      if (scenario.component === StartTransactionDialog && scenario.action === 'authorize') {
+        expect(mockClient.startTransaction).not.toHaveBeenCalled()
+      }
+    })
+
+    it.each([false, true])(
+      'should preserve configuration success feedback with reboot: %s',
+      async reboot => {
+        let resolveAction: () => void = () => undefined
+        mockClient.changeConfiguration.mockReturnValueOnce(
+          new Promise<void>(resolve => {
+            resolveAction = resolve
+          })
+        )
+        const wrapper = mount(ChangeConfigurationDialog, {
+          global: {
+            provide: {
+              [chargingStationsKey as symbol]: ref([
+                createStationWithConfigurationKeys([
+                  { key: 'SavedKey', readonly: false, reboot, value: '1' },
+                ]),
+              ]),
+              [uiClientKey as symbol]: mockClient,
+            },
+          },
+          props: { chargingStationId: TEST_STATION_ID, hashId: TEST_HASH_ID },
+        })
+        await wrapper.find('[aria-label="Save SavedKey"]').trigger('click')
+        expect(mockClient.changeConfiguration).toHaveBeenCalledTimes(1)
+        if (closed) {
+          await wrapper.findAll('.stub-modal__foot button')[0].trigger('click')
+          expect(wrapper.emitted('close')).toHaveLength(1)
+          wrapper.unmount()
+        }
+        resolveAction()
+        await flushPromises()
+        const message = reboot
+          ? "Configuration key 'SavedKey' set, reboot required to take effect"
+          : "Configuration key 'SavedKey' successfully set"
+        if (closed) {
+          expect(toastMock.success).toHaveBeenCalledExactlyOnceWith(message)
+        } else {
+          expect(wrapper.find('[role="status"]').text()).toContain(message)
+          expect(toastMock.success).not.toHaveBeenCalled()
+          wrapper.unmount()
+        }
+        expect(toastMock.error).not.toHaveBeenCalled()
+      }
+    )
   })
 
   describe('Native submission (attached mount)', () => {

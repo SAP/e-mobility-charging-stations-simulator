@@ -25,7 +25,7 @@ const props = withDefaults(
     pending?: boolean
     title?: string
     type?: 'button' | 'submit'
-    variant?: 'chip' | 'danger' | 'default' | 'primary'
+    variant?: 'chip' | 'danger' | 'default' | 'ghost' | 'primary'
   }>(),
   {
     disabled: false,
@@ -43,6 +43,8 @@ const variantClass = computed(() => {
       return 'modern-btn--chip'
     case 'danger':
       return 'modern-btn--danger'
+    case 'ghost':
+      return 'modern-btn--ghost'
     case 'primary':
       return 'modern-btn--primary'
     default:

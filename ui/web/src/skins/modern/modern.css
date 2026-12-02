@@ -1004,9 +1004,21 @@ p {
   box-shadow: var(--skin-shadow-md);
 }
 
+.modern-btn--ghost {
+  background-color: transparent;
+  border-color: transparent;
+  color: var(--color-text-muted);
+}
+
+.modern-btn--ghost:hover:not(:disabled) {
+  background-color: var(--skin-primary-ghost);
+  border-color: transparent;
+  color: var(--skin-primary-bright);
+}
+
 .modern-btn--danger {
   color: var(--color-state-err);
-  border-color: var(--color-state-err);
+  border-color: color-mix(in srgb, var(--color-state-err) 35%, transparent);
   background-color: transparent;
 }
 
