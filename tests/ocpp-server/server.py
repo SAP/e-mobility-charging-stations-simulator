@@ -19,6 +19,7 @@ from ocpp.routing import on
 from ocpp.v201 import datatypes
 from ocpp.v201.enums import (
     Action,
+    AttributeEnumType,
     AuthorizationStatusEnumType,
     CancelReservationStatusEnumType,
     CertificateSignedStatusEnumType,
@@ -881,20 +882,52 @@ def _parse_commands(commands_str: str) -> list[tuple[Action, float]]:
     return parse_commands(commands_str, Action)
 
 
+def _build_component(entry: dict) -> datatypes.ComponentType:
+    """Build a ComponentType from a raw dict, converting nested evse if present."""
+    component = dict(entry)
+    if isinstance(component.get("evse"), dict):
+        component["evse"] = datatypes.EVSEType(**component["evse"])
+    return datatypes.ComponentType(**component)
+
+
+def _build_variable(entry: dict) -> datatypes.VariableType:
+    """Build a VariableType from a raw dict."""
+    return datatypes.VariableType(**entry)
+
+
+def _build_attribute_type(raw: object) -> AttributeEnumType | None:
+    """Normalize a raw attribute_type into the enum, or None if absent."""
+    if raw is None:
+        return None
+    if isinstance(raw, AttributeEnumType):
+        return raw
+    return AttributeEnumType(raw)  # type: ignore[arg-type]
+
+
 def _to_get_variable_data(entry: dict) -> datatypes.GetVariableDataType:
     """Convert a raw get-variable entry into its dataclass form."""
+    data = dict(entry)
+    component = _build_component(data.pop("component"))
+    variable = _build_variable(data.pop("variable"))
+    attribute_type = _build_attribute_type(data.pop("attribute_type", None))
     return datatypes.GetVariableDataType(
-        component=datatypes.ComponentType(name=entry["component"]["name"]),
-        variable=datatypes.VariableType(name=entry["variable"]["name"]),
+        component=component,
+        variable=variable,
+        attribute_type=attribute_type,
     )
 
 
 def _to_set_variable_data(entry: dict) -> datatypes.SetVariableDataType:
     """Convert a raw set-variable entry into its dataclass form."""
+    data = dict(entry)
+    component = _build_component(data.pop("component"))
+    variable = _build_variable(data.pop("variable"))
+    attribute_type = _build_attribute_type(data.pop("attribute_type", None))
     return datatypes.SetVariableDataType(
-        attribute_value=entry["attribute_value"],
-        component=datatypes.ComponentType(name=entry["component"]["name"]),
-        variable=datatypes.VariableType(name=entry["variable"]["name"]),
+        attribute_value=data.pop("attribute_value"),
+        component=component,
+        variable=variable,
+        attribute_type=attribute_type,
     )
 
 

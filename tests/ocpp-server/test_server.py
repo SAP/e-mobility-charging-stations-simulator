@@ -14,6 +14,7 @@ import ocpp.v201.datatypes
 import pytest
 from ocpp.v201.enums import (
     Action,
+    AttributeEnumType,
     AuthorizationStatusEnumType,
     CancelReservationStatusEnumType,
     CertificateSignedStatusEnumType,
@@ -2140,3 +2141,78 @@ class TestMultiVariableCommands:
         assert entry.component.name == "TestComp"
         assert entry.variable.name == "TestVar"
         assert entry.attribute_value == "42"
+
+
+class TestVariableDataConversion:
+    """Tests for the raw-dict -> dataclass conversion helpers."""
+
+    def test_get_variable_data_preserves_optional_fields(self):
+        from server import _to_get_variable_data
+
+        entry = {
+            "component": {"name": "ChargingStation", "instance": "0"},
+            "variable": {"name": "AvailabilityState", "instance": "1"},
+            "attribute_type": "Actual",
+        }
+        result = _to_get_variable_data(entry)
+        assert result.component.name == "ChargingStation"
+        assert result.component.instance == "0"
+        assert result.variable.name == "AvailabilityState"
+        assert result.variable.instance == "1"
+        assert result.attribute_type == AttributeEnumType.actual
+
+    def test_get_variable_data_minimal(self):
+        from server import _to_get_variable_data
+
+        result = _to_get_variable_data(
+            {
+                "component": {"name": "ChargingStation"},
+                "variable": {"name": "AvailabilityState"},
+            }
+        )
+        assert result.component.instance is None
+        assert result.variable.instance is None
+        assert result.attribute_type is None
+
+    def test_get_variable_data_component_with_evse(self):
+        from server import _to_get_variable_data
+
+        result = _to_get_variable_data(
+            {
+                "component": {"name": "ChargingStation", "evse": {"id": 7}},
+                "variable": {"name": "AvailabilityState"},
+            }
+        )
+        assert result.component.evse is not None
+        assert result.component.evse.id == 7
+
+    def test_set_variable_data_preserves_optional_fields(self):
+        from server import _to_set_variable_data
+
+        entry = {
+            "component": {"name": "TxCtrlr", "instance": "2"},
+            "variable": {"name": "EVConnectionTimeOut", "instance": "1"},
+            "attribute_value": "60",
+            "attribute_type": "Target",
+        }
+        result = _to_set_variable_data(entry)
+        assert result.component.name == "TxCtrlr"
+        assert result.component.instance == "2"
+        assert result.variable.name == "EVConnectionTimeOut"
+        assert result.variable.instance == "1"
+        assert result.attribute_value == "60"
+        assert result.attribute_type == AttributeEnumType.target
+
+    def test_set_variable_data_minimal(self):
+        from server import _to_set_variable_data
+
+        result = _to_set_variable_data(
+            {
+                "component": {"name": "OCPPCommCtrlr"},
+                "variable": {"name": "HeartbeatInterval"},
+                "attribute_value": "30",
+            }
+        )
+        assert result.component.instance is None
+        assert result.variable.instance is None
+        assert result.attribute_type is None
