@@ -58,10 +58,10 @@ const loadConfigFile = async (
       const parsed = raw as Record<string, unknown>
       const uiServer = parsed.uiServer ?? parsed
       if (Array.isArray(uiServer)) {
-        throw new Error('Config contains multiple uiServer entries; the CLI supports only one')
+        throw new TypeError('Config contains multiple uiServer entries; the CLI supports only one')
       }
       if (typeof uiServer !== 'object') {
-        throw new Error('Config uiServer must be an object')
+        throw new TypeError('Config uiServer must be an object')
       }
       return uiServer
     }

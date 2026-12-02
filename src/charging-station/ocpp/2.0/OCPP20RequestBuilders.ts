@@ -1,5 +1,3 @@
-import type { StopTransactionReason } from '../../../types/index.js'
-
 import { BaseError } from '../../../exception/index.js'
 import {
   BootReasonEnumType,
@@ -17,6 +15,7 @@ import {
   type OCPP20SampledValue,
   OCPP20TriggerReasonEnumType,
   type SampledValueTemplate,
+  type StopTransactionReason,
 } from '../../../types/index.js'
 import { convertToFloat, getEnumStringValue } from '../../../utils/index.js'
 import {

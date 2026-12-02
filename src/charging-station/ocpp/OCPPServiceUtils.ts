@@ -4,12 +4,6 @@ import { isDate } from 'date-fns'
 import { randomInt } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 
-import type {
-  BootReasonEnumType,
-  OCPP20RequiredVariableName,
-  OCPP20VendorVariableName,
-} from '../../types/index.js'
-
 import {
   buildConfigKey,
   type ChargingStation,
@@ -36,6 +30,7 @@ import { BaseError, OCPPError } from '../../exception/index.js'
 import { getAssetFilePath } from '../../resolveAssetsDir.js'
 import {
   type BootNotificationRequest,
+  type BootReasonEnumType,
   type ChargingStationInfo,
   type ConfigurationKeyType,
   type ConnectorStatus,
@@ -66,9 +61,11 @@ import {
   OCPP20OptionalVariableName,
   OCPP20PhaseEnumType,
   OCPP20ReadingContextEnumType,
+  type OCPP20RequiredVariableName,
   type OCPP20SampledValue,
   OCPP20UnitEnumType,
   type OCPP20UnitOfMeasure,
+  type OCPP20VendorVariableName,
   OCPPVersion,
   RequestCommand,
   type SampledValue,

@@ -1,6 +1,4 @@
-import type { DataConverter } from './types.js'
-
-import { type WebSocketLike, WebSocketReadyState } from './types.js'
+import { type DataConverter, type WebSocketLike, WebSocketReadyState } from './types.js'
 
 interface RawWebSocket {
   close(code?: number, reason?: string): void

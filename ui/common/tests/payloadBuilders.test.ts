@@ -44,7 +44,7 @@ await describe('payloadBuilders', async () => {
       assert.deepStrictEqual(result, { idTag: 'RFID123' })
     })
 
-    await it('should build idToken payload for OCPP 2.0.1', () => {
+    await it('should build idToken payload for OCPP 2.0', () => {
       const result = buildAuthorizePayload('RFID123', OCPPVersion.VERSION_20)
       assert.deepStrictEqual(result, {
         idToken: { idToken: 'RFID123', type: OCPP20IdTokenEnumType.ISO14443 },

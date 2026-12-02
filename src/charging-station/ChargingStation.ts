@@ -182,6 +182,9 @@ import { validateTemplate } from './TemplateValidation.js'
 import { resetTransactionEventQueueRuntimeState } from './TransactionEventQueueUtils.js'
 
 const moduleName = 'ChargingStation'
+
+type MessageParsed = ErrorResponse | OutgoingRequest | Response
+type SessionTransactionId = number | string | undefined
 const MAX_BUFFERED_RESPONSE_CALLBACK_BYTES = 1024 * 1024
 const MAX_BUFFERED_RESPONSE_CALLBACK_COUNT = 1024
 const TRANSACTION_EVENT_QUEUE_CHECKPOINT_INTERVAL_MS = 60_000
@@ -652,7 +655,7 @@ export class ChargingStation extends EventEmitter {
     const inFlight = this.bufferedMessageInFlight
     if (inFlight?.isRequest === true && inFlight.waitingForCallGate && inFlight.messageId != null) {
       try {
-        const [messageType] = JSON.parse(message) as ErrorResponse | OutgoingRequest | Response
+        const [messageType] = JSON.parse(message) as MessageParsed
         if (messageType !== MessageType.CALL_MESSAGE) {
           const cancelled = this.ocppRequestService.cancelOutgoingCallWaiter(
             this,
@@ -793,7 +796,7 @@ export class ChargingStation extends EventEmitter {
    * @param transactionId - Transaction identifier.
    * @returns `true` when a session was removed, `false` otherwise.
    */
-  public destroyCoherentSession (transactionId: number | string | undefined): boolean {
+  public destroyCoherentSession (transactionId: SessionTransactionId): boolean {
     return CoherentMeterValuesManager.peekInstance(this)?.destroySession(transactionId) ?? false
   }
 
@@ -4005,10 +4008,10 @@ export class ChargingStation extends EventEmitter {
     ) {
       ++this.wsConnectionRetryCount
       const reconnectDelay = this.getReconnectDelay()
-      const reconnectTimeout =
-        reconnectDelay - Constants.DEFAULT_WS_RECONNECT_TIMEOUT_OFFSET_MS > 0
-          ? reconnectDelay - Constants.DEFAULT_WS_RECONNECT_TIMEOUT_OFFSET_MS
-          : 0
+      const reconnectTimeout = Math.max(
+        0,
+        reconnectDelay - Constants.DEFAULT_WS_RECONNECT_TIMEOUT_OFFSET_MS
+      )
       logger.error(
         `${this.logPrefix()} ${moduleName}.reconnect: WebSocket connection retry in ${formatDurationMilliSeconds(reconnectDelay)}, timeout ${formatDurationMilliSeconds(reconnectTimeout)}`
       )

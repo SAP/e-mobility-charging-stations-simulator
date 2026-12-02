@@ -1,7 +1,5 @@
 import { millisecondsToSeconds } from 'date-fns'
 
-import type { OCPPAuthAdapter } from '../interfaces/OCPPAuthService.js'
-
 import { OCPPError } from '../../../../exception/index.js'
 import { ErrorType, OCPPVersion } from '../../../../types/index.js'
 import {
@@ -21,6 +19,7 @@ import {
   type AuthStats,
   type AuthStrategy,
   type LocalAuthListManager,
+  type OCPPAuthAdapter,
   type OCPPAuthService,
 } from '../interfaces/OCPPAuthService.js'
 import {

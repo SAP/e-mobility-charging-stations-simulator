@@ -9,8 +9,13 @@ import {
   type SampledValue,
   SigningMethodEnumType,
 } from '../../types/index.js'
-import { getEnumStringValue } from '../../utils/index.js'
-import { getErrorMessage, isJsonObject, isNotEmptyString, logger } from '../../utils/index.js'
+import {
+  getEnumStringValue,
+  getErrorMessage,
+  isJsonObject,
+  isNotEmptyString,
+  logger,
+} from '../../utils/index.js'
 
 export const getOCPP16SignedMeterValuePublicKey = (
   sampledValue: OCPP16SampledValue

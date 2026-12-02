@@ -23,11 +23,9 @@ export const median = (dataSet: number[]): number => {
   )
 }
 
-export const min = (...args: number[]): number =>
-  args.reduce((minimum, num) => (minimum < num ? minimum : num), Number.POSITIVE_INFINITY)
+export const min = (...args: number[]): number => Math.min(...args)
 
-export const max = (...args: number[]): number =>
-  args.reduce((maximum, num) => (maximum > num ? maximum : num), Number.NEGATIVE_INFINITY)
+export const max = (...args: number[]): number => Math.max(...args)
 
 // TODO: use order statistics tree https://en.wikipedia.org/wiki/Order_statistic_tree
 export const percentile = (dataSet: number[], percentile: number): number => {

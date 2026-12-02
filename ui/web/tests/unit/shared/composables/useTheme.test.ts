@@ -22,7 +22,7 @@ describe('useTheme', () => {
 
   it('should return availableThemes with 8 entries', () => {
     const { availableThemes } = useTheme()
-    expect(availableThemes.length).toBe(8)
+    expect(availableThemes).toHaveLength(8)
     expect(availableThemes).toContain('tokyo-night-storm')
     expect(availableThemes).toContain('catppuccin-latte')
     expect(availableThemes).toContain('dracula')
@@ -36,7 +36,7 @@ describe('useTheme', () => {
   it('should return switchTheme function', () => {
     const { switchTheme } = useTheme()
     expect(typeof switchTheme).toBe('function')
-    expect(switchTheme.length).toBe(1)
+    expect(switchTheme).toHaveLength(1)
   })
 
   it('should update document data-theme attribute', () => {

@@ -1,5 +1,3 @@
-import type { StopTransactionReason } from '../../types/index.js'
-
 import { type ChargingStation } from '../../charging-station/index.js'
 import { OCPPError } from '../../exception/index.js'
 import {
@@ -7,6 +5,7 @@ import {
   ErrorType,
   OCPPVersion,
   type StartTransactionResult,
+  type StopTransactionReason,
   type StopTransactionResult,
 } from '../../types/index.js'
 import { ensureError, logger, truncateId } from '../../utils/index.js'
