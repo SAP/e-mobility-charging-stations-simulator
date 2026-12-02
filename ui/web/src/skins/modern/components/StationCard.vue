@@ -110,6 +110,26 @@
       </div>
     </div>
     <footer class="modern-card__foot">
+      <div class="modern-card__foot-group">
+        <ActionButton
+          variant="ghost"
+          @click="emitOpenAuthorize"
+        >
+          Authorize
+        </ActionButton>
+        <ActionButton
+          variant="ghost"
+          @click="emitOpenChangeConfig"
+        >
+          Configuration
+        </ActionButton>
+        <ActionButton
+          variant="ghost"
+          @click="emitOpenDetails"
+        >
+          Details
+        </ActionButton>
+      </div>
       <div class="modern-card__foot-row">
         <div class="modern-card__foot-group">
           <ActionButton
@@ -131,26 +151,6 @@
           @click="confirmingDelete = true"
         >
           Delete
-        </ActionButton>
-      </div>
-      <div class="modern-card__foot-group">
-        <ActionButton
-          variant="ghost"
-          @click="emitOpenChangeConfig"
-        >
-          Configuration
-        </ActionButton>
-        <ActionButton
-          variant="ghost"
-          @click="emitOpenAuthorize"
-        >
-          Authorize
-        </ActionButton>
-        <ActionButton
-          variant="ghost"
-          @click="emitOpenDetails"
-        >
-          Details
         </ActionButton>
       </div>
     </footer>
