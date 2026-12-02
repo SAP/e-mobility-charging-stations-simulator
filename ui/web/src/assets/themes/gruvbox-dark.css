@@ -31,6 +31,7 @@
   --color-text-strong: var(--grv-fg0);
   --color-text-muted: color-mix(in srgb, var(--grv-fg0) 8%, var(--grv-fg4));
   --color-text-on-button: var(--grv-bg0);
+  --color-text-on-primary: var(--grv-bg0);
   --color-primary: var(--grv-orange);
   --color-border: var(--grv-bg1);
   --color-border-row: var(--grv-bg2);

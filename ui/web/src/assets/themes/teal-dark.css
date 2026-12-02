@@ -31,7 +31,8 @@
   --color-text-strong: var(--td-fg-bright);
   --color-text-muted: color-mix(in srgb, var(--td-fg-bright) 22%, var(--td-fg-muted));
   /* Dark text on the bright teal primary button (WCAG 1.4.3) */
-  --color-text-on-button: var(--td-bg-dark);
+  --color-text-on-button: var(--td-white);
+  --color-text-on-primary: var(--td-bg-dark);
   --color-primary: var(--td-teal);
   --color-border: var(--td-bg-raised);
   --color-border-row: var(--td-bg-hover);

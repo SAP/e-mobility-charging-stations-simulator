@@ -36,6 +36,7 @@
   --color-text-strong: var(--sap-text);
   --color-text-muted: var(--sap-label);
   --color-text-on-button: var(--sap-white);
+  --color-text-on-primary: var(--sap-white);
   --color-primary: var(--sap-highlight);
   --color-border: var(--sap-border);
   --color-border-row: var(--sap-border);

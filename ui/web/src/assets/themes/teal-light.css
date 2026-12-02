@@ -31,6 +31,7 @@
   --color-text-strong: var(--tl-fg-bright);
   --color-text-muted: var(--tl-fg-muted);
   --color-text-on-button: var(--tl-white);
+  --color-text-on-primary: var(--tl-white);
   /* Darkened so white text on the primary button meets WCAG 1.4.3 */
   --color-primary: #00695c;
   --color-border: var(--tl-bg-active);

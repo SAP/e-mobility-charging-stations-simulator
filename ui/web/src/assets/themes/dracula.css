@@ -31,6 +31,7 @@
   --color-text-strong: var(--drac-fg);
   --color-text-muted: color-mix(in srgb, var(--drac-fg) 38%, var(--drac-comment));
   --color-text-on-button: var(--drac-bg);
+  --color-text-on-primary: var(--drac-bg);
   --color-primary: var(--drac-purple);
   --color-border: var(--drac-current);
   --color-border-row: var(--drac-border);

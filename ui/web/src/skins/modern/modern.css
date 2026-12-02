@@ -194,7 +194,7 @@ p {
   background-color: var(--color-primary);
   display: grid;
   place-items: center;
-  color: var(--color-text-on-button);
+  color: var(--color-text-on-primary);
   font-weight: 700;
   font-size: 0.85rem;
   letter-spacing: -0.04em;
@@ -523,7 +523,7 @@ p {
 }
 
 .modern-icon-btn:hover:not(:disabled) {
-  color: var(--color-text-on-button);
+  color: var(--color-text-on-primary);
   background-color: var(--color-primary);
   border-color: var(--color-primary);
 }
@@ -557,13 +557,13 @@ p {
 .modern-icon-btn--primary {
   background-color: var(--color-primary);
   border-color: var(--color-primary);
-  color: var(--color-text-on-button);
+  color: var(--color-text-on-primary);
 }
 
 .modern-icon-btn--primary:hover:not(:disabled) {
   background-color: var(--skin-primary-bright);
   border-color: var(--skin-primary-bright);
-  color: var(--color-text-on-button);
+  color: var(--color-text-on-primary);
 }
 
 /* Desaturated red fill — mixes 22% neutral gray into the state-err
@@ -572,13 +572,13 @@ p {
 .modern-icon-btn--danger {
   background-color: color-mix(in srgb, var(--color-state-err) 78%, #888888 22%);
   border-color: color-mix(in srgb, var(--color-state-err) 78%, #888888 22%);
-  color: var(--color-text-on-button);
+  color: var(--color-text-on-primary);
 }
 
 .modern-icon-btn--danger:hover:not(:disabled) {
   background-color: color-mix(in srgb, var(--color-state-err) 92%, #888888 8%);
   border-color: color-mix(in srgb, var(--color-state-err) 92%, #888888 8%);
-  color: var(--color-text-on-button);
+  color: var(--color-text-on-primary);
   box-shadow: 0 4px 14px -4px color-mix(in srgb, var(--color-state-err) 40%, transparent);
 }
 
@@ -993,14 +993,14 @@ p {
 
 .modern-btn--primary {
   background-color: var(--color-primary);
-  color: var(--color-text-on-button);
+  color: var(--color-text-on-primary);
   border-color: var(--color-primary);
 }
 
 .modern-btn--primary:hover:not(:disabled) {
   background-color: var(--skin-primary-bright);
   border-color: var(--skin-primary-bright);
-  color: var(--color-text-on-button);
+  color: var(--color-text-on-primary);
   box-shadow: var(--skin-shadow-md);
 }
 

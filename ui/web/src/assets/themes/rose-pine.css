@@ -31,6 +31,7 @@
   --color-text-strong: var(--rp-text);
   --color-text-muted: color-mix(in srgb, var(--rp-text) 12%, var(--rp-subtle));
   --color-text-on-button: var(--rp-base);
+  --color-text-on-primary: var(--rp-base);
   --color-primary: var(--rp-iris);
   --color-border: var(--rp-overlay);
   --color-border-row: var(--rp-highlight-low);

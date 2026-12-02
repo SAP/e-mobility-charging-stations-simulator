@@ -33,6 +33,7 @@ export const TOKEN_CONTRACT = [
   'color-text',
   'color-text-muted',
   'color-text-on-button',
+  'color-text-on-primary',
   'color-text-strong',
   'font-family',
   'font-size-base',
