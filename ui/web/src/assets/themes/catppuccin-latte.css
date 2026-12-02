@@ -28,9 +28,10 @@
   --color-bg-button-hover: color-mix(in srgb, var(--ctp-blue) 67%, transparent);
   --color-text: var(--ctp-subtext1);
   --color-text-strong: var(--ctp-text);
-  --color-text-muted: var(--ctp-overlay1);
+  --color-text-muted: color-mix(in srgb, var(--ctp-text) 62%, var(--ctp-overlay1));
   --color-text-on-button: var(--ctp-base);
-  --color-primary: var(--ctp-blue);
+  /* Darkened so white text on the primary button meets WCAG 1.4.3 */
+  --color-primary: #1559d9;
   --color-border: var(--ctp-crust);
   --color-border-row: var(--ctp-surface0);
   --color-accent: var(--ctp-lavender);

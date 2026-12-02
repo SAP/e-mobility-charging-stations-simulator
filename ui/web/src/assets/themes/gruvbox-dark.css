@@ -29,7 +29,7 @@
   --color-bg-button-hover: color-mix(in srgb, var(--grv-orange) 67%, transparent);
   --color-text: var(--grv-fg1);
   --color-text-strong: var(--grv-fg0);
-  --color-text-muted: var(--grv-fg4);
+  --color-text-muted: color-mix(in srgb, var(--grv-fg0) 8%, var(--grv-fg4));
   --color-text-on-button: var(--grv-bg0);
   --color-primary: var(--grv-orange);
   --color-border: var(--grv-bg1);
@@ -44,7 +44,7 @@
   /* State colors */
   --color-state-ok: var(--grv-green);
   --color-state-warn: var(--grv-yellow);
-  --color-state-err: var(--grv-red);
+  --color-state-err: color-mix(in srgb, var(--grv-red) 55%, #ffffff 45%);
   --color-state-idle: var(--grv-fg4);
 
   color-scheme: dark;

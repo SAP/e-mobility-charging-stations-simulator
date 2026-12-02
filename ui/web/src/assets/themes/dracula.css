@@ -29,7 +29,7 @@
   --color-bg-button-hover: color-mix(in srgb, var(--drac-purple) 67%, transparent);
   --color-text: var(--drac-fg);
   --color-text-strong: var(--drac-fg);
-  --color-text-muted: var(--drac-comment);
+  --color-text-muted: color-mix(in srgb, var(--drac-fg) 38%, var(--drac-comment));
   --color-text-on-button: var(--drac-bg);
   --color-primary: var(--drac-purple);
   --color-border: var(--drac-current);
@@ -44,7 +44,7 @@
   /* State colors */
   --color-state-ok: var(--drac-green);
   --color-state-warn: var(--drac-orange);
-  --color-state-err: var(--drac-red);
+  --color-state-err: color-mix(in srgb, var(--drac-red) 55%, #ffffff 45%);
   --color-state-idle: var(--drac-comment);
 
   color-scheme: dark;

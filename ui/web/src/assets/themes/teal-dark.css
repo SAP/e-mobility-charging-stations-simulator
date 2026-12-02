@@ -29,8 +29,9 @@
   --color-bg-button-hover: color-mix(in srgb, var(--td-teal-dim) 67%, transparent);
   --color-text: var(--td-fg-base);
   --color-text-strong: var(--td-fg-bright);
-  --color-text-muted: var(--td-fg-muted);
-  --color-text-on-button: var(--td-white);
+  --color-text-muted: color-mix(in srgb, var(--td-fg-bright) 22%, var(--td-fg-muted));
+  /* Dark text on the bright teal primary button (WCAG 1.4.3) */
+  --color-text-on-button: var(--td-bg-dark);
   --color-primary: var(--td-teal);
   --color-border: var(--td-bg-raised);
   --color-border-row: var(--td-bg-hover);
@@ -44,7 +45,7 @@
   /* State colors */
   --color-state-ok: var(--td-green);
   --color-state-warn: var(--td-amber);
-  --color-state-err: var(--td-red);
+  --color-state-err: color-mix(in srgb, var(--td-red) 55%, #ffffff 45%);
   --color-state-idle: var(--td-fg-muted);
 
   color-scheme: dark;
