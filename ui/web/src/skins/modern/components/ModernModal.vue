@@ -129,7 +129,7 @@ function handlePointerDown(event: PointerEvent): void {
 }
 
 /**
- * Closes only when the same pointer was pressed and released outside.
+ * Closes only when the same pointer's primary-button gesture starts and ends outside.
  * @param event - Pointer release event
  */
 function handlePointerUp(event: PointerEvent): void {
@@ -140,6 +140,8 @@ function handlePointerUp(event: PointerEvent): void {
   // must not dismiss, nor should clicks on the dialog padding or child gaps.
   if (
     pressedOutside &&
+    event.button === 0 &&
+    event.buttons === 0 &&
     dialog?.open === true &&
     props.closeOnBackdrop &&
     isOutside(event, dialog)

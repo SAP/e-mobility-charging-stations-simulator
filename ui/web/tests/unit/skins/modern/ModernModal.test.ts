@@ -44,7 +44,8 @@ function mountModal (closeOnBackdrop = true) {
  * @param x - Horizontal viewport coordinate
  * @param y - Vertical viewport coordinate
  * @param pointerId - Pointer identifier
- * @param button - Mouse button initiating the gesture
+ * @param button - Button whose state changes in the event
+ * @param buttons - Bitmask of buttons currently pressed
  */
 function pointer (
   target: Element,
@@ -52,9 +53,10 @@ function pointer (
   x: number,
   y: number,
   pointerId = 1,
-  button = 0
+  button = 0,
+  buttons = 0
 ): void {
-  const event = new MouseEvent(type, { bubbles: true, button, clientX: x, clientY: y })
+  const event = new MouseEvent(type, { bubbles: true, button, buttons, clientX: x, clientY: y })
   Object.defineProperty(event, 'pointerId', { value: pointerId })
   target.dispatchEvent(event)
 }
@@ -121,6 +123,56 @@ describe('ModernModal light-dismiss fallback', () => {
     expect(dialog.open).toBe(false)
     expect(wrapper.emitted('close')).toHaveLength(1)
   })
+
+  it.each([
+    { button: 1, buttons: 4 },
+    { button: 2, buttons: 2 },
+  ])('should ignore a chord ending with auxiliary button $button', ({ button, buttons }) => {
+    // Arrange
+    const { dialog, wrapper } = mountModal()
+
+    // Act: intermediate button changes are pointermove events, not new presses.
+    pointer(dialog, 'pointerdown', 50, 150, 1, 0, 1)
+    pointer(dialog, 'pointermove', 50, 150, 1, button, 1 | buttons)
+    pointer(dialog, 'pointermove', 50, 150, 1, 0, buttons)
+    pointer(dialog, 'pointerup', 50, 150, 1, button, 0)
+
+    // Assert
+    expect(dialog.open).toBe(true)
+    expect(wrapper.emitted('close')).toBeUndefined()
+
+    // Act: a later primary gesture must not inherit stale pointer state.
+    pointer(dialog, 'pointerdown', 50, 150, 1, 0, 1)
+    pointer(dialog, 'pointerup', 50, 150, 1, 0, 0)
+
+    // Assert
+    expect(dialog.open).toBe(false)
+    expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+
+  it.each([2, 4])(
+    'should not dismiss on primary release while buttons %s remain pressed',
+    buttons => {
+      // Arrange
+      const { dialog, wrapper } = mountModal()
+
+      // Act: WebKit can report primary pointerup while another button remains down.
+      pointer(dialog, 'pointerdown', 50, 150, 1, 0, 1)
+      pointer(dialog, 'pointerup', 50, 150, 1, 0, buttons)
+
+      // Assert
+      expect(dialog.open).toBe(true)
+      expect(wrapper.emitted('close')).toBeUndefined()
+
+      // Act
+      pointer(dialog, 'pointerdown', 50, 150, 1, 0, 1)
+      pointer(dialog, 'pointerup', 50, 150, 1, 0, 0)
+
+      // Assert
+      expect(dialog.open).toBe(false)
+      expect(wrapper.emitted('close')).toHaveLength(1)
+    }
+  )
 
   it.each([
     ['dialog background', 150, 150],

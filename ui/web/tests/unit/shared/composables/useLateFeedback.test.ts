@@ -196,6 +196,7 @@ describe('useLateFeedback', () => {
   })
 
   it('should keep FIFO results from independent disposed scopes until every modal closes', () => {
+    // Arrange
     const firstDialog = openModal()
     const secondDialog = openModal()
     const received: string[] = []
@@ -208,6 +209,7 @@ describe('useLateFeedback', () => {
       const first = useLateFeedback()
       secondScope.run(() => {
         const second = useLateFeedback()
+        // Act
         first.error('Still inline')
         firstScope.stop()
         first.error('First failed')
@@ -215,12 +217,22 @@ describe('useLateFeedback', () => {
         secondScope.stop()
         second.success('Second succeeded')
         first.success('Third succeeded')
+        // Assert: results remain queued while both modals are open.
         expect(received).toEqual([])
+
+        // Act
         firstDialog.close()
+        // Assert: closing one modal does not release the queue.
         expect(received).toEqual([])
+
+        // Act
         secondDialog.close()
+        // Assert
         expect(received).toEqual(['First failed', 'Second succeeded', 'Third succeeded'])
+
+        // Act
         secondDialog.dispatchEvent(new Event('close'))
+        // Assert: a repeated close event cannot duplicate delivery.
         expect(received).toEqual(['First failed', 'Second succeeded', 'Third succeeded'])
       })
     })
