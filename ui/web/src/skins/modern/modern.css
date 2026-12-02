@@ -359,7 +359,7 @@ p {
   color: var(--color-text-strong);
   font-size: 0.875rem;
   font-weight: 500;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 
 /* Template floats as a small badge on the border between the title
@@ -772,7 +772,7 @@ p {
   color: var(--color-text-strong);
   padding: 0;
   vertical-align: baseline;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 
 .modern-connector__tx-dot {

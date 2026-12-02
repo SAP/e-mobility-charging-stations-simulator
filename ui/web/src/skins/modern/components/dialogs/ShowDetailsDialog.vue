@@ -179,7 +179,7 @@ const close = (): void => {
   font-size: 0.875rem;
   font-weight: 500;
   color: var(--color-text-strong);
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 
 .station-details__table {
@@ -196,7 +196,7 @@ const close = (): void => {
 
 .station-details__table td,
 .station-details__table th[scope='row'] {
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 
 .station-details__table thead th {

@@ -171,7 +171,7 @@ async function handleSave(configurationKey: ConfigurationKey): Promise<void> {
 
 .change-configuration__table td,
 .change-configuration__table th[scope='row'] {
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 
 .change-configuration__table thead th {
