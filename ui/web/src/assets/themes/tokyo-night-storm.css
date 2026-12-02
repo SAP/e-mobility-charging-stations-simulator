@@ -46,6 +46,8 @@
   /* State colors */
   --color-state-ok: var(--tn-green);
   --color-state-warn: var(--tn-amber);
+  /* Palette foreground is too weak for the danger text; white mix matches
+     the skin pill idiom (55% err + 45% white) and stays above 4.5:1 */
   --color-state-err: color-mix(in srgb, var(--tn-red) 55%, #ffffff 45%);
   --color-state-idle: var(--tn-fg-muted);
 

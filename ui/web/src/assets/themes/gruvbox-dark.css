@@ -45,7 +45,7 @@
   /* State colors */
   --color-state-ok: var(--grv-green);
   --color-state-warn: var(--grv-yellow);
-  --color-state-err: color-mix(in srgb, var(--grv-red) 55%, #ffffff 45%);
+  --color-state-err: color-mix(in srgb, var(--grv-red) 55%, var(--grv-fg0));
   --color-state-idle: var(--grv-fg4);
 
   color-scheme: dark;

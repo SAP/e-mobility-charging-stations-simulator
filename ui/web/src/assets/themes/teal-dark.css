@@ -46,7 +46,7 @@
   /* State colors */
   --color-state-ok: var(--td-green);
   --color-state-warn: var(--td-amber);
-  --color-state-err: color-mix(in srgb, var(--td-red) 55%, #ffffff 45%);
+  --color-state-err: color-mix(in srgb, var(--td-red) 55%, var(--td-fg-bright));
   --color-state-idle: var(--td-fg-muted);
 
   color-scheme: dark;

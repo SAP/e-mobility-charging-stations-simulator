@@ -45,7 +45,7 @@
   /* State colors */
   --color-state-ok: var(--drac-green);
   --color-state-warn: var(--drac-orange);
-  --color-state-err: color-mix(in srgb, var(--drac-red) 55%, #ffffff 45%);
+  --color-state-err: color-mix(in srgb, var(--drac-red) 55%, var(--drac-fg));
   --color-state-idle: var(--drac-comment);
 
   color-scheme: dark;

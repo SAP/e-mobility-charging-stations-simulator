@@ -31,8 +31,9 @@
   --color-text-muted: color-mix(in srgb, var(--ctp-text) 62%, var(--ctp-overlay1));
   --color-text-on-button: var(--ctp-base);
   --color-text-on-primary: var(--ctp-base);
-  /* Darkened so white text on the primary button meets WCAG 1.4.3 */
-  --color-primary: #1559d9;
+  /* Darkened with the theme's own text token so white text on the primary
+     button meets WCAG 1.4.3 (base 6.0:1, hover 4.7:1) */
+  --color-primary: color-mix(in srgb, var(--ctp-blue) 40%, var(--ctp-text));
   --color-border: var(--ctp-crust);
   --color-border-row: var(--ctp-surface0);
   --color-accent: var(--ctp-lavender);
