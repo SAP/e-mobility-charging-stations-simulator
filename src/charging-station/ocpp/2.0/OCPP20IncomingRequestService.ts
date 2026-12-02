@@ -4,8 +4,6 @@ import type { ValidateFunction } from 'ajv'
 
 import { secondsToMilliseconds } from 'date-fns'
 
-import type { OCPP20IdTokenEnumType } from '../../../types/index.js'
-
 import { OCPPError } from '../../../exception/index.js'
 import {
   AttributeEnumType,
@@ -72,6 +70,7 @@ import {
   type OCPP20GetVariablesResponse,
   type OCPP20HeartbeatRequest,
   type OCPP20HeartbeatResponse,
+  type OCPP20IdTokenEnumType,
   type OCPP20IdTokenType,
   OCPP20IncomingRequestCommand,
   type OCPP20InstallCertificateRequest,

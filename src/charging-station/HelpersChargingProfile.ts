@@ -49,6 +49,8 @@ import {
   logger,
 } from '../utils/index.js'
 
+type DateLike = Date | number | string
+
 const moduleName = 'HelpersChargingProfile'
 
 interface ChargingProfilesLimit {
@@ -463,7 +465,7 @@ const getChargingProfilesLimit = (
 export const prepareChargingProfileKind = (
   connectorStatus: ConnectorStatus | undefined,
   chargingProfile: ChargingProfile,
-  currentDate: Date | number | string,
+  currentDate: DateLike,
   logPrefix: string
 ): boolean => {
   const chargingProfileId = getChargingProfileId(chargingProfile)
@@ -526,7 +528,7 @@ export const prepareChargingProfileKind = (
  */
 export const canProceedChargingProfile = (
   chargingProfile: ChargingProfile,
-  currentDate: Date | number | string,
+  currentDate: DateLike,
   logPrefix: string
 ): boolean => {
   const chargingProfileId = getChargingProfileId(chargingProfile)
@@ -614,7 +616,7 @@ const canProceedRecurringChargingProfile = (
  */
 const prepareRecurringChargingProfile = (
   chargingProfile: ChargingProfile,
-  currentDate: Date | number | string,
+  currentDate: DateLike,
   logPrefix: string
 ): boolean => {
   const chargingProfileId = getChargingProfileId(chargingProfile)

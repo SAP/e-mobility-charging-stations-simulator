@@ -1,5 +1,3 @@
-import type { OCPPVersion } from 'ui-common'
-
 import {
   buildAuthorizePayload,
   buildStartTransactionPayload,
@@ -10,6 +8,7 @@ import {
   createBrowserWsAdapter,
   isOCPP20x,
   type OCPP16ChargePointErrorCode,
+  type OCPPVersion,
   ProcedureName,
   type RequestPayload,
   type ResponsePayload,

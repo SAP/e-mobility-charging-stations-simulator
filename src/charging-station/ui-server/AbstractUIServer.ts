@@ -1313,7 +1313,7 @@ export abstract class AbstractUIServer {
       return false
     }
     const usernameAndPassword = getUsernameAndPasswordFromAuthorizationToken(
-      `${authorizationProtocol}${Array(((4 - (authorizationProtocol.length % 4)) % 4) + 1).join(
+      `${authorizationProtocol}${new Array(((4 - (authorizationProtocol.length % 4)) % 4) + 1).join(
         '='
       )}`
         .split('.')
@@ -1563,6 +1563,7 @@ const iterateConnectors = function * (data: ChargingStationData): Generator<Conn
   }
 }
 
+type ConnectorGaugeName = 'connector_id' | 'hash_id' | ConnectorOneHotLabel
 type ConnectorOneHotLabel = 'availability' | 'connector_type' | 'error_code' | 'status'
 
 const addConnectorOneHot = (
@@ -1574,8 +1575,8 @@ const addConnectorOneHot = (
   labelName: ConnectorOneHotLabel,
   pick: (cs: ConnectorStatus) => string | undefined
 ): void => {
-  defineGauge<'connector_id' | 'hash_id' | ConnectorOneHotLabel>(registry, {
-    collect (this: Gauge<'connector_id' | 'hash_id' | ConnectorOneHotLabel>) {
+  defineGauge<ConnectorGaugeName>(registry, {
+    collect (this: Gauge<ConnectorGaugeName>) {
       this.reset()
       for (const data of server.listChargingStationData()) {
         for (const entry of iterateConnectors(data)) {

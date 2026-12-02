@@ -29,7 +29,7 @@ export const convertToInt = (value: unknown): number => {
   }
   if (Number.isNaN(changedValue)) {
     // eslint-disable-next-line @typescript-eslint/no-base-to-string
-    throw new Error(`Cannot convert to integer: '${value.toString()}'`)
+    throw new TypeError(`Cannot convert to integer: '${value.toString()}'`)
   }
   return changedValue
 }

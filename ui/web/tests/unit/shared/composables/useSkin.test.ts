@@ -57,7 +57,7 @@ describe('useSkin', () => {
 
   it('should return the available skins exposed by the configured registry', () => {
     const { availableSkins: skinsList } = useSkin()
-    expect(skinsList.length).toBe(2)
+    expect(skinsList).toHaveLength(2)
     expect(skinsList.map(s => s.id).sort()).toEqual(['modern', 'test-fixture'])
   })
 

@@ -1,15 +1,8 @@
-import type { ChargingStation } from '../../../../charging-station/index.js'
-import type { JsonObject } from '../../../../types/index.js'
 import type { OCPPAuthAdapter } from '../interfaces/OCPPAuthService.js'
-import type {
-  AuthConfiguration,
-  AuthorizationResult,
-  AuthRequest,
-  Identifier,
-} from '../types/AuthTypes.js'
 
-import { getConfigurationKey } from '../../../../charging-station/index.js'
+import { type ChargingStation, getConfigurationKey } from '../../../../charging-station/index.js'
 import {
+  type JsonObject,
   type OCPP16AuthorizeRequest,
   type OCPP16AuthorizeResponse,
   OCPP16StandardParametersKey,
@@ -26,9 +19,13 @@ import {
   truncateId,
 } from '../../../../utils/index.js'
 import {
+  type AuthConfiguration,
   AuthContext,
   AuthenticationMethod,
+  type AuthorizationResult,
+  type AuthRequest,
   AuthResultStatus,
+  type Identifier,
   IdentifierType,
   mapOCPP16Status,
   mapToOCPP16Status,

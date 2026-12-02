@@ -688,7 +688,7 @@ describe('Dialogs', () => {
       expect(values).toContain(OCPP16ChargePointStatus.FAULTED)
       expect(values).toContain(OCPP16ChargePointStatus.CHARGING)
       // OCPP 1.6 has more statuses than 2.0.x
-      expect(values.length).toBe(Object.values(OCPP16ChargePointStatus).length)
+      expect(values).toHaveLength(Object.values(OCPP16ChargePointStatus).length)
     })
 
     it('should render OCPP 2.0.x status options for OCPP 2.0.1 station', () => {
@@ -698,7 +698,7 @@ describe('Dialogs', () => {
       expect(values).toContain(OCPP20ConnectorStatusEnumType.AVAILABLE)
       expect(values).toContain(OCPP20ConnectorStatusEnumType.FAULTED)
       // OCPP 2.0.x has fewer statuses than 1.6
-      expect(values.length).toBe(Object.values(OCPP20ConnectorStatusEnumType).length)
+      expect(values).toHaveLength(Object.values(OCPP20ConnectorStatusEnumType).length)
     })
 
     it('should call setConnectorStatus and close on submit', async () => {

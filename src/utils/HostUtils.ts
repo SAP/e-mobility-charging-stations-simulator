@@ -126,7 +126,7 @@ const expandIPv6 = (address: string): string[] | undefined => {
   if ((sections.length === 1 && missingGroups !== 0) || missingGroups < 0) {
     return undefined
   }
-  const groups = [...head, ...Array<string>(missingGroups).fill('0'), ...tail]
+  const groups = [...head, ...new Array<string>(missingGroups).fill('0'), ...tail]
   if (groups.length !== 8) {
     return undefined
   }

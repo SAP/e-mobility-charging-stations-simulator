@@ -21,13 +21,12 @@
  * whether the Energy measurand is emitted.
  */
 
-import type { MeterValue, SampledValue, SampledValueTemplate } from '../../types/index.js'
-import type { CoherentSample, ComputeSampleOptions } from './CoherentSampleComputer.js'
 import type { CoherentSession, ICoherentContext } from './types.js'
 
 import {
   type ConnectorStatus,
   CurrentType,
+  type MeterValue,
   MeterValueContext,
   MeterValueLocation,
   MeterValueMeasurand,
@@ -37,6 +36,8 @@ import {
   OCPP16MeterValueMeasurand,
   OCPP20MeasurandEnumType,
   OCPPVersion,
+  type SampledValue,
+  type SampledValueTemplate,
 } from '../../types/index.js'
 import {
   Constants,
@@ -51,7 +52,9 @@ import {
   advanceConnectorEnergyRegister,
   advanceStationEnergyRegister,
   advanceTransactionEnergyRegister,
+  type CoherentSample,
   computeCoherentSampleAtTime,
+  type ComputeSampleOptions,
   consumePendingSharedEnergy,
   getCoherentSampleSnapshot,
   recordPendingSharedEnergy,

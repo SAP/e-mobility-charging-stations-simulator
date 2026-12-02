@@ -292,7 +292,7 @@ export const convertToDate = (
   if (typeof value === 'string' || typeof value === 'number') {
     const valueToDate = new Date(value)
     if (Number.isNaN(valueToDate.getTime())) {
-      throw new Error(`Cannot convert to date: '${value.toString()}'`)
+      throw new TypeError(`Cannot convert to date: '${value.toString()}'`)
     }
     return valueToDate
   }
@@ -315,7 +315,7 @@ export const convertToInt = (value: unknown): number => {
   }
   if (Number.isNaN(changedValue)) {
     // eslint-disable-next-line @typescript-eslint/no-base-to-string
-    throw new Error(`Cannot convert to integer: '${value.toString()}'`)
+    throw new TypeError(`Cannot convert to integer: '${value.toString()}'`)
   }
   return changedValue
 }
@@ -338,7 +338,7 @@ export const convertToFloat = (value: unknown): number => {
   }
   if (Number.isNaN(changedValue)) {
     // eslint-disable-next-line @typescript-eslint/no-base-to-string
-    throw new Error(`Cannot convert to float: '${value.toString()}'`)
+    throw new TypeError(`Cannot convert to float: '${value.toString()}'`)
   }
   return changedValue
 }

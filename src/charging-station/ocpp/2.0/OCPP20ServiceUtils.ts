@@ -1900,7 +1900,7 @@ export class OCPP20ServiceUtils {
    * OCPP 2.0.1 Incoming Request Service validator configurations
    * @returns Array of validator configuration tuples
    */
-  public static createIncomingRequestPayloadConfigs = (): [
+  public static readonly createIncomingRequestPayloadConfigs = (): [
     OCPP20IncomingRequestCommand,
     { schemaPath: string }
   ][] => createPayloadConfigs(OCPP20ServiceUtils.incomingRequestSchemaNames, 'Request.json')
@@ -1909,7 +1909,7 @@ export class OCPP20ServiceUtils {
    * Configuration for OCPP 2.0.1 Incoming Request Response validators
    * @returns Array of validator configuration tuples
    */
-  public static createIncomingRequestResponsePayloadConfigs = (): [
+  public static readonly createIncomingRequestResponsePayloadConfigs = (): [
     OCPP20IncomingRequestCommand,
     { schemaPath: string }
   ][] => createPayloadConfigs(OCPP20ServiceUtils.incomingRequestSchemaNames, 'Response.json')
@@ -1920,7 +1920,7 @@ export class OCPP20ServiceUtils {
    * @param methodName - Name of the method/command
    * @returns Factory options object for OCPP 2.0.1 validators
    */
-  public static createPayloadOptions = (moduleName: string, methodName: string) =>
+  public static readonly createPayloadOptions = (moduleName: string, methodName: string) =>
     PayloadValidatorOptions(
       OCPPVersion.VERSION_201,
       `${OCPP_SCHEMA_SUBDIR}/2.0`,
@@ -1932,7 +1932,7 @@ export class OCPP20ServiceUtils {
    * OCPP 2.0.1 Request Service validator configurations
    * @returns Array of validator configuration tuples
    */
-  public static createRequestPayloadConfigs = (): [
+  public static readonly createRequestPayloadConfigs = (): [
     OCPP20RequestCommand,
     { schemaPath: string }
   ][] => createPayloadConfigs(OCPP20ServiceUtils.outgoingRequestSchemaNames, 'Request.json')
@@ -1941,7 +1941,7 @@ export class OCPP20ServiceUtils {
    * OCPP 2.0.1 Response Service validator configurations
    * @returns Array of validator configuration tuples
    */
-  public static createResponsePayloadConfigs = (): [
+  public static readonly createResponsePayloadConfigs = (): [
     OCPP20RequestCommand,
     { schemaPath: string }
   ][] => createPayloadConfigs(OCPP20ServiceUtils.outgoingRequestSchemaNames, 'Response.json')

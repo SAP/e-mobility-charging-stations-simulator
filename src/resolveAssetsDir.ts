@@ -89,7 +89,7 @@ export function resolveAssetsDir (): string {
   if (!override) {
     if (cachedSelection !== undefined) {
       cachedSelection = undefined
-      setEnvironmentData(ASSETS_DIR_SELECTION_KEY, undefined)
+      setEnvironmentData(ASSETS_DIR_SELECTION_KEY)
     }
     return DEFAULT_ASSETS_DIR
   }
@@ -102,7 +102,7 @@ export function resolveAssetsDir (): string {
   }
   if (cachedSelection !== undefined) {
     cachedSelection = undefined
-    setEnvironmentData(ASSETS_DIR_SELECTION_KEY, undefined)
+    setEnvironmentData(ASSETS_DIR_SELECTION_KEY)
   }
   const dir = cwd === undefined ? override : resolve(cwd, override)
   assertAssetsDir(override, dir)

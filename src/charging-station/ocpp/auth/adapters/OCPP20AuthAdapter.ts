@@ -1,33 +1,29 @@
-import type {
-  AdditionalInfoType,
-  JsonObject,
-  OCPP20AuthorizeRequest,
-  OCPP20AuthorizeResponse,
-  RequestStartStopStatusEnumType,
-} from '../../../../types/index.js'
 import type { ChargingStation } from '../../../index.js'
 import type { OCPPAuthAdapter } from '../interfaces/OCPPAuthService.js'
-import type {
-  AuthConfiguration,
-  AuthorizationResult,
-  AuthRequest,
-  Identifier,
-} from '../types/AuthTypes.js'
 
 import { OCPP20ServiceUtils } from '../../2.0/OCPP20ServiceUtils.js'
 import {
+  type AdditionalInfoType,
+  type JsonObject,
+  type OCPP20AuthorizeRequest,
+  type OCPP20AuthorizeResponse,
   OCPP20ComponentName,
   OCPP20IdTokenEnumType,
   type OCPP20IdTokenType,
   OCPP20RequestCommand,
   OCPP20RequiredVariableName,
   OCPPVersion,
+  type RequestStartStopStatusEnumType,
 } from '../../../../types/index.js'
 import { getErrorMessage, isEmpty, logger, truncateId } from '../../../../utils/index.js'
 import {
+  type AuthConfiguration,
   AuthContext,
   AuthenticationMethod,
+  type AuthorizationResult,
+  type AuthRequest,
   AuthResultStatus,
+  type Identifier,
   IdentifierType,
   mapOCPP20AuthorizationStatus,
   mapOCPP20TokenType,

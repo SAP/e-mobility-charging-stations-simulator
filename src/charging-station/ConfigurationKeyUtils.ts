@@ -163,7 +163,8 @@ export const isSupervisionOcppKeyActive = (
  */
 export const isSupportedSupervisionUrl = (value: string): boolean =>
   // eslint-disable-next-line no-control-regex -- control characters are rejected on purpose
-  !/[\s\u0000-\u001F\u007F]/.test(value) && SupervisionUrlSchema.safeParse(value).success
+  !/[\s\u0000-\u0008\u000E-\u001F\u007F]/.test(value) &&
+  SupervisionUrlSchema.safeParse(value).success
 
 export const warnOnOCPP16TemplateKeys = (chargingStation: ChargingStation): void => {
   const version = chargingStation.stationInfo?.ocppVersion

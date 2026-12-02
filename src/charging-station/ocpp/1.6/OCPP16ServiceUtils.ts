@@ -504,7 +504,7 @@ export class OCPP16ServiceUtils {
    * @param isOperationCurrent - Optional operation-ownership guard for post-await mutation
    * @returns Accepted or scheduled availability change response
    */
-  public static changeAvailability = async (
+  public static readonly changeAvailability = async (
     chargingStation: ChargingStation,
     connectorIds: number[],
     chargePointStatus: OCPP16ChargePointStatus,
@@ -571,7 +571,7 @@ export class OCPP16ServiceUtils {
    * @param chargingProfiles - Array of charging profiles to filter
    * @returns Whether any charging profiles were cleared
    */
-  public static clearChargingProfiles = (
+  public static readonly clearChargingProfiles = (
     chargingStation: ChargingStation,
     commandPayload: OCPP16ClearChargingProfileRequest,
     chargingProfiles: OCPP16ChargingProfile[] | undefined
@@ -612,7 +612,7 @@ export class OCPP16ServiceUtils {
    * @param compositeInterval - Time interval for the composite schedule
    * @returns Composed charging schedule or undefined if both inputs are null
    */
-  public static composeChargingSchedules = (
+  public static readonly composeChargingSchedules = (
     chargingScheduleHigher: OCPP16ChargingSchedule | undefined,
     chargingScheduleLower: OCPP16ChargingSchedule | undefined,
     compositeInterval: Interval
@@ -818,7 +818,7 @@ export class OCPP16ServiceUtils {
    * OCPP 1.6 Incoming Request Service validator configurations
    * @returns Array of validator configuration tuples
    */
-  public static createIncomingRequestPayloadConfigs = (): [
+  public static readonly createIncomingRequestPayloadConfigs = (): [
     OCPP16IncomingRequestCommand,
     { schemaPath: string }
   ][] => createPayloadConfigs(OCPP16ServiceUtils.incomingRequestSchemaNames, '.json')
@@ -827,7 +827,7 @@ export class OCPP16ServiceUtils {
    * OCPP 1.6 Incoming Request Response Service validator configurations
    * @returns Array of validator configuration tuples
    */
-  public static createIncomingRequestResponsePayloadConfigs = (): [
+  public static readonly createIncomingRequestResponsePayloadConfigs = (): [
     OCPP16IncomingRequestCommand,
     { schemaPath: string }
   ][] => createPayloadConfigs(OCPP16ServiceUtils.incomingRequestSchemaNames, 'Response.json')
@@ -838,7 +838,7 @@ export class OCPP16ServiceUtils {
    * @param methodName - Name of the method/command
    * @returns Factory options object for OCPP 1.6 validators
    */
-  public static createPayloadOptions = (moduleName: string, methodName: string) =>
+  public static readonly createPayloadOptions = (moduleName: string, methodName: string) =>
     PayloadValidatorOptions(
       OCPPVersion.VERSION_16,
       `${OCPP_SCHEMA_SUBDIR}/1.6`,
@@ -850,7 +850,7 @@ export class OCPP16ServiceUtils {
    * OCPP 1.6 Request Service validator configurations
    * @returns Array of validator configuration tuples
    */
-  public static createRequestPayloadConfigs = (): [
+  public static readonly createRequestPayloadConfigs = (): [
     OCPP16RequestCommand,
     { schemaPath: string }
   ][] => createPayloadConfigs(OCPP16ServiceUtils.outgoingRequestSchemaNames, '.json')
@@ -859,7 +859,7 @@ export class OCPP16ServiceUtils {
    * OCPP 1.6 Response Service validator configurations
    * @returns Array of validator configuration tuples
    */
-  public static createResponsePayloadConfigs = (): [
+  public static readonly createResponsePayloadConfigs = (): [
     OCPP16RequestCommand,
     { schemaPath: string }
   ][] => createPayloadConfigs(OCPP16ServiceUtils.outgoingRequestSchemaNames, 'Response.json')
@@ -883,7 +883,7 @@ export class OCPP16ServiceUtils {
    * @param idTag - RFID tag to match against the reservation
    * @returns Whether a valid reservation exists for the idTag
    */
-  public static hasReservation = (
+  public static readonly hasReservation = (
     chargingStation: ChargingStation,
     connectorId: number,
     idTag: string
@@ -962,7 +962,7 @@ export class OCPP16ServiceUtils {
    * @param connectorId - Connector identifier with the active transaction
    * @returns Accepted or rejected generic response
    */
-  public static remoteStopTransaction = async (
+  public static readonly remoteStopTransaction = async (
     chargingStation: ChargingStation,
     connectorId: number
   ): Promise<GenericResponse> => {
