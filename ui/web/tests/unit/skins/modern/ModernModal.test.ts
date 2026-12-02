@@ -44,9 +44,17 @@ function mountModal (closeOnBackdrop = true) {
  * @param x - Horizontal viewport coordinate
  * @param y - Vertical viewport coordinate
  * @param pointerId - Pointer identifier
+ * @param button - Mouse button initiating the gesture
  */
-function pointer (target: Element, type: string, x: number, y: number, pointerId = 1): void {
-  const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y })
+function pointer (
+  target: Element,
+  type: string,
+  x: number,
+  y: number,
+  pointerId = 1,
+  button = 0
+): void {
+  const event = new MouseEvent(type, { bubbles: true, button, clientX: x, clientY: y })
   Object.defineProperty(event, 'pointerId', { value: pointerId })
   target.dispatchEvent(event)
 }
@@ -90,6 +98,25 @@ describe('ModernModal light-dismiss fallback', () => {
     const { dialog, wrapper } = mountModal()
     pointer(dialog, 'pointerdown', 50, 150)
     pointer(dialog, 'pointerup', 50, 150)
+    pointer(dialog, 'pointerup', 50, 150)
+    expect(dialog.open).toBe(false)
+    expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+
+  it.each([1, 2])('should not dismiss for pointer button %s', button => {
+    // Arrange
+    const { dialog, wrapper } = mountModal()
+
+    // Act
+    pointer(dialog, 'pointerdown', 50, 150, 1, button)
+    pointer(dialog, 'pointerup', 50, 150, 1, button)
+
+    // Assert
+    expect(dialog.open).toBe(true)
+    expect(wrapper.emitted('close')).toBeUndefined()
+
+    // A later primary-button gesture must still dismiss normally.
+    pointer(dialog, 'pointerdown', 50, 150)
     pointer(dialog, 'pointerup', 50, 150)
     expect(dialog.open).toBe(false)
     expect(wrapper.emitted('close')).toHaveLength(1)

@@ -87,13 +87,14 @@ beforeEach(() => {
 
 // Each dialog owns its own scope: disposing one must not switch another's feedback to toasts.
 describe('useLateFeedback', () => {
-  afterEach(() => {
+  afterEach(async () => {
     for (const scope of scopes) scope.stop()
     scopes.length = 0
     for (const ownerDocument of documents) {
       for (const dialog of ownerDocument.querySelectorAll('dialog')) dialog.close()
       ownerDocument.body.replaceChildren()
     }
+    await Promise.resolve()
     documents.splice(1)
     modalDialogs.clear()
     for (const key of ['close', 'showModal'] as const) {
@@ -243,6 +244,73 @@ describe('useLateFeedback', () => {
       expect(toastMock.success.mock.calls).toEqual([['First result'], ['Second result']])
       dialog.dispatchEvent(new Event('close'))
       expect(toastMock.success).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  it.each(['error', 'success'] as const)(
+    'should deliver queued %s feedback after a modal is closed and detached',
+    async method => {
+      // Arrange
+      const dialog = openModal()
+      const scope = effectScope()
+      scopes.push(scope)
+      const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect')
+      await scope.run(async () => {
+        const feedback = useLateFeedback()
+        scope.stop()
+        feedback[method]('Result after footer dismissal')
+        expect(toastMock[method]).not.toHaveBeenCalled()
+        vi.spyOn(dialog, 'close').mockImplementation(() => {
+          dialog.removeAttribute('open')
+          modalDialogs.delete(dialog)
+        })
+
+        // Act: footer dismissal removes the node before the native close task.
+        dialog.close()
+        dialog.remove()
+        await Promise.resolve()
+
+        // Assert
+        expect(toastMock[method]).toHaveBeenCalledExactlyOnceWith('Result after footer dismissal')
+        expect(disconnect).toHaveBeenCalledTimes(1)
+        dialog.dispatchEvent(new Event('close'))
+        await Promise.resolve()
+        expect(toastMock[method]).toHaveBeenCalledTimes(1)
+      })
+    }
+  )
+
+  it('should retain queued results while a replacement modal survives removal', async () => {
+    // Arrange
+    const firstDialog = openModal()
+    const secondDialog = openModal()
+    const scope = effectScope()
+    scopes.push(scope)
+    await scope.run(async () => {
+      const feedback = useLateFeedback()
+      scope.stop()
+      feedback.success('First result')
+      feedback.success('Second result')
+      vi.spyOn(firstDialog, 'close').mockImplementation(() => {
+        firstDialog.removeAttribute('open')
+        modalDialogs.delete(firstDialog)
+      })
+
+      // Act
+      firstDialog.close()
+      firstDialog.remove()
+      await Promise.resolve()
+
+      // Assert: another modal still blocks the notifications.
+      expect(toastMock.success).not.toHaveBeenCalled()
+
+      // Act
+      secondDialog.close()
+      secondDialog.remove()
+      await Promise.resolve()
+
+      // Assert
+      expect(toastMock.success.mock.calls).toEqual([['First result'], ['Second result']])
     })
   })
 

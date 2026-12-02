@@ -91,12 +91,16 @@ function notifyAfterModals (
   const notifications: LateNotification[] = [{ message, method, toast }]
   const flush = (): void => {
     if (ownerDocument.querySelector('dialog:modal') != null) return
+    observer.disconnect()
     ownerDocument.removeEventListener('close', flush, true)
     pendingNotifications.delete(ownerDocument)
     for (const notification of notifications) {
       notification.toast[notification.method](escapeToastMessage(notification.message))
     }
   }
+  // Teardown can detach a dialog before its queued native close event reaches document.
+  const observer = new MutationObserver(flush)
+  observer.observe(ownerDocument, { childList: true, subtree: true })
   pendingNotifications.set(ownerDocument, { flush, notifications })
   ownerDocument.addEventListener('close', flush, true)
 }

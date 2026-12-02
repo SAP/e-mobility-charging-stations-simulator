@@ -123,7 +123,7 @@ function handleNativeClose(): void {
 function handlePointerDown(event: PointerEvent): void {
   const dialog = dialogEl.value
   pressedOutsidePointer =
-    dialog?.open === true && props.closeOnBackdrop && isOutside(event, dialog)
+    event.button === 0 && dialog?.open === true && props.closeOnBackdrop && isOutside(event, dialog)
       ? event.pointerId
       : null
 }
