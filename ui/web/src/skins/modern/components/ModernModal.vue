@@ -138,7 +138,12 @@ function handlePointerUp(event: PointerEvent): void {
   const dialog = dialogEl.value
   // Both ends must be outside: selecting text and releasing on the backdrop
   // must not dismiss, nor should clicks on the dialog padding or child gaps.
-  if (pressedOutside && dialog?.open === true && props.closeOnBackdrop && isOutside(event, dialog)) {
+  if (
+    pressedOutside &&
+    dialog?.open === true &&
+    props.closeOnBackdrop &&
+    isOutside(event, dialog)
+  ) {
     dialog.close()
   }
 }
