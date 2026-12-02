@@ -16,8 +16,10 @@ import ocpp.v201
 import websockets
 from ocpp.exceptions import InternalError, OCPPError
 from ocpp.routing import on
+from ocpp.v201 import datatypes
 from ocpp.v201.enums import (
     Action,
+    AttributeEnumType,
     AuthorizationStatusEnumType,
     CancelReservationStatusEnumType,
     CertificateSignedStatusEnumType,
@@ -32,12 +34,17 @@ from ocpp.v201.enums import (
     GetCertificateIdUseEnumType,
     GetCertificateStatusEnumType,
     GetInstalledCertificateStatusEnumType,
+    HashAlgorithmEnumType,
+    IdTokenEnumType,
     InstallCertificateStatusEnumType,
     InstallCertificateUseEnumType,
     Iso15118EVCertificateStatusEnumType,
     LogEnumType,
     LogStatusEnumType,
     MessageTriggerEnumType,
+    OCPPInterfaceEnumType,
+    OCPPTransportEnumType,
+    OCPPVersionEnumType,
     OperationalStatusEnumType,
     RegistrationStatusEnumType,
     ReportBaseEnumType,
@@ -78,7 +85,7 @@ DEFAULT_EVSE_ID = 1
 DEFAULT_CONNECTOR_ID = 1
 DEFAULT_OCPP_CSMS_URL = "ws://127.0.0.1:9000"
 DEFAULT_TEST_TOKEN = "test_token"  # noqa: S105
-DEFAULT_TOKEN_TYPE = "ISO14443"  # noqa: S105
+DEFAULT_TOKEN_TYPE = IdTokenEnumType.iso14443
 DEFAULT_VENDOR_ID = "TestVendor"
 DEFAULT_FIRMWARE_URL = "https://example.com/firmware/v2.0.bin"
 DEFAULT_LOG_URL = "https://example.com/logs"
@@ -267,20 +274,20 @@ class ChargePoint(ocpp.v201.ChargePoint):
                 return AuthorizationStatusEnumType.not_at_this_time
         return self._auth_config.default_status
 
-    def _build_id_token_info(self, token_id: str) -> dict:
-        """Build id_token_info dict with optional groupIdToken and cacheExpiry."""
+    def _build_id_token_info(self, token_id: str) -> datatypes.IdTokenInfoType:
+        """Build id_token_info with optional groupIdToken and cacheExpiry."""
         status = self._resolve_auth_status(token_id)
-        id_token_info: dict = {"status": status}
+        id_token_info = datatypes.IdTokenInfoType(status=status)
         if self._auth_config.auth_group_id is not None:
-            id_token_info["group_id_token"] = {
-                "id_token": self._auth_config.auth_group_id,
-                "type": "Central",
-            }
+            id_token_info.group_id_token = datatypes.IdTokenType(
+                id_token=self._auth_config.auth_group_id,
+                type=IdTokenEnumType.central,
+            )
         if self._auth_config.auth_cache_expiry is not None:
             expiry = datetime.now(timezone.utc) + timedelta(
                 seconds=self._auth_config.auth_cache_expiry
             )
-            id_token_info["cache_expiry_date_time"] = expiry.isoformat()
+            id_token_info.cache_expiry_date_time = expiry.isoformat()
         return id_token_info
 
     # --- Incoming message handlers (CS → CSMS) ---
@@ -324,9 +331,7 @@ class ChargePoint(ocpp.v201.ChargePoint):
         token_id = id_token.get("id_token", "")
         id_token_info = self._build_id_token_info(token_id)
 
-        logger.info(
-            "Authorization status for %s: %s", token_id, id_token_info["status"]
-        )
+        logger.info("Authorization status for %s: %s", token_id, id_token_info.status)
         return ocpp.v201.call_result.Authorize(id_token_info=id_token_info)
 
     @on(Action.transaction_event)
@@ -358,7 +363,7 @@ class ChargePoint(ocpp.v201.ChargePoint):
                 logger.info(
                     "Transaction start auth status for %s: %s",
                     token_id,
-                    id_token_info["status"],
+                    id_token_info.status,
                 )
                 if meter_value is not None:
                     _log_signed_meter_values(meter_value)
@@ -475,7 +480,7 @@ class ChargePoint(ocpp.v201.ChargePoint):
         )
 
     async def _send_get_variables(self):
-        data = (
+        raw_data = (
             self._get_variables_data
             if self._get_variables_data is not None
             else [
@@ -485,12 +490,14 @@ class ChargePoint(ocpp.v201.ChargePoint):
                 }
             ]
         )
-        request = ocpp.v201.call.GetVariables(get_variable_data=data)
+        request = ocpp.v201.call.GetVariables(
+            get_variable_data=[_to_get_variable_data(entry) for entry in raw_data]
+        )
         await self.call(request, suppress=False)
         logger.info("%s response received", Action.get_variables)
 
     async def _send_set_variables(self):
-        data = (
+        raw_data = (
             self._set_variables_data
             if self._set_variables_data is not None
             else [
@@ -501,13 +508,17 @@ class ChargePoint(ocpp.v201.ChargePoint):
                 }
             ]
         )
-        request = ocpp.v201.call.SetVariables(set_variable_data=data)
+        request = ocpp.v201.call.SetVariables(
+            set_variable_data=[_to_set_variable_data(entry) for entry in raw_data]
+        )
         await self.call(request, suppress=False)
         logger.info("%s response received", Action.set_variables)
 
     async def _send_request_start_transaction(self):
         request = ocpp.v201.call.RequestStartTransaction(
-            id_token={"id_token": DEFAULT_TEST_TOKEN, "type": DEFAULT_TOKEN_TYPE},
+            id_token=datatypes.IdTokenType(
+                id_token=DEFAULT_TEST_TOKEN, type=DEFAULT_TOKEN_TYPE
+            ),
             evse_id=DEFAULT_EVSE_ID,
             remote_start_id=_random_request_id(),
         )
@@ -535,12 +546,12 @@ class ChargePoint(ocpp.v201.ChargePoint):
     async def _send_send_local_list(self):
         tokens = self._local_list_tokens or [DEFAULT_TEST_TOKEN]
         local_authorization_list = [
-            {
-                "id_token": {"id_token": token, "type": DEFAULT_TOKEN_TYPE},
-                "id_token_info": {
-                    "status": AuthorizationStatusEnumType.accepted,
-                },
-            }
+            datatypes.AuthorizationData(
+                id_token=datatypes.IdTokenType(id_token=token, type=DEFAULT_TOKEN_TYPE),
+                id_token_info=datatypes.IdTokenInfoType(
+                    status=AuthorizationStatusEnumType.accepted
+                ),
+            )
             for token in tokens
         ]
         request = ocpp.v201.call.SendLocalList(
@@ -616,12 +627,12 @@ class ChargePoint(ocpp.v201.ChargePoint):
 
     async def _send_delete_certificate(self):
         request = ocpp.v201.call.DeleteCertificate(
-            certificate_hash_data={
-                "hash_algorithm": "SHA256",
-                "issuer_name_hash": "mock_issuer_name_hash",
-                "issuer_key_hash": "mock_issuer_key_hash",
-                "serial_number": "mock_serial_number",
-            }
+            certificate_hash_data=datatypes.CertificateHashDataType(
+                hash_algorithm=HashAlgorithmEnumType.sha256,
+                issuer_name_hash="mock_issuer_name_hash",
+                issuer_key_hash="mock_issuer_key_hash",
+                serial_number="mock_serial_number",
+            )
         )
         await self._call_and_log(
             request,
@@ -650,7 +661,7 @@ class ChargePoint(ocpp.v201.ChargePoint):
 
     async def _send_get_log(self):
         request = ocpp.v201.call.GetLog(
-            log={"remote_location": DEFAULT_LOG_URL},
+            log=datatypes.LogParametersType(remote_location=DEFAULT_LOG_URL),
             log_type=LogEnumType.diagnostics_log,
             request_id=_random_request_id(),
         )
@@ -686,14 +697,14 @@ class ChargePoint(ocpp.v201.ChargePoint):
     async def _send_set_network_profile(self):
         request = ocpp.v201.call.SetNetworkProfile(
             configuration_slot=DEFAULT_CONFIG_SLOT,
-            connection_data={
-                "ocpp_version": "OCPP20",
-                "ocpp_transport": "JSON",
-                "ocpp_csms_url": DEFAULT_OCPP_CSMS_URL,
-                "message_timeout": DEFAULT_MESSAGE_TIMEOUT_SECONDS,
-                "security_profile": DEFAULT_SECURITY_PROFILE,
-                "ocpp_interface": "Wired0",
-            },
+            connection_data=datatypes.NetworkConnectionProfileType(
+                ocpp_version=OCPPVersionEnumType.ocpp20,
+                ocpp_transport=OCPPTransportEnumType.json,
+                ocpp_csms_url=DEFAULT_OCPP_CSMS_URL,
+                message_timeout=DEFAULT_MESSAGE_TIMEOUT_SECONDS,
+                security_profile=DEFAULT_SECURITY_PROFILE,
+                ocpp_interface=OCPPInterfaceEnumType.wired0,
+            ),
         )
         await self._call_and_log(
             request,
@@ -704,10 +715,10 @@ class ChargePoint(ocpp.v201.ChargePoint):
     async def _send_update_firmware(self):
         request = ocpp.v201.call.UpdateFirmware(
             request_id=_random_request_id(),
-            firmware={
-                "location": DEFAULT_FIRMWARE_URL,
-                "retrieve_date_time": datetime.now(timezone.utc).isoformat(),
-            },
+            firmware=datatypes.FirmwareType(
+                location=DEFAULT_FIRMWARE_URL,
+                retrieve_date_time=datetime.now(timezone.utc).isoformat(),
+            ),
         )
         await self._call_and_log(
             request, Action.update_firmware, UpdateFirmwareStatusEnumType.accepted
@@ -720,7 +731,9 @@ class ChargePoint(ocpp.v201.ChargePoint):
         request = ocpp.v201.call.ReserveNow(
             id=self._reservation_id,
             expiry_date_time=expiry_date_time.isoformat(),
-            id_token={"id_token": self._reserve_id_token, "type": DEFAULT_TOKEN_TYPE},
+            id_token=datatypes.IdTokenType(
+                id_token=self._reserve_id_token, type=DEFAULT_TOKEN_TYPE
+            ),
             evse_id=self._reserve_evse_id,
         )
         await self._call_and_log(
@@ -867,6 +880,55 @@ async def on_connect(
 
 def _parse_commands(commands_str: str) -> list[tuple[Action, float]]:
     return parse_commands(commands_str, Action)
+
+
+def _build_component(entry: dict) -> datatypes.ComponentType:
+    """Build a ComponentType from a raw dict, converting nested evse if present."""
+    component = dict(entry)
+    if isinstance(component.get("evse"), dict):
+        component["evse"] = datatypes.EVSEType(**component["evse"])
+    return datatypes.ComponentType(**component)
+
+
+def _build_variable(entry: dict) -> datatypes.VariableType:
+    """Build a VariableType from a raw dict."""
+    return datatypes.VariableType(**entry)
+
+
+def _build_attribute_type(raw: object) -> AttributeEnumType | None:
+    """Normalize a raw attribute_type into the enum, or None if absent."""
+    if raw is None:
+        return None
+    if isinstance(raw, AttributeEnumType):
+        return raw
+    return AttributeEnumType(raw)  # type: ignore[arg-type]
+
+
+def _to_get_variable_data(entry: dict) -> datatypes.GetVariableDataType:
+    """Convert a raw get-variable entry into its dataclass form."""
+    data = dict(entry)
+    component = _build_component(data.pop("component"))
+    variable = _build_variable(data.pop("variable"))
+    attribute_type = _build_attribute_type(data.pop("attribute_type", None))
+    return datatypes.GetVariableDataType(
+        component=component,
+        variable=variable,
+        attribute_type=attribute_type,
+    )
+
+
+def _to_set_variable_data(entry: dict) -> datatypes.SetVariableDataType:
+    """Convert a raw set-variable entry into its dataclass form."""
+    data = dict(entry)
+    component = _build_component(data.pop("component"))
+    variable = _build_variable(data.pop("variable"))
+    attribute_type = _build_attribute_type(data.pop("attribute_type", None))
+    return datatypes.SetVariableDataType(
+        attribute_value=data.pop("attribute_value"),
+        component=component,
+        variable=variable,
+        attribute_type=attribute_type,
+    )
 
 
 def _parse_variable_specs(specs_str: str, require_value: bool = False) -> list[dict]:

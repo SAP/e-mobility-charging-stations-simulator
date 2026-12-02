@@ -123,10 +123,10 @@ def offline_charge_point(mock_connection):
 
 
 @pytest.fixture
-def command_charge_point(mock_connection):
+def command_charge_point(mock_connection, monkeypatch):
     """Create a ChargePoint with self.call mocked as AsyncMock."""
     cp = ChargePoint(mock_connection)
-    cp.call = AsyncMock()
+    monkeypatch.setattr(cp, "call", AsyncMock())
     return cp
 
 
@@ -541,23 +541,23 @@ class TestAuthorizeHandler:
 
     async def test_normal_mode_accepts(self, charge_point):
         response = await charge_point.on_authorize(id_tag="any_token")
-        assert response.id_tag_info["status"] == AuthorizationStatus.accepted
+        assert response.id_tag_info.status == AuthorizationStatus.accepted
 
     async def test_whitelist_accepts_valid(self, whitelist_charge_point):
         response = await whitelist_charge_point.on_authorize(id_tag=TEST_VALID_TOKEN)
-        assert response.id_tag_info["status"] == AuthorizationStatus.accepted
+        assert response.id_tag_info.status == AuthorizationStatus.accepted
 
     async def test_whitelist_blocks_unknown(self, whitelist_charge_point):
         response = await whitelist_charge_point.on_authorize(id_tag="stranger")
-        assert response.id_tag_info["status"] == AuthorizationStatus.blocked
+        assert response.id_tag_info.status == AuthorizationStatus.blocked
 
     async def test_blacklist_blocks_blacklisted(self, blacklist_charge_point):
         response = await blacklist_charge_point.on_authorize(id_tag=TEST_BLOCKED_TOKEN)
-        assert response.id_tag_info["status"] == AuthorizationStatus.blocked
+        assert response.id_tag_info.status == AuthorizationStatus.blocked
 
     async def test_blacklist_accepts_unlisted(self, blacklist_charge_point):
         response = await blacklist_charge_point.on_authorize(id_tag="unlisted_token")
-        assert response.id_tag_info["status"] == AuthorizationStatus.accepted
+        assert response.id_tag_info.status == AuthorizationStatus.accepted
 
     async def test_offline_raises_internal_error(self, offline_charge_point):
         from ocpp.exceptions import InternalError
@@ -578,11 +578,11 @@ class TestAuthorizeHandler:
             ),
         )
         response = await cp.on_authorize(id_tag=TEST_TOKEN)
-        assert response.id_tag_info["parent_id_tag"] == "ParentTag"
+        assert response.id_tag_info.parent_id_tag == "ParentTag"
 
     async def test_parent_id_tag_absent_by_default(self, charge_point):
         response = await charge_point.on_authorize(id_tag=TEST_TOKEN)
-        assert "parent_id_tag" not in response.id_tag_info
+        assert response.id_tag_info.parent_id_tag is None
 
 
 class TestStartTransactionHandler:
@@ -598,7 +598,7 @@ class TestStartTransactionHandler:
         assert isinstance(response, ocpp.v16.call_result.StartTransaction)
         assert isinstance(response.transaction_id, int)
         assert response.transaction_id > 0
-        assert response.id_tag_info["status"] == AuthorizationStatus.accepted
+        assert response.id_tag_info.status == AuthorizationStatus.accepted
 
     async def test_stores_active_transaction(self, charge_point):
         response = await charge_point.on_start_transaction(
@@ -633,7 +633,7 @@ class TestStopTransactionHandler:
             transaction_id=TEST_TRANSACTION_ID,
             id_tag=TEST_TOKEN,
         )
-        assert response.id_tag_info["status"] == AuthorizationStatus.accepted
+        assert response.id_tag_info.status == AuthorizationStatus.accepted
 
     async def test_removes_active_transaction(self, charge_point):
         charge_point._active_transactions[TEST_TRANSACTION_ID] = TEST_CONNECTOR_ID
@@ -780,18 +780,19 @@ class TestOutgoingCommands:
         assert request.requested_message == MessageTrigger.status_notification
         assert request.connector_id == command_charge_point._connector_id
 
-    async def test_send_trigger_message_custom_type(self, mock_connection):
+    async def test_send_trigger_message_custom_type(self, mock_connection, monkeypatch):
         cp = ChargePoint(
             mock_connection,
             trigger_message_type=MessageTrigger.boot_notification,
         )
-        cp.call = AsyncMock(
+        mock_call = AsyncMock(
             return_value=ocpp.v16.call_result.TriggerMessage(
                 status=TriggerMessageStatus.accepted
             )
         )
+        monkeypatch.setattr(cp, "call", mock_call)
         await cp._send_trigger_message()
-        request = cp.call.call_args[0][0]
+        request = mock_call.call_args[0][0]
         assert request.requested_message == MessageTrigger.boot_notification
 
     async def test_send_remote_start_transaction(self, command_charge_point):
@@ -840,13 +841,14 @@ class TestOutgoingCommands:
         assert isinstance(request, ocpp.v16.call.Reset)
         assert request.type == ResetType.hard
 
-    async def test_send_reset_soft(self, mock_connection):
+    async def test_send_reset_soft(self, mock_connection, monkeypatch):
         cp = ChargePoint(mock_connection, reset_type=ResetType.soft)
-        cp.call = AsyncMock(
+        mock_call = AsyncMock(
             return_value=ocpp.v16.call_result.Reset(status=ResetStatus.accepted)
         )
+        monkeypatch.setattr(cp, "call", mock_call)
         await cp._send_reset()
-        request = cp.call.call_args[0][0]
+        request = mock_call.call_args[0][0]
         assert request.type == ResetType.soft
 
     async def test_send_change_availability(self, command_charge_point):
@@ -860,18 +862,21 @@ class TestOutgoingCommands:
         assert request.connector_id == command_charge_point._connector_id
         assert request.type == AvailabilityType.operative
 
-    async def test_send_change_availability_inoperative(self, mock_connection):
+    async def test_send_change_availability_inoperative(
+        self, mock_connection, monkeypatch
+    ):
         cp = ChargePoint(
             mock_connection,
             availability_type=AvailabilityType.inoperative,
         )
-        cp.call = AsyncMock(
+        mock_call = AsyncMock(
             return_value=ocpp.v16.call_result.ChangeAvailability(
                 status=AvailabilityStatus.accepted
             )
         )
+        monkeypatch.setattr(cp, "call", mock_call)
         await cp._send_change_availability()
-        request = cp.call.call_args[0][0]
+        request = mock_call.call_args[0][0]
         assert request.type == AvailabilityType.inoperative
 
     async def test_send_update_firmware(self, command_charge_point):

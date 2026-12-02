@@ -512,14 +512,14 @@ files = [
 
 [[package]]
 name = "ocpp"
-version = "2.1.0"
+version = "2.2.0"
 description = "Python package implementing the JSON version of the Open Charge Point Protocol (OCPP)."
 optional = false
 python-versions = "<4.0,>=3.11"
 groups = ["main"]
 files = [
-    {file = "ocpp-2.1.0-py3-none-any.whl", hash = "sha256:0e452c14c21e2995431334ce1513d5ad8246ecb5c8fb90ed4143e2ecdd9e2845"},
-    {file = "ocpp-2.1.0.tar.gz", hash = "sha256:d29bfafb7161f75a78314f5cfd1b82fdf155082cd0f4de48c4dc8e5741422cf0"},
+    {file = "ocpp-2.2.0-py3-none-any.whl", hash = "sha256:af7c0c0cb9f47abd1e343a92c44daa11a307f169de368cd3ec613c33968f1997"},
+    {file = "ocpp-2.2.0.tar.gz", hash = "sha256:2cee875f6ccc16fb1ae67a603866249e803eae652e3abdf9a787118126571ea1"},
 ]
 
 [package.dependencies]

@@ -10,9 +10,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import ocpp.v201.call
 import ocpp.v201.call_result
+import ocpp.v201.datatypes
 import pytest
 from ocpp.v201.enums import (
     Action,
+    AttributeEnumType,
     AuthorizationStatusEnumType,
     CancelReservationStatusEnumType,
     CertificateSignedStatusEnumType,
@@ -25,6 +27,8 @@ from ocpp.v201.enums import (
     GenericStatusEnumType,
     GetCertificateStatusEnumType,
     GetInstalledCertificateStatusEnumType,
+    HashAlgorithmEnumType,
+    IdTokenEnumType,
     InstallCertificateStatusEnumType,
     InstallCertificateUseEnumType,
     Iso15118EVCertificateStatusEnumType,
@@ -51,6 +55,7 @@ from server import (
     DEFAULT_EVSE_ID,
     DEFAULT_HEARTBEAT_INTERVAL_SECONDS,
     DEFAULT_LOCAL_LIST_VERSION,
+    DEFAULT_LOG_URL,
     DEFAULT_RESERVATION_ID,
     DEFAULT_RESERVE_ID_TOKEN,
     DEFAULT_TOTAL_COST,
@@ -145,10 +150,10 @@ def offline_charge_point(mock_connection):
 
 
 @pytest.fixture
-def command_charge_point(mock_connection):
+def command_charge_point(mock_connection, monkeypatch):
     """Create a ChargePoint with self.call mocked as AsyncMock."""
     cp = ChargePoint(mock_connection)
-    cp.call = AsyncMock()
+    monkeypatch.setattr(cp, "call", AsyncMock())
     return cp
 
 
@@ -612,19 +617,19 @@ class TestAuthorizeHandler:
         response = await charge_point.on_authorize(
             id_token={"id_token": "any_token", "type": "ISO14443"}
         )
-        assert response.id_token_info["status"] == AuthorizationStatusEnumType.accepted
+        assert response.id_token_info.status == AuthorizationStatusEnumType.accepted
 
     async def test_whitelist_accepts_valid(self, whitelist_charge_point):
         response = await whitelist_charge_point.on_authorize(
             id_token={"id_token": TEST_VALID_TOKEN, "type": "ISO14443"}
         )
-        assert response.id_token_info["status"] == AuthorizationStatusEnumType.accepted
+        assert response.id_token_info.status == AuthorizationStatusEnumType.accepted
 
     async def test_whitelist_blocks_unknown(self, whitelist_charge_point):
         response = await whitelist_charge_point.on_authorize(
             id_token={"id_token": "stranger", "type": "ISO14443"}
         )
-        assert response.id_token_info["status"] == AuthorizationStatusEnumType.blocked
+        assert response.id_token_info.status == AuthorizationStatusEnumType.blocked
 
     async def test_offline_raises_internal_error(self, offline_charge_point):
         from ocpp.exceptions import InternalError
@@ -638,20 +643,20 @@ class TestAuthorizeHandler:
         response = await blacklist_charge_point.on_authorize(
             id_token={"id_token": TEST_BLOCKED_TOKEN, "type": "ISO14443"}
         )
-        assert response.id_token_info["status"] == AuthorizationStatusEnumType.blocked
+        assert response.id_token_info.status == AuthorizationStatusEnumType.blocked
 
     async def test_blacklist_accepts_unlisted(self, blacklist_charge_point):
         response = await blacklist_charge_point.on_authorize(
             id_token={"id_token": "unlisted_token", "type": "ISO14443"}
         )
-        assert response.id_token_info["status"] == AuthorizationStatusEnumType.accepted
+        assert response.id_token_info.status == AuthorizationStatusEnumType.accepted
 
     async def test_rate_limit_rejects(self, rate_limit_charge_point):
         response = await rate_limit_charge_point.on_authorize(
             id_token={"id_token": "any_token", "type": "ISO14443"}
         )
         assert (
-            response.id_token_info["status"]
+            response.id_token_info.status
             == AuthorizationStatusEnumType.not_at_this_time
         )
 
@@ -674,8 +679,8 @@ class TestRicherAuthorizeResponse:
         result = await cp.on_authorize(
             id_token={"id_token": "test_token", "type": "ISO14443"}
         )
-        assert result.id_token_info["group_id_token"]["id_token"] == "MyGroup"  # noqa: S105
-        assert result.id_token_info["group_id_token"]["type"] == "Central"
+        assert result.id_token_info.group_id_token.id_token == "MyGroup"  # noqa: S105
+        assert result.id_token_info.group_id_token.type == IdTokenEnumType.central
 
     async def test_authorize_includes_cache_expiry(self, mock_connection):
         cp = ChargePoint(
@@ -692,8 +697,8 @@ class TestRicherAuthorizeResponse:
         result = await cp.on_authorize(
             id_token={"id_token": "test_token", "type": "ISO14443"}
         )
-        assert "cache_expiry_date_time" in result.id_token_info
-        expiry = result.id_token_info["cache_expiry_date_time"]
+        assert result.id_token_info.cache_expiry_date_time is not None
+        expiry = result.id_token_info.cache_expiry_date_time
         assert isinstance(expiry, str)
         assert datetime.fromisoformat(expiry).tzinfo is not None
 
@@ -701,8 +706,8 @@ class TestRicherAuthorizeResponse:
         result = await charge_point.on_authorize(
             id_token={"id_token": "test_token", "type": "ISO14443"}
         )
-        assert "group_id_token" not in result.id_token_info
-        assert "cache_expiry_date_time" not in result.id_token_info
+        assert result.id_token_info.group_id_token is None
+        assert result.id_token_info.cache_expiry_date_time is None
 
 
 class TestTransactionEventHandler:
@@ -717,7 +722,7 @@ class TestTransactionEventHandler:
             transaction_info={"transaction_id": TEST_TRANSACTION_ID},
             id_token={"id_token": TEST_TOKEN, "type": "ISO14443"},
         )
-        assert response.id_token_info["status"] == AuthorizationStatusEnumType.accepted
+        assert response.id_token_info.status == AuthorizationStatusEnumType.accepted
 
     async def test_updated_returns_total_cost(self, charge_point):
         response = await charge_point.on_transaction_event(
@@ -790,7 +795,8 @@ class TestTransactionEventHandler:
             meter_value=[mv],
         )
         assert isinstance(response, ocpp.v201.call_result.TransactionEvent)
-        assert response.id_token_info["status"] == AuthorizationStatusEnumType.accepted
+        assert response.id_token_info is not None
+        assert response.id_token_info.status == AuthorizationStatusEnumType.accepted
         assert any("signed meter value" in r.message.lower() for r in caplog.records)
 
     async def test_updated_with_signed_meter_value(self, charge_point, caplog):
@@ -1243,7 +1249,7 @@ class TestOutgoingCommands:
         command_charge_point.call.assert_called_once()
         request = command_charge_point.call.call_args[0][0]
         assert isinstance(request, ocpp.v201.call.RequestStartTransaction)
-        assert isinstance(request.id_token, dict)
+        assert isinstance(request.id_token, ocpp.v201.datatypes.IdTokenType)
         assert request.evse_id == TEST_EVSE_ID
         assert request.remote_start_id > 0
 
@@ -1350,8 +1356,10 @@ class TestOutgoingCommands:
         command_charge_point.call.assert_called_once()
         request = command_charge_point.call.call_args[0][0]
         assert isinstance(request, ocpp.v201.call.DeleteCertificate)
-        assert "hash_algorithm" in request.certificate_hash_data
-        assert "serial_number" in request.certificate_hash_data
+        assert (
+            request.certificate_hash_data.hash_algorithm == HashAlgorithmEnumType.sha256
+        )
+        assert request.certificate_hash_data.serial_number == "mock_serial_number"
 
     async def test_send_get_installed_certificate_ids(self, command_charge_point):
         command_charge_point.call.return_value = (
@@ -1383,7 +1391,8 @@ class TestOutgoingCommands:
         request = command_charge_point.call.call_args[0][0]
         assert isinstance(request, ocpp.v201.call.GetLog)
         assert request.request_id > 0
-        assert isinstance(request.log, dict)
+        assert isinstance(request.log, ocpp.v201.datatypes.LogParametersType)
+        assert request.log.remote_location == DEFAULT_LOG_URL
         assert request.log_type == LogEnumType.diagnostics_log
 
     async def test_send_get_transaction_status(self, command_charge_point):
@@ -1423,7 +1432,10 @@ class TestOutgoingCommands:
         request = command_charge_point.call.call_args[0][0]
         assert isinstance(request, ocpp.v201.call.SetNetworkProfile)
         assert request.configuration_slot == 1
-        assert isinstance(request.connection_data, dict)
+        assert isinstance(
+            request.connection_data,
+            ocpp.v201.datatypes.NetworkConnectionProfileType,
+        )
 
     async def test_send_send_local_list(self, command_charge_point):
         command_charge_point.call.return_value = ocpp.v201.call_result.SendLocalList(
@@ -1435,6 +1447,7 @@ class TestOutgoingCommands:
         assert isinstance(request, ocpp.v201.call.SendLocalList)
         assert request.version_number == DEFAULT_LOCAL_LIST_VERSION
         assert request.update_type == UpdateEnumType.full
+        assert request.local_authorization_list is not None
         assert len(request.local_authorization_list) > 0
 
     async def test_send_send_local_list_custom_tokens(self, command_charge_point):
@@ -1444,10 +1457,9 @@ class TestOutgoingCommands:
         )
         await command_charge_point._send_send_local_list()
         request = command_charge_point.call.call_args[0][0]
+        assert request.local_authorization_list is not None
         assert len(request.local_authorization_list) == 2
-        tokens = [
-            entry["id_token"]["id_token"] for entry in request.local_authorization_list
-        ]
+        tokens = [entry.id_token.id_token for entry in request.local_authorization_list]
         assert "TOKEN_A" in tokens
         assert "TOKEN_B" in tokens
 
@@ -1460,7 +1472,7 @@ class TestOutgoingCommands:
         request = command_charge_point.call.call_args[0][0]
         assert isinstance(request, ocpp.v201.call.UpdateFirmware)
         assert request.request_id > 0
-        assert isinstance(request.firmware, dict)
+        assert isinstance(request.firmware, ocpp.v201.datatypes.FirmwareType)
 
     async def test_send_reserve_now(self, command_charge_point):
         command_charge_point.call.return_value = ocpp.v201.call_result.ReserveNow(
@@ -1472,7 +1484,7 @@ class TestOutgoingCommands:
         assert isinstance(request, ocpp.v201.call.ReserveNow)
         assert request.id == command_charge_point._reservation_id
         assert request.evse_id == command_charge_point._reserve_evse_id
-        assert request.id_token["id_token"] == command_charge_point._reserve_id_token
+        assert request.id_token.id_token == command_charge_point._reserve_id_token
         assert isinstance(request.expiry_date_time, str)
 
     async def test_send_cancel_reservation(self, command_charge_point):
@@ -1928,28 +1940,29 @@ class TestTriggerMessageType:
     async def test_send_trigger_message_default_status_notification(
         self, command_charge_point
     ):
-        command_charge_point.call = AsyncMock(
-            return_value=ocpp.v201.call_result.TriggerMessage(
-                status=TriggerMessageStatusEnumType.accepted
-            )
+        command_charge_point.call.return_value = ocpp.v201.call_result.TriggerMessage(
+            status=TriggerMessageStatusEnumType.accepted
         )
         await command_charge_point._send_trigger_message()
         call_args = command_charge_point.call.call_args
         request = call_args[0][0]
         assert request.requested_message == MessageTriggerEnumType.status_notification
 
-    async def test_send_trigger_message_custom_boot_notification(self, mock_connection):
+    async def test_send_trigger_message_custom_boot_notification(
+        self, mock_connection, monkeypatch
+    ):
         cp = ChargePoint(
             mock_connection,
             trigger_message_type=MessageTriggerEnumType.boot_notification,
         )
-        cp.call = AsyncMock(
+        mock_call = AsyncMock(
             return_value=ocpp.v201.call_result.TriggerMessage(
                 status=TriggerMessageStatusEnumType.accepted
             )
         )
+        monkeypatch.setattr(cp, "call", mock_call)
         await cp._send_trigger_message()
-        call_args = cp.call.call_args
+        call_args = mock_call.call_args
         request = call_args[0][0]
         assert request.requested_message == MessageTriggerEnumType.boot_notification
 
@@ -1958,25 +1971,24 @@ class TestResetType:
     """Tests for configurable Reset type."""
 
     async def test_send_reset_default_immediate(self, command_charge_point):
-        command_charge_point.call = AsyncMock(
-            return_value=ocpp.v201.call_result.Reset(
-                status=ResetStatusEnumType.accepted
-            )
+        command_charge_point.call.return_value = ocpp.v201.call_result.Reset(
+            status=ResetStatusEnumType.accepted
         )
         await command_charge_point._send_reset()
         call_args = command_charge_point.call.call_args
         request = call_args[0][0]
         assert request.type == ResetEnumType.immediate
 
-    async def test_send_reset_on_idle(self, mock_connection):
+    async def test_send_reset_on_idle(self, mock_connection, monkeypatch):
         cp = ChargePoint(mock_connection, reset_type=ResetEnumType.on_idle)
-        cp.call = AsyncMock(
+        mock_call = AsyncMock(
             return_value=ocpp.v201.call_result.Reset(
                 status=ResetStatusEnumType.accepted
             )
         )
+        monkeypatch.setattr(cp, "call", mock_call)
         await cp._send_reset()
-        call_args = cp.call.call_args
+        call_args = mock_call.call_args
         request = call_args[0][0]
         assert request.type == ResetEnumType.on_idle
 
@@ -1987,8 +1999,8 @@ class TestChangeAvailabilityStatus:
     async def test_send_change_availability_default_operative(
         self, command_charge_point
     ):
-        command_charge_point.call = AsyncMock(
-            return_value=ocpp.v201.call_result.ChangeAvailability(
+        command_charge_point.call.return_value = (
+            ocpp.v201.call_result.ChangeAvailability(
                 status=ChangeAvailabilityStatusEnumType.accepted
             )
         )
@@ -1997,18 +2009,21 @@ class TestChangeAvailabilityStatus:
         request = call_args[0][0]
         assert request.operational_status == OperationalStatusEnumType.operative
 
-    async def test_send_change_availability_inoperative(self, mock_connection):
+    async def test_send_change_availability_inoperative(
+        self, mock_connection, monkeypatch
+    ):
         cp = ChargePoint(
             mock_connection,
             availability_status=OperationalStatusEnumType.inoperative,
         )
-        cp.call = AsyncMock(
+        mock_call = AsyncMock(
             return_value=ocpp.v201.call_result.ChangeAvailability(
                 status=ChangeAvailabilityStatusEnumType.accepted
             )
         )
+        monkeypatch.setattr(cp, "call", mock_call)
         await cp._send_change_availability()
-        call_args = cp.call.call_args
+        call_args = mock_call.call_args
         request = call_args[0][0]
         assert request.operational_status == OperationalStatusEnumType.inoperative
 
@@ -2118,9 +2133,86 @@ class TestMultiVariableCommands:
             }
         ]
         command_charge_point._set_variables_data = custom_data
-        command_charge_point.call = AsyncMock(
-            return_value=MagicMock(set_variable_result=[])
-        )
+        command_charge_point.call.return_value = MagicMock(set_variable_result=[])
         await command_charge_point._send_set_variables()
         call_args = command_charge_point.call.call_args[0][0]
-        assert call_args.set_variable_data == custom_data
+        assert len(call_args.set_variable_data) == 1
+        entry = call_args.set_variable_data[0]
+        assert entry.component.name == "TestComp"
+        assert entry.variable.name == "TestVar"
+        assert entry.attribute_value == "42"
+
+
+class TestVariableDataConversion:
+    """Tests for the raw-dict -> dataclass conversion helpers."""
+
+    def test_get_variable_data_preserves_optional_fields(self):
+        from server import _to_get_variable_data
+
+        entry = {
+            "component": {"name": "ChargingStation", "instance": "0"},
+            "variable": {"name": "AvailabilityState", "instance": "1"},
+            "attribute_type": "Actual",
+        }
+        result = _to_get_variable_data(entry)
+        assert result.component.name == "ChargingStation"
+        assert result.component.instance == "0"
+        assert result.variable.name == "AvailabilityState"
+        assert result.variable.instance == "1"
+        assert result.attribute_type == AttributeEnumType.actual
+
+    def test_get_variable_data_minimal(self):
+        from server import _to_get_variable_data
+
+        result = _to_get_variable_data(
+            {
+                "component": {"name": "ChargingStation"},
+                "variable": {"name": "AvailabilityState"},
+            }
+        )
+        assert result.component.instance is None
+        assert result.variable.instance is None
+        assert result.attribute_type is None
+
+    def test_get_variable_data_component_with_evse(self):
+        from server import _to_get_variable_data
+
+        result = _to_get_variable_data(
+            {
+                "component": {"name": "ChargingStation", "evse": {"id": 7}},
+                "variable": {"name": "AvailabilityState"},
+            }
+        )
+        assert result.component.evse is not None
+        assert result.component.evse.id == 7
+
+    def test_set_variable_data_preserves_optional_fields(self):
+        from server import _to_set_variable_data
+
+        entry = {
+            "component": {"name": "TxCtrlr", "instance": "2"},
+            "variable": {"name": "EVConnectionTimeOut", "instance": "1"},
+            "attribute_value": "60",
+            "attribute_type": "Target",
+        }
+        result = _to_set_variable_data(entry)
+        assert result.component.name == "TxCtrlr"
+        assert result.component.instance == "2"
+        assert result.variable.name == "EVConnectionTimeOut"
+        assert result.variable.instance == "1"
+        assert result.attribute_value == "60"
+        assert result.attribute_type == AttributeEnumType.target
+
+    def test_set_variable_data_minimal(self):
+        from server import _to_set_variable_data
+
+        result = _to_set_variable_data(
+            {
+                "component": {"name": "OCPPCommCtrlr"},
+                "variable": {"name": "HeartbeatInterval"},
+                "attribute_value": "30",
+            }
+        )
+        assert result.component.instance is None
+        assert result.variable.instance is None
+        assert result.attribute_type is None

@@ -16,6 +16,7 @@ import ocpp.v16
 import websockets
 from ocpp.exceptions import InternalError, OCPPError
 from ocpp.routing import on
+from ocpp.v16 import datatypes
 from ocpp.v16.enums import (
     Action,
     AuthorizationStatus,
@@ -220,11 +221,11 @@ class ChargePoint(ocpp.v16.ChargePoint):
                 )
         return self._auth_config.default_status
 
-    def _build_id_tag_info(self, id_tag: str) -> dict:
-        """Build id_tag_info dict with optional parentIdTag."""
-        id_tag_info: dict = {"status": self._resolve_auth_status(id_tag)}
+    def _build_id_tag_info(self, id_tag: str) -> datatypes.IdTagInfo:
+        """Build id_tag_info with optional parentIdTag."""
+        id_tag_info = datatypes.IdTagInfo(status=self._resolve_auth_status(id_tag))
         if self._auth_config.parent_id_tag is not None:
-            id_tag_info["parent_id_tag"] = self._auth_config.parent_id_tag
+            id_tag_info.parent_id_tag = self._auth_config.parent_id_tag
         return id_tag_info
 
     def _get_active_or_fallback_transaction_id(self) -> int:
@@ -270,7 +271,7 @@ class ChargePoint(ocpp.v16.ChargePoint):
             logger.warning("Offline mode - simulating network failure")
             raise InternalError(description="Simulated network failure")
         id_tag_info = self._build_id_tag_info(id_tag)
-        logger.info("Authorization status for %s: %s", id_tag, id_tag_info["status"])
+        logger.info("Authorization status for %s: %s", id_tag, id_tag_info.status)
         return ocpp.v16.call_result.Authorize(id_tag_info=id_tag_info)
 
     @on(Action.start_transaction)
@@ -290,7 +291,7 @@ class ChargePoint(ocpp.v16.ChargePoint):
         logger.info(
             "Started transaction %s (auth status %s)",
             transaction_id,
-            id_tag_info["status"],
+            id_tag_info.status,
         )
         return ocpp.v16.call_result.StartTransaction(
             transaction_id=transaction_id, id_tag_info=id_tag_info
