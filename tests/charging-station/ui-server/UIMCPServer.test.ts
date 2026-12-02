@@ -744,6 +744,46 @@ await describe('UIMCPServer', async () => {
       assert.deepStrictEqual(parsed.hashIdsSucceeded, ['station-1'])
     })
 
+    await it('should serialize Map values as objects in tool responses', async () => {
+      const templateStatistics = new Map<string, TemplateStatistics>([
+        [
+          'test-template',
+          { added: 2, configured: 2, indexes: new Set([1, 2]), provisioned: 0, started: 2 },
+        ],
+      ])
+      const mockService = {
+        requestHandler: (request: unknown) => {
+          const [uuid] = request as [string, string, unknown]
+          return Promise.resolve([
+            uuid,
+            { state: { templateStatistics }, status: ResponseStatus.SUCCESS },
+          ] as unknown as ProtocolResponse)
+        },
+      }
+
+      const result = await server.callInvokeProcedure(
+        ProcedureName.SIMULATOR_STATE,
+        {},
+        mockService
+      )
+
+      assert.strictEqual(result.isError, undefined)
+      const text = result.content[0]
+      assert.ok('text' in text)
+      const parsed = JSON.parse(text.text) as {
+        state: { templateStatistics: Record<string, unknown> }
+      }
+      assert.deepStrictEqual(parsed.state.templateStatistics, {
+        'test-template': {
+          added: 2,
+          configured: 2,
+          indexes: [1, 2],
+          provisioned: 0,
+          started: 2,
+        },
+      })
+    })
+
     await it('should return error response when service throws', async () => {
       const mockService = {
         requestHandler: async () => Promise.reject(new Error('Service failure')),

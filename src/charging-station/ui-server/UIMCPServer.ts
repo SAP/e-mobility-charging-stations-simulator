@@ -13,6 +13,7 @@ import type { AbstractUIService } from './ui-services/AbstractUIService.js'
 import { BaseError } from '../../exception/index.js'
 import { getOcppSchemaBaseDir } from '../../resolveAssetsDir.js'
 import {
+  MapStringifyFormat,
   OCPPVersion,
   type ProcedureName,
   type ProtocolRequest,
@@ -84,7 +85,14 @@ export class UIMCPServer extends AbstractUIServer {
   }
 
   private static createToolResponse (payload: unknown): CallToolResult {
-    return { content: [{ text: JSONStringify(payload), type: 'text' as const }] }
+    return {
+      content: [
+        {
+          text: JSONStringify(payload, undefined, MapStringifyFormat.object),
+          type: 'text' as const,
+        },
+      ],
+    }
   }
 
   public override hasResponseHandler (uuid: UUIDv4): boolean {
