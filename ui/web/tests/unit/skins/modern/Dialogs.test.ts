@@ -1168,7 +1168,10 @@ describe('Dialogs', () => {
       rejectAction(new Error('late failure'))
       await flushPromises()
       if (closed) {
-        expect(toastMock.error).toHaveBeenCalledExactlyOnceWith(scenario.message)
+        expect(toastMock.error).toHaveBeenCalledTimes(1)
+        const renderedMessage = document.createElement('p')
+        renderedMessage.innerHTML = String(toastMock.error.mock.calls[0][0])
+        expect(renderedMessage.textContent).toBe(scenario.message)
       } else {
         expect(wrapper.find('[role="alert"]').text()).toContain(
           scenario.action === 'authorize' || scenario.action === 'startTransaction'
@@ -1219,7 +1222,10 @@ describe('Dialogs', () => {
           ? "Configuration key 'SavedKey' set, reboot required to take effect"
           : "Configuration key 'SavedKey' successfully set"
         if (closed) {
-          expect(toastMock.success).toHaveBeenCalledExactlyOnceWith(message)
+          expect(toastMock.success).toHaveBeenCalledTimes(1)
+          const renderedMessage = document.createElement('p')
+          renderedMessage.innerHTML = String(toastMock.success.mock.calls[0][0])
+          expect(renderedMessage.textContent).toBe(message)
         } else {
           expect(wrapper.find('[role="status"]').text()).toContain(message)
           expect(toastMock.success).not.toHaveBeenCalled()

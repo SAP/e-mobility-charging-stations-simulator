@@ -1,5 +1,20 @@
+import type { ToastPluginApi } from 'vue-toast-notification'
+
 import { getCurrentScope, onScopeDispose } from 'vue'
 import { useToast } from 'vue-toast-notification'
+
+interface LateNotification {
+  message: string
+  method: 'error' | 'success'
+  toast: ToastPluginApi
+}
+
+interface PendingNotifications {
+  flush: () => void
+  notifications: LateNotification[]
+}
+
+const pendingNotifications = new WeakMap<Document, PendingNotifications>()
 
 /**
  * Keeps action feedback observable after its inline display has been disposed.
@@ -20,10 +35,68 @@ export function useLateFeedback (): {
 
   return {
     error: message => {
-      if (disposed) $toast.error(message)
+      if (disposed) notifyAfterModals($toast, 'error', message)
     },
     success: message => {
-      if (disposed) $toast.success(message)
+      if (disposed) notifyAfterModals($toast, 'success', message)
     },
   }
+}
+
+/**
+ * Encodes plain text for the toast library's HTML message renderer.
+ * @param message - Literal action feedback
+ * @returns HTML that renders the original text without interpreting markup
+ */
+function escapeToastMessage (message: string): string {
+  return message.replace(/[&<>"']/g, character => {
+    switch (character) {
+      case '"':
+        return '&quot;'
+      case '&':
+        return '&amp;'
+      case '<':
+        return '&lt;'
+      case '>':
+        return '&gt;'
+      default:
+        return '&#39;'
+    }
+  })
+}
+
+/**
+ * Keeps disposed-scope feedback outside the background of native modals.
+ * @param toast - The owning scope's existing toast API
+ * @param method - Notification severity
+ * @param message - Literal action feedback, escaped only when emitted
+ */
+function notifyAfterModals (
+  toast: ToastPluginApi,
+  method: LateNotification['method'],
+  message: string
+): void {
+  const ownerDocument = document
+  const pending = pendingNotifications.get(ownerDocument)
+  if (pending != null) {
+    pending.notifications.push({ message, method, toast })
+    pending.flush()
+    return
+  }
+  if (ownerDocument.querySelector('dialog:modal') == null) {
+    toast[method](escapeToastMessage(message))
+    return
+  }
+
+  const notifications: LateNotification[] = [{ message, method, toast }]
+  const flush = (): void => {
+    if (ownerDocument.querySelector('dialog:modal') != null) return
+    ownerDocument.removeEventListener('close', flush, true)
+    pendingNotifications.delete(ownerDocument)
+    for (const notification of notifications) {
+      notification.toast[notification.method](escapeToastMessage(notification.message))
+    }
+  }
+  pendingNotifications.set(ownerDocument, { flush, notifications })
+  ownerDocument.addEventListener('close', flush, true)
 }

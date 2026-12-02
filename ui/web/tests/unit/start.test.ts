@@ -7,9 +7,8 @@ import type { IncomingHttpHeaders } from 'node:http'
 
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { copyFile, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { request } from 'node:http'
-import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
@@ -102,11 +101,12 @@ function waitForPort (child: ChildProcessWithoutNullStreams): Promise<number> {
 }
 
 beforeAll(async () => {
-  fixturePath = await mkdtemp(join(tmpdir(), 'web-start-http-'))
+  const fixtureRoot = join(webPath, '.tmp')
+  await mkdir(fixtureRoot, { recursive: true })
+  fixturePath = await mkdtemp(join(fixtureRoot, 'web-start-http-'))
   await mkdir(join(fixturePath, 'dist/assets'), { recursive: true })
   await Promise.all([
     copyFile(join(webPath, 'start.js'), join(fixturePath, 'start.mjs')),
-    symlink(join(webPath, 'node_modules'), join(fixturePath, 'node_modules'), 'junction'),
     writeFile(join(fixturePath, 'dist/index.html'), shell),
     writeFile(join(fixturePath, 'dist/assets/present.js'), asset),
     writeFile(join(fixturePath, 'outside.txt'), 'Must not be served'),
