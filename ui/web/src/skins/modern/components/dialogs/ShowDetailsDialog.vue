@@ -89,10 +89,7 @@
       </section>
     </div>
     <template #footer>
-      <ActionButton
-        variant="ghost"
-        @click="close"
-      >
+      <ActionButton @click="close">
         Close
       </ActionButton>
     </template>

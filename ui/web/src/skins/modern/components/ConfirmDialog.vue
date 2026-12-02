@@ -7,10 +7,7 @@
       {{ message }}
     </p>
     <template #footer>
-      <ActionButton
-        variant="ghost"
-        @click="$emit('cancel')"
-      >
+      <ActionButton @click="$emit('cancel')">
         {{ cancelLabel }}
       </ActionButton>
       <ActionButton

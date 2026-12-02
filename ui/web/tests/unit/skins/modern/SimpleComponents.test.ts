@@ -56,11 +56,6 @@ describe('SimpleComponents', () => {
       expect(wrapper.classes()).toContain('modern-btn--danger')
     })
 
-    it('should apply ghost variant class', () => {
-      const wrapper = mount(ActionButton, { props: { variant: 'ghost' } })
-      expect(wrapper.classes()).toContain('modern-btn--ghost')
-    })
-
     it('should apply chip variant class', () => {
       const wrapper = mount(ActionButton, { props: { variant: 'chip' } })
       expect(wrapper.classes()).toContain('modern-btn--chip')

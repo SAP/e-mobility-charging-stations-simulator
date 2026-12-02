@@ -95,10 +95,7 @@
       </div>
     </form>
     <template #footer>
-      <ActionButton
-        variant="ghost"
-        @click="close"
-      >
+      <ActionButton @click="close">
         Cancel
       </ActionButton>
       <ActionButton
