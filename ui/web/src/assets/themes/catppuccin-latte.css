@@ -32,6 +32,8 @@
   --color-text-on-button: var(--ctp-base);
   --color-primary: var(--ctp-blue);
   --color-border: var(--ctp-crust);
+  /* Strong border for interactive component boundaries (WCAG 1.4.11: >=3:1 contrast vs the skin card surface) */
+  --color-border-strong: color-mix(in srgb, var(--ctp-text) 75%, var(--ctp-mantle));
   --color-border-row: var(--ctp-surface0);
   --color-accent: var(--ctp-lavender);
   --color-shadow-inset: rgba(0, 0, 0, 0.1);

@@ -33,6 +33,8 @@
   --color-text-on-button: var(--td-white);
   --color-primary: var(--td-teal);
   --color-border: var(--td-bg-raised);
+  /* Strong border for interactive component boundaries (WCAG 1.4.11: >=3:1 contrast vs the skin card surface) */
+  --color-border-strong: color-mix(in srgb, var(--td-fg-bright) 50%, var(--td-bg-dark));
   --color-border-row: var(--td-bg-hover);
   --color-accent: var(--td-teal-dim);
   --color-shadow-inset: rgba(0, 0, 0, 0.4);

@@ -38,6 +38,8 @@
   --color-text-on-button: var(--sap-white);
   --color-primary: var(--sap-highlight);
   --color-border: var(--sap-border);
+  /* Strong border for interactive component boundaries (WCAG 1.4.11: >=3:1 contrast vs the skin card surface) */
+  --color-border-strong: color-mix(in srgb, var(--sap-text) 55%, var(--sap-bg-base));
   --color-border-row: var(--sap-border);
   --color-accent: var(--sap-brand);
   --color-shadow-inset: rgba(34, 53, 72, 0.15);

@@ -33,6 +33,8 @@
   --color-text-on-button: var(--rp-base);
   --color-primary: var(--rp-iris);
   --color-border: var(--rp-overlay);
+  /* Strong border for interactive component boundaries (WCAG 1.4.11: >=3:1 contrast vs the skin card surface) */
+  --color-border-strong: color-mix(in srgb, var(--rp-text) 55%, var(--rp-base));
   --color-border-row: var(--rp-highlight-low);
   --color-accent: var(--rp-rose);
   --color-shadow-inset: rgba(0, 0, 0, 0.4);
