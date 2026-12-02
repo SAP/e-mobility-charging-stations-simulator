@@ -36,6 +36,8 @@
      on the primary button meets WCAG 1.4.3 (base 7.6:1, hover 6.0:1) */
   --color-primary: color-mix(in srgb, var(--tl-teal-dim) 70%, var(--tl-fg-bright));
   --color-border: var(--tl-bg-active);
+  /* Strong border for interactive component boundaries (WCAG 1.4.11: >=3:1 contrast vs the skin card surface) */
+  --color-border-strong: color-mix(in srgb, var(--tl-fg-bright) 55%, var(--tl-bg-base));
   --color-border-row: var(--tl-bg-hover);
   --color-accent: var(--tl-teal-dim);
   --color-shadow-inset: rgba(16, 24, 40, 0.1);

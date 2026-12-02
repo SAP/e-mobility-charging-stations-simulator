@@ -228,7 +228,7 @@ p {
 .modern-bar__select {
   background-color: var(--skin-surface-sunken);
   color: var(--color-text);
-  border: 1px solid var(--skin-border);
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--skin-radius-md);
   padding: var(--skin-space-1) var(--skin-space-2);
   font-family: var(--skin-font);
@@ -249,7 +249,7 @@ p {
   width: 34px;
   height: 34px;
   background-color: transparent;
-  border-color: var(--skin-border);
+  border-color: var(--color-border-strong);
   color: var(--color-text-muted);
 }
 
@@ -958,7 +958,7 @@ p {
   font-weight: 500;
   letter-spacing: 0.005em;
   border-radius: var(--skin-radius-md);
-  border: 1px solid var(--skin-border);
+  border: 1px solid var(--color-border-strong);
   background-color: transparent;
   color: var(--color-text-strong);
   cursor: pointer;
@@ -973,7 +973,7 @@ p {
 
 .modern-btn:hover:not(:disabled) {
   background-color: var(--skin-primary-ghost);
-  border-color: var(--skin-primary-soft);
+  border-color: var(--color-border-strong);
   color: var(--skin-primary-bright);
 }
 
@@ -1097,7 +1097,7 @@ p {
   padding: var(--skin-space-2) var(--skin-space-3);
   background-color: var(--skin-surface-sunken);
   color: var(--color-text-strong);
-  border: 1px solid var(--skin-border);
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--skin-radius-md);
   font-family: var(--skin-font);
   font-size: max(1rem, 1em);

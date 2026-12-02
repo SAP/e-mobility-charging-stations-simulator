@@ -34,6 +34,8 @@
   --color-text-on-primary: var(--drac-bg);
   --color-primary: var(--drac-purple);
   --color-border: var(--drac-current);
+  /* Strong border for interactive component boundaries (WCAG 1.4.11: >=3:1 contrast vs the skin card surface) */
+  --color-border-strong: color-mix(in srgb, var(--drac-fg) 55%, var(--drac-bg-dark));
   --color-border-row: var(--drac-border);
   --color-accent: var(--drac-pink);
   --color-shadow-inset: rgba(0, 0, 0, 0.4);
