@@ -87,9 +87,6 @@ html[data-skin='modern'] {
   /* Borders */
   --skin-border: color-mix(in srgb, var(--color-text-muted) 14%, transparent);
   --skin-border-strong: color-mix(in srgb, var(--color-text-muted) 32%, transparent);
-  /* Interactive control boundaries use the theme-provided --color-border-strong
-     (>=3:1 contrast against the surface, WCAG 1.4.11) instead of the subtle skin
-     tokens above: decorative separators stay subtle, interactive ones must read. */
 
   /* Transition */
   --skin-transition: 140ms cubic-bezier(0.3, 0, 0.2, 1);
