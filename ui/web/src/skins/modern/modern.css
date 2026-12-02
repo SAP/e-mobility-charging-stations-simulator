@@ -976,7 +976,7 @@ p {
 
 .modern-btn:hover:not(:disabled) {
   background-color: var(--skin-primary-ghost);
-  border-color: var(--skin-primary-soft);
+  border-color: var(--color-border-strong);
   color: var(--skin-primary-bright);
 }
 
