@@ -1,6 +1,6 @@
 /**
  * @file Tests for feedback after a dialog scope is disposed
- * @description Verifies that late notifications stay isolated to their owning scope.
+ * @description Verifies literal message rendering, modal deferral, FIFO order and scope isolation.
  */
 import type { EffectScope } from 'vue'
 

@@ -3,6 +3,7 @@ import { type DeepReadonly, reactive, readonly, ref, type Ref, watch } from 'vue
 
 import { useUIClient } from '@/core/index.js'
 import { useLateFeedback } from '@/shared/composables/useLateFeedback.js'
+import { formatConfigurationUpdateMessage } from '@/shared/utils/formatConfigurationUpdateMessage.js'
 
 /**
  * Returns per-key draft state and submission logic for changing OCPP configuration keys,
@@ -62,14 +63,7 @@ export function useChangeConfigurationForm (
         configurationKey.key,
         draftValues[configurationKey.key] ?? ''
       )
-      // The reboot notice is driven by the key's `reboot` metadata flag, not the runtime
-      // ConfigurationStatus: the worker broadcast-channel response collapses ACCEPTED and
-      // REBOOT_REQUIRED into a single boolean success, so the actual status is not observable here.
-      lateFeedback.success(
-        configurationKey.reboot === true
-          ? `Configuration key '${configurationKey.key}' set, reboot required to take effect`
-          : `Configuration key '${configurationKey.key}' successfully set`
-      )
+      lateFeedback.success(formatConfigurationUpdateMessage(configurationKey))
       return true
     } catch (submitError: unknown) {
       console.error(`Error at setting configuration key '${configurationKey.key}':`, submitError)

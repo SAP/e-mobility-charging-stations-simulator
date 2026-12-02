@@ -1,7 +1,6 @@
 /**
- * @file Tests for modern dialogs (Add / SetSupervisionUrl / StartTransaction / Authorize)
- * @description Form interaction, payload shaping, error display.
- *   Modal is mocked to render slots inline so wrapper.find() reaches dialog inputs.
+ * @file Tests for modern station and connector dialogs
+ * @description Verifies form payloads, validation, inline feedback and results after dismissal.
  */
 import { flushPromises, mount } from '@vue/test-utils'
 import {
@@ -1063,8 +1062,7 @@ describe('Dialogs', () => {
   })
 
   describe.each([false, true])('Pending feedback with dialog closed: %s', closed => {
-    // Captured resolvers keep these tests compatible with the project's TS lib,
-    // which does not expose Promise.withResolvers (see the per-key pending test).
+    // Deferred results exercise feedback before and after the dialog is dismissed.
     it.each([
       {
         action: 'addChargingStations',
@@ -1123,6 +1121,7 @@ describe('Dialogs', () => {
         value: '2',
       },
     ] as const)('should preserve $action failure feedback: $message', async scenario => {
+      // Arrange
       let rejectAction: (error: Error) => void = () => undefined
       mockClient[scenario.action].mockReturnValueOnce(
         new Promise<void>((_resolve, reject) => {
@@ -1151,45 +1150,59 @@ describe('Dialogs', () => {
           hashId: TEST_HASH_ID,
         },
       })
-      await wrapper.find(scenario.input).setValue(scenario.value)
-      if (scenario.action === 'changeConfiguration') {
-        await wrapper.find('[aria-label="Save RebootKey"]').trigger('click')
-      } else {
-        await wrapper.find('form').trigger('submit')
-      }
-      await flushPromises()
-      expect(mockClient[scenario.action]).toHaveBeenCalledTimes(1)
-      expect(toastMock.error).not.toHaveBeenCalled()
-      if (closed) {
-        await wrapper.findAll('.stub-modal__foot button')[0].trigger('click')
-        expect(wrapper.emitted('close')).toHaveLength(1)
-        wrapper.unmount()
-      }
-      rejectAction(new Error('late failure'))
-      await flushPromises()
-      if (closed) {
-        expect(toastMock.error).toHaveBeenCalledTimes(1)
-        const renderedMessage = document.createElement('p')
-        renderedMessage.innerHTML = String(toastMock.error.mock.calls[0][0])
-        expect(renderedMessage.textContent).toBe(scenario.message)
-      } else {
-        expect(wrapper.find('[role="alert"]').text()).toContain(
-          scenario.action === 'authorize' || scenario.action === 'startTransaction'
-            ? 'late failure'
-            : scenario.message
-        )
+      let unmounted = false
+      try {
+        await wrapper.find(scenario.input).setValue(scenario.value)
+
+        // Act
+        if (scenario.action === 'changeConfiguration') {
+          await wrapper.find('[aria-label="Save RebootKey"]').trigger('click')
+        } else {
+          await wrapper.find('form').trigger('submit')
+        }
+        await flushPromises()
+
+        // Assert: the action is pending without premature feedback.
+        expect(mockClient[scenario.action]).toHaveBeenCalledTimes(1)
         expect(toastMock.error).not.toHaveBeenCalled()
-        wrapper.unmount()
-      }
-      expect(toastMock.success).not.toHaveBeenCalled()
-      if (scenario.component === StartTransactionDialog && scenario.action === 'authorize') {
-        expect(mockClient.startTransaction).not.toHaveBeenCalled()
+
+        // Act: dismiss if requested, then complete the action with a failure.
+        if (closed) {
+          await wrapper.findAll('.stub-modal__foot button')[0].trigger('click')
+          expect(wrapper.emitted('close')).toHaveLength(1)
+          wrapper.unmount()
+          unmounted = true
+        }
+        rejectAction(new Error('late failure'))
+        await flushPromises()
+
+        // Assert
+        if (closed) {
+          expect(toastMock.error).toHaveBeenCalledTimes(1)
+          const renderedMessage = document.createElement('p')
+          renderedMessage.innerHTML = String(toastMock.error.mock.calls[0][0])
+          expect(renderedMessage.textContent).toBe(scenario.message)
+        } else {
+          expect(wrapper.find('[role="alert"]').text()).toContain(
+            scenario.action === 'authorize' || scenario.action === 'startTransaction'
+              ? 'late failure'
+              : scenario.message
+          )
+          expect(toastMock.error).not.toHaveBeenCalled()
+        }
+        expect(toastMock.success).not.toHaveBeenCalled()
+        if (scenario.component === StartTransactionDialog && scenario.action === 'authorize') {
+          expect(mockClient.startTransaction).not.toHaveBeenCalled()
+        }
+      } finally {
+        if (!unmounted) wrapper.unmount()
       }
     })
 
     it.each([false, true])(
       'should preserve configuration success feedback with reboot: %s',
       async reboot => {
+        // Arrange
         let resolveAction: () => void = () => undefined
         mockClient.changeConfiguration.mockReturnValueOnce(
           new Promise<void>(resolve => {
@@ -1209,29 +1222,41 @@ describe('Dialogs', () => {
           },
           props: { chargingStationId: TEST_STATION_ID, hashId: TEST_HASH_ID },
         })
-        await wrapper.find('[aria-label="Save SavedKey"]').trigger('click')
-        expect(mockClient.changeConfiguration).toHaveBeenCalledTimes(1)
-        if (closed) {
-          await wrapper.findAll('.stub-modal__foot button')[0].trigger('click')
-          expect(wrapper.emitted('close')).toHaveLength(1)
-          wrapper.unmount()
+        let unmounted = false
+        try {
+          // Act
+          await wrapper.find('[aria-label="Save SavedKey"]').trigger('click')
+
+          // Assert: the action starts before dismissal.
+          expect(mockClient.changeConfiguration).toHaveBeenCalledTimes(1)
+
+          // Act
+          if (closed) {
+            await wrapper.findAll('.stub-modal__foot button')[0].trigger('click')
+            expect(wrapper.emitted('close')).toHaveLength(1)
+            wrapper.unmount()
+            unmounted = true
+          }
+          resolveAction()
+          await flushPromises()
+
+          // Assert
+          const message = reboot
+            ? "Configuration key 'SavedKey' set, reboot required to take effect"
+            : "Configuration key 'SavedKey' successfully set"
+          if (closed) {
+            expect(toastMock.success).toHaveBeenCalledTimes(1)
+            const renderedMessage = document.createElement('p')
+            renderedMessage.innerHTML = String(toastMock.success.mock.calls[0][0])
+            expect(renderedMessage.textContent).toBe(message)
+          } else {
+            expect(wrapper.find('[role="status"]').text()).toContain(message)
+            expect(toastMock.success).not.toHaveBeenCalled()
+          }
+          expect(toastMock.error).not.toHaveBeenCalled()
+        } finally {
+          if (!unmounted) wrapper.unmount()
         }
-        resolveAction()
-        await flushPromises()
-        const message = reboot
-          ? "Configuration key 'SavedKey' set, reboot required to take effect"
-          : "Configuration key 'SavedKey' successfully set"
-        if (closed) {
-          expect(toastMock.success).toHaveBeenCalledTimes(1)
-          const renderedMessage = document.createElement('p')
-          renderedMessage.innerHTML = String(toastMock.success.mock.calls[0][0])
-          expect(renderedMessage.textContent).toBe(message)
-        } else {
-          expect(wrapper.find('[role="status"]').text()).toContain(message)
-          expect(toastMock.success).not.toHaveBeenCalled()
-          wrapper.unmount()
-        }
-        expect(toastMock.error).not.toHaveBeenCalled()
       }
     )
   })

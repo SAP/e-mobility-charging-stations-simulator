@@ -108,6 +108,7 @@ import { ref } from 'vue'
 
 import { useChangeConfigurationForm } from '@/shared/composables/useChangeConfigurationForm.js'
 import { useStationDetails } from '@/shared/composables/useStationDetails.js'
+import { formatConfigurationUpdateMessage } from '@/shared/utils/formatConfigurationUpdateMessage.js'
 import { formatBoolean } from '@/shared/utils/index.js'
 
 import ActionButton from '../ActionButton.vue'
@@ -133,19 +134,14 @@ const close = (): void => {
 }
 
 /**
- * Saves the key and surfaces a status notice for every successful save. The
- * reboot variant keeps the reboot-required wording (the key's `reboot` metadata
- * flag is the only reliable signal - the worker response collapses ACCEPTED and
- * REBOOT_REQUIRED into a single boolean).
+ * Saves the key and displays its confirmation notice.
  * @param configurationKey - The key being saved
  */
 async function handleSave(configurationKey: ConfigurationKey): Promise<void> {
   savedNotice.value = null
   const ok = await save(configurationKey)
   if (ok) {
-    savedNotice.value = configurationKey.reboot
-      ? `Configuration key '${configurationKey.key}' set, reboot required to take effect`
-      : `Configuration key '${configurationKey.key}' successfully set`
+    savedNotice.value = formatConfigurationUpdateMessage(configurationKey)
   }
 }
 </script>
