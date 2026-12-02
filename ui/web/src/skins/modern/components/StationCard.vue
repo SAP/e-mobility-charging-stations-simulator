@@ -112,17 +112,10 @@
     <footer class="modern-card__foot">
       <div class="modern-card__foot-group">
         <ActionButton
-          :variant="chargingStation.started === true ? 'default' : 'primary'"
-          :pending="pending.startStop"
-          @click="toggleStation"
+          variant="ghost"
+          @click="emitOpenAuthorize"
         >
-          {{ chargingStation.started === true ? 'Stop' : 'Start' }}
-        </ActionButton>
-        <ActionButton
-          :pending="pending.connection"
-          @click="toggleConnection"
-        >
-          {{ wsOpen ? 'Disconnect' : 'Connect' }}
+          Authorize
         </ActionButton>
         <ActionButton
           variant="ghost"
@@ -132,23 +125,34 @@
         </ActionButton>
         <ActionButton
           variant="ghost"
-          @click="emitOpenAuthorize"
-        >
-          Authorize
-        </ActionButton>
-        <ActionButton
-          variant="ghost"
           @click="emitOpenDetails"
         >
           Details
         </ActionButton>
       </div>
-      <ActionButton
-        variant="danger"
-        @click="confirmingDelete = true"
-      >
-        Delete
-      </ActionButton>
+      <div class="modern-card__foot-row">
+        <div class="modern-card__foot-group">
+          <ActionButton
+            :variant="chargingStation.started === true ? 'default' : 'primary'"
+            :pending="pending.startStop"
+            @click="toggleStation"
+          >
+            {{ chargingStation.started === true ? 'Stop' : 'Start' }}
+          </ActionButton>
+          <ActionButton
+            :pending="pending.connection"
+            @click="toggleConnection"
+          >
+            {{ wsOpen ? 'Disconnect' : 'Connect' }}
+          </ActionButton>
+        </div>
+        <ActionButton
+          variant="danger"
+          @click="confirmingDelete = true"
+        >
+          Delete
+        </ActionButton>
+      </div>
     </footer>
     <ConfirmDialog
       v-if="confirmingDelete"
