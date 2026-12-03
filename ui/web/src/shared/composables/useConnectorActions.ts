@@ -24,7 +24,7 @@ interface ConnectorActionsDeps {
 
 /**
  * Provides connector-level action handlers with pending state management.
- * @param deps - Connector identity and optional refresh callback
+ * @param deps - Connector identity and protocol context
  * @returns Action functions and reactive pending state
  */
 export function useConnectorActions (deps: ConnectorActionsDeps): {
