@@ -32,21 +32,27 @@ describe('useConnectorActions', () => {
 
   describe('stopTransaction', () => {
     it('should show error toast when transactionId is null', () => {
-      const [{ stopTransaction }] = withSetup(() => useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined }))
+      const [{ stopTransaction }] = withSetup(() =>
+        useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined })
+      )
       stopTransaction(null)
       expect(toastMock.error).toHaveBeenCalledWith('No transaction to stop')
       expect(mockClient.stopTransaction).not.toHaveBeenCalled()
     })
 
     it('should show error toast when transactionId is undefined', () => {
-      const [{ stopTransaction }] = withSetup(() => useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined }))
+      const [{ stopTransaction }] = withSetup(() =>
+        useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined })
+      )
       stopTransaction(undefined)
       expect(toastMock.error).toHaveBeenCalledWith('No transaction to stop')
       expect(mockClient.stopTransaction).not.toHaveBeenCalled()
     })
 
     it('should call uiClient.stopTransaction with correct params', async () => {
-      const [{ stopTransaction }] = withSetup(() => useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined }))
+      const [{ stopTransaction }] = withSetup(() =>
+        useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined })
+      )
       stopTransaction(42)
       await flushPromises()
       expect(mockClient.stopTransaction).toHaveBeenCalledWith(hashId, {
@@ -56,7 +62,9 @@ describe('useConnectorActions', () => {
     })
 
     it('should pass ocppVersion to stopTransaction', async () => {
-      const [{ stopTransaction }] = withSetup(() => useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined }))
+      const [{ stopTransaction }] = withSetup(() =>
+        useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined })
+      )
       stopTransaction('tx-uuid-123', OCPPVersion.VERSION_201)
       await flushPromises()
       expect(mockClient.stopTransaction).toHaveBeenCalledWith(hashId, {
@@ -66,7 +74,9 @@ describe('useConnectorActions', () => {
     })
 
     it('should show success toast on successful stop', async () => {
-      const [{ stopTransaction }] = withSetup(() => useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined }))
+      const [{ stopTransaction }] = withSetup(() =>
+        useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined })
+      )
       stopTransaction(1)
       await flushPromises()
       expect(toastMock.success).toHaveBeenCalledWith('Transaction stopped')
@@ -74,7 +84,9 @@ describe('useConnectorActions', () => {
 
     it('should show error toast on failure', async () => {
       mockClient.stopTransaction.mockRejectedValueOnce(new Error('fail'))
-      const [{ stopTransaction }] = withSetup(() => useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined }))
+      const [{ stopTransaction }] = withSetup(() =>
+        useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined })
+      )
       stopTransaction(1)
       await flushPromises()
       expect(toastMock.error).toHaveBeenCalledWith('Error stopping transaction')
@@ -100,14 +112,18 @@ describe('useConnectorActions', () => {
 
   describe('lockConnector', () => {
     it('should call uiClient.lockConnector with hashId and connectorId', async () => {
-      const [{ lockConnector }] = withSetup(() => useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined }))
+      const [{ lockConnector }] = withSetup(() =>
+        useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined })
+      )
       lockConnector()
       await flushPromises()
       expect(mockClient.lockConnector).toHaveBeenCalledWith(hashId, connectorId)
     })
 
     it('should show success toast on successful lock', async () => {
-      const [{ lockConnector }] = withSetup(() => useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined }))
+      const [{ lockConnector }] = withSetup(() =>
+        useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined })
+      )
       lockConnector()
       await flushPromises()
       expect(toastMock.success).toHaveBeenCalledWith('Connector locked')
@@ -115,7 +131,9 @@ describe('useConnectorActions', () => {
 
     it('should show error toast on failure', async () => {
       mockClient.lockConnector.mockRejectedValueOnce(new Error('fail'))
-      const [{ lockConnector }] = withSetup(() => useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined }))
+      const [{ lockConnector }] = withSetup(() =>
+        useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined })
+      )
       lockConnector()
       await flushPromises()
       expect(toastMock.error).toHaveBeenCalledWith('Error locking connector')
@@ -141,14 +159,18 @@ describe('useConnectorActions', () => {
 
   describe('unlockConnector', () => {
     it('should call uiClient.unlockConnector with hashId and connectorId', async () => {
-      const [{ unlockConnector }] = withSetup(() => useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined }))
+      const [{ unlockConnector }] = withSetup(() =>
+        useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined })
+      )
       unlockConnector()
       await flushPromises()
       expect(mockClient.unlockConnector).toHaveBeenCalledWith(hashId, connectorId)
     })
 
     it('should show success toast on successful unlock', async () => {
-      const [{ unlockConnector }] = withSetup(() => useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined }))
+      const [{ unlockConnector }] = withSetup(() =>
+        useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined })
+      )
       unlockConnector()
       await flushPromises()
       expect(toastMock.success).toHaveBeenCalledWith('Connector unlocked')
@@ -156,7 +178,9 @@ describe('useConnectorActions', () => {
 
     it('should show error toast on failure', async () => {
       mockClient.unlockConnector.mockRejectedValueOnce(new Error('fail'))
-      const [{ unlockConnector }] = withSetup(() => useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined }))
+      const [{ unlockConnector }] = withSetup(() =>
+        useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined })
+      )
       unlockConnector()
       await flushPromises()
       expect(toastMock.error).toHaveBeenCalledWith('Error unlocking connector')
@@ -185,7 +209,9 @@ describe('useConnectorActions', () => {
 
   describe('startATG', () => {
     it('should call uiClient.startAutomaticTransactionGenerator with hashId and connectorId', async () => {
-      const [{ startATG }] = withSetup(() => useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined }))
+      const [{ startATG }] = withSetup(() =>
+        useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined })
+      )
       startATG()
       await flushPromises()
       expect(mockClient.startAutomaticTransactionGenerator).toHaveBeenCalledWith(
@@ -195,7 +221,9 @@ describe('useConnectorActions', () => {
     })
 
     it('should show success toast on successful start', async () => {
-      const [{ startATG }] = withSetup(() => useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined }))
+      const [{ startATG }] = withSetup(() =>
+        useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined })
+      )
       startATG()
       await flushPromises()
       expect(toastMock.success).toHaveBeenCalledWith('ATG started')
@@ -203,7 +231,9 @@ describe('useConnectorActions', () => {
 
     it('should show error toast on failure', async () => {
       mockClient.startAutomaticTransactionGenerator.mockRejectedValueOnce(new Error('fail'))
-      const [{ startATG }] = withSetup(() => useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined }))
+      const [{ startATG }] = withSetup(() =>
+        useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined })
+      )
       startATG()
       await flushPromises()
       expect(toastMock.error).toHaveBeenCalledWith('Error starting ATG')
@@ -216,7 +246,9 @@ describe('useConnectorActions', () => {
           resolveAction = resolve
         })
       )
-      const [{ pending, startATG }] = withSetup(() => useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined }))
+      const [{ pending, startATG }] = withSetup(() =>
+        useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined })
+      )
       startATG()
       expect(pending.atg).toBe(true)
       resolveAction({ status: 'success' })
@@ -227,14 +259,18 @@ describe('useConnectorActions', () => {
 
   describe('stopATG', () => {
     it('should call uiClient.stopAutomaticTransactionGenerator with hashId and connectorId', async () => {
-      const [{ stopATG }] = withSetup(() => useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined }))
+      const [{ stopATG }] = withSetup(() =>
+        useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined })
+      )
       stopATG()
       await flushPromises()
       expect(mockClient.stopAutomaticTransactionGenerator).toHaveBeenCalledWith(hashId, connectorId)
     })
 
     it('should show success toast on successful stop', async () => {
-      const [{ stopATG }] = withSetup(() => useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined }))
+      const [{ stopATG }] = withSetup(() =>
+        useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined })
+      )
       stopATG()
       await flushPromises()
       expect(toastMock.success).toHaveBeenCalledWith('ATG stopped')
@@ -242,7 +278,9 @@ describe('useConnectorActions', () => {
 
     it('should show error toast on failure', async () => {
       mockClient.stopAutomaticTransactionGenerator.mockRejectedValueOnce(new Error('fail'))
-      const [{ stopATG }] = withSetup(() => useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined }))
+      const [{ stopATG }] = withSetup(() =>
+        useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined })
+      )
       stopATG()
       await flushPromises()
       expect(toastMock.error).toHaveBeenCalledWith('Error stopping ATG')
@@ -271,7 +309,9 @@ describe('useConnectorActions', () => {
 
   describe('setConnectorStatus', () => {
     it('should call uiClient.setConnectorStatus with hashId, connectorId, and status', async () => {
-      const [{ setConnectorStatus }] = withSetup(() => useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined }))
+      const [{ setConnectorStatus }] = withSetup(() =>
+        useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined })
+      )
       await setConnectorStatus(OCPP16ChargePointStatus.FAULTED)
       await flushPromises()
       expect(mockClient.setConnectorStatus).toHaveBeenCalledWith(
@@ -302,7 +342,9 @@ describe('useConnectorActions', () => {
     })
 
     it('should show success toast on successful status update', async () => {
-      const [{ setConnectorStatus }] = withSetup(() => useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined }))
+      const [{ setConnectorStatus }] = withSetup(() =>
+        useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined })
+      )
       await setConnectorStatus(OCPP16ChargePointStatus.UNAVAILABLE)
       await flushPromises()
       expect(toastMock.success).toHaveBeenCalledWith('Connector status updated')
@@ -310,7 +352,9 @@ describe('useConnectorActions', () => {
 
     it('should show error toast on failure', async () => {
       mockClient.setConnectorStatus.mockRejectedValueOnce(new Error('fail'))
-      const [{ setConnectorStatus }] = withSetup(() => useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined }))
+      const [{ setConnectorStatus }] = withSetup(() =>
+        useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined })
+      )
       await setConnectorStatus(OCPP16ChargePointStatus.FAULTED)
       await flushPromises()
       expect(toastMock.error).toHaveBeenCalledWith('Error setting connector status')
@@ -336,7 +380,12 @@ describe('useConnectorActions', () => {
 
     it('should pass ocppVersion when provided', async () => {
       const [{ setConnectorStatus }] = withSetup(() =>
-        useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: OCPPVersion.VERSION_201 })
+        useConnectorActions({
+          connectorId,
+          evseId: undefined,
+          hashId,
+          ocppVersion: OCPPVersion.VERSION_201,
+        })
       )
       await setConnectorStatus(OCPP20ConnectorStatusEnumType.AVAILABLE)
       await flushPromises()
@@ -352,7 +401,9 @@ describe('useConnectorActions', () => {
 
     it('should invoke onSuccess callback after successful status update', async () => {
       const onSuccess = vi.fn()
-      const [{ setConnectorStatus }] = withSetup(() => useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined }))
+      const [{ setConnectorStatus }] = withSetup(() =>
+        useConnectorActions({ connectorId, evseId: undefined, hashId, ocppVersion: undefined })
+      )
       await setConnectorStatus(OCPP16ChargePointStatus.AVAILABLE, onSuccess)
       await flushPromises()
       expect(onSuccess).toHaveBeenCalledOnce()
@@ -364,7 +415,12 @@ describe('useConnectorActions', () => {
       const { ref } = await import('vue')
       const hashIdRef = ref('ref-hash-id')
       const [{ lockConnector }] = withSetup(() =>
-        useConnectorActions({ connectorId, evseId: undefined, hashId: hashIdRef, ocppVersion: undefined })
+        useConnectorActions({
+          connectorId,
+          evseId: undefined,
+          hashId: hashIdRef,
+          ocppVersion: undefined,
+        })
       )
       lockConnector()
       await flushPromises()
@@ -375,7 +431,12 @@ describe('useConnectorActions', () => {
       const { ref } = await import('vue')
       const connectorIdRef = ref(3)
       const [{ lockConnector }] = withSetup(() =>
-        useConnectorActions({ connectorId: connectorIdRef, evseId: undefined, hashId, ocppVersion: undefined })
+        useConnectorActions({
+          connectorId: connectorIdRef,
+          evseId: undefined,
+          hashId,
+          ocppVersion: undefined,
+        })
       )
       lockConnector()
       await flushPromises()

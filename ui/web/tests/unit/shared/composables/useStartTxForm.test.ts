@@ -29,13 +29,23 @@ describe('useStartTxForm', () => {
   })
 
   it('should initialize with default state', () => {
-    const { formState } = useStartTxForm({ connectorId: '1', evseId: undefined, hashId: 'hash1', ocppVersion: undefined })
+    const { formState } = useStartTxForm({
+      connectorId: '1',
+      evseId: undefined,
+      hashId: 'hash1',
+      ocppVersion: undefined,
+    })
     expect(formState.value.idTag).toBe('')
     expect(formState.value.authorizeIdTag).toBe(true)
   })
 
   it('should reset form to defaults', () => {
-    const { formState, resetForm } = useStartTxForm({ connectorId: '1', evseId: undefined, hashId: 'hash1', ocppVersion: undefined })
+    const { formState, resetForm } = useStartTxForm({
+      connectorId: '1',
+      evseId: undefined,
+      hashId: 'hash1',
+      ocppVersion: undefined,
+    })
     formState.value.idTag = 'TAG001'
     formState.value.authorizeIdTag = false
     resetForm()
@@ -61,7 +71,12 @@ describe('useStartTxForm', () => {
   })
 
   it('should pass undefined idTag when empty on submit', async () => {
-    const { formState, submitForm } = useStartTxForm({ connectorId: '1', evseId: undefined, hashId: 'hash1', ocppVersion: undefined })
+    const { formState, submitForm } = useStartTxForm({
+      connectorId: '1',
+      evseId: undefined,
+      hashId: 'hash1',
+      ocppVersion: undefined,
+    })
     formState.value.authorizeIdTag = false
     await submitForm()
     expect(mockStartTransaction).toHaveBeenCalledWith('hash1', {
@@ -73,7 +88,12 @@ describe('useStartTxForm', () => {
   })
 
   it('should authorize first when authorizeIdTag is true', async () => {
-    const { formState, submitForm } = useStartTxForm({ connectorId: '1', evseId: undefined, hashId: 'hash1', ocppVersion: undefined })
+    const { formState, submitForm } = useStartTxForm({
+      connectorId: '1',
+      evseId: undefined,
+      hashId: 'hash1',
+      ocppVersion: undefined,
+    })
     formState.value.authorizeIdTag = true
     formState.value.idTag = 'TAG001'
     await submitForm()
@@ -179,7 +199,12 @@ describe('useStartTxForm', () => {
   })
 
   it('should work without onCleanup option', async () => {
-    const { formState, submitForm } = useStartTxForm({ connectorId: '1', evseId: undefined, hashId: 'hash1', ocppVersion: undefined })
+    const { formState, submitForm } = useStartTxForm({
+      connectorId: '1',
+      evseId: undefined,
+      hashId: 'hash1',
+      ocppVersion: undefined,
+    })
     formState.value.authorizeIdTag = false
     const result = await submitForm()
     expect(result).toBe(true)

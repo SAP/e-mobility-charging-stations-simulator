@@ -57,9 +57,7 @@ export function getConnectorEntries (station: ChargingStationData): ConnectorEnt
  * @param evses - The station's EVSE list (non-empty)
  * @returns Flat array of connector entries with evseId
  */
-function getEntriesFromEvses (
-  evses: NonNullable<ChargingStationData['evses']>
-): ConnectorEntry[] {
+function getEntriesFromEvses (evses: NonNullable<ChargingStationData['evses']>): ConnectorEntry[] {
   const entries: ConnectorEntry[] = []
   for (const evse of evses) {
     if (evse.evseId <= 0) continue
