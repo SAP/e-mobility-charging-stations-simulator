@@ -21,7 +21,17 @@ vi.mock('ui-common', () => ({
 
 import { OCPPVersion } from 'ui-common'
 
-import { useStartTxForm } from '@/shared/composables/useStartTxForm.js'
+import { type StartTxFormConfig, useStartTxForm } from '@/shared/composables/useStartTxForm.js'
+
+/**
+ * Builds a StartTxFormConfig with the common shape, overriding the given fields.
+ * Most tests only care about the collaborators, not the identity defaults.
+ * @param overrides - Fields to override; defaults match the canonical fixture shape
+ * @returns A config ready for useStartTxForm
+ */
+function makeForm (overrides: Partial<StartTxFormConfig> = {}): StartTxFormConfig {
+  return { connectorId: '1', evseId: undefined, hashId: 'hash1', ocppVersion: undefined, ...overrides }
+}
 
 describe('useStartTxForm', () => {
   afterEach(() => {
@@ -29,23 +39,13 @@ describe('useStartTxForm', () => {
   })
 
   it('should initialize with default state', () => {
-    const { formState } = useStartTxForm({
-      connectorId: '1',
-      evseId: undefined,
-      hashId: 'hash1',
-      ocppVersion: undefined,
-    })
+    const { formState } = useStartTxForm(makeForm())
     expect(formState.value.idTag).toBe('')
     expect(formState.value.authorizeIdTag).toBe(true)
   })
 
   it('should reset form to defaults', () => {
-    const { formState, resetForm } = useStartTxForm({
-      connectorId: '1',
-      evseId: undefined,
-      hashId: 'hash1',
-      ocppVersion: undefined,
-    })
+    const { formState, resetForm } = useStartTxForm(makeForm())
     formState.value.idTag = 'TAG001'
     formState.value.authorizeIdTag = false
     resetForm()
@@ -54,12 +54,7 @@ describe('useStartTxForm', () => {
   })
 
   it('should call startTransaction with correct params on submit', async () => {
-    const { formState, submitForm } = useStartTxForm({
-      connectorId: '2',
-      evseId: 1,
-      hashId: 'hash1',
-      ocppVersion: OCPPVersion.VERSION_16,
-    })
+    const { formState, submitForm } = useStartTxForm(makeForm({ connectorId: '2', evseId: 1, ocppVersion: OCPPVersion.VERSION_16 }))
     formState.value.idTag = 'TAG001'
     await submitForm()
     expect(mockStartTransaction).toHaveBeenCalledWith('hash1', {
@@ -71,12 +66,7 @@ describe('useStartTxForm', () => {
   })
 
   it('should pass undefined idTag when empty on submit', async () => {
-    const { formState, submitForm } = useStartTxForm({
-      connectorId: '1',
-      evseId: undefined,
-      hashId: 'hash1',
-      ocppVersion: undefined,
-    })
+    const { formState, submitForm } = useStartTxForm(makeForm())
     formState.value.authorizeIdTag = false
     await submitForm()
     expect(mockStartTransaction).toHaveBeenCalledWith('hash1', {
@@ -88,12 +78,7 @@ describe('useStartTxForm', () => {
   })
 
   it('should authorize first when authorizeIdTag is true', async () => {
-    const { formState, submitForm } = useStartTxForm({
-      connectorId: '1',
-      evseId: undefined,
-      hashId: 'hash1',
-      ocppVersion: undefined,
-    })
+    const { formState, submitForm } = useStartTxForm(makeForm())
     formState.value.authorizeIdTag = true
     formState.value.idTag = 'TAG001'
     await submitForm()
@@ -103,13 +88,7 @@ describe('useStartTxForm', () => {
 
   it('should call onError when authorizeIdTag is true but idTag is empty', async () => {
     const onError = vi.fn()
-    const { formState, submitForm } = useStartTxForm({
-      connectorId: '1',
-      evseId: undefined,
-      hashId: 'hash1',
-      ocppVersion: undefined,
-      options: { onError },
-    })
+    const { formState, submitForm } = useStartTxForm(makeForm({ options: { onError } }))
     formState.value.authorizeIdTag = true
     formState.value.idTag = ''
     await submitForm()
@@ -120,13 +99,7 @@ describe('useStartTxForm', () => {
   it('should handle authorize failure', async () => {
     mockAuthorize.mockRejectedValueOnce(new Error('auth failed'))
     const onError = vi.fn()
-    const { formState, submitForm } = useStartTxForm({
-      connectorId: '1',
-      evseId: undefined,
-      hashId: 'hash1',
-      ocppVersion: undefined,
-      options: { onError },
-    })
+    const { formState, submitForm } = useStartTxForm(makeForm({ options: { onError } }))
     formState.value.authorizeIdTag = true
     formState.value.idTag = 'TAG001'
     const result = await submitForm()
@@ -138,13 +111,7 @@ describe('useStartTxForm', () => {
   it('should handle startTransaction failure', async () => {
     mockStartTransaction.mockRejectedValueOnce(new Error('tx failed'))
     const onError = vi.fn()
-    const { formState, submitForm } = useStartTxForm({
-      connectorId: '1',
-      evseId: undefined,
-      hashId: 'hash1',
-      ocppVersion: undefined,
-      options: { onError },
-    })
+    const { formState, submitForm } = useStartTxForm(makeForm({ options: { onError } }))
     formState.value.idTag = 'TAG001'
     const result = await submitForm()
     expect(result).toBe(false)
@@ -154,13 +121,7 @@ describe('useStartTxForm', () => {
   it('should call onCleanup on authorize failure', async () => {
     mockAuthorize.mockRejectedValueOnce(new Error('auth failed'))
     const onCleanup = vi.fn()
-    const { formState, submitForm } = useStartTxForm({
-      connectorId: '1',
-      evseId: undefined,
-      hashId: 'hash1',
-      ocppVersion: undefined,
-      options: { onCleanup },
-    })
+    const { formState, submitForm } = useStartTxForm(makeForm({ options: { onCleanup } }))
     formState.value.authorizeIdTag = true
     formState.value.idTag = 'TAG001'
     const result = await submitForm()
@@ -170,13 +131,7 @@ describe('useStartTxForm', () => {
 
   it('should call onCleanup in finally block on successful transaction', async () => {
     const onCleanup = vi.fn()
-    const { formState, submitForm } = useStartTxForm({
-      connectorId: '1',
-      evseId: undefined,
-      hashId: 'hash1',
-      ocppVersion: undefined,
-      options: { onCleanup },
-    })
+    const { formState, submitForm } = useStartTxForm(makeForm({ options: { onCleanup } }))
     formState.value.authorizeIdTag = false
     await submitForm()
     expect(onCleanup).toHaveBeenCalledOnce()
@@ -185,13 +140,7 @@ describe('useStartTxForm', () => {
   it('should call onCleanup in finally block on transaction failure', async () => {
     mockStartTransaction.mockRejectedValueOnce(new Error('tx failed'))
     const onCleanup = vi.fn()
-    const { formState, submitForm } = useStartTxForm({
-      connectorId: '1',
-      evseId: undefined,
-      hashId: 'hash1',
-      ocppVersion: undefined,
-      options: { onCleanup },
-    })
+    const { formState, submitForm } = useStartTxForm(makeForm({ options: { onCleanup } }))
     formState.value.authorizeIdTag = false
     const result = await submitForm()
     expect(result).toBe(false)
@@ -199,12 +148,7 @@ describe('useStartTxForm', () => {
   })
 
   it('should work without onCleanup option', async () => {
-    const { formState, submitForm } = useStartTxForm({
-      connectorId: '1',
-      evseId: undefined,
-      hashId: 'hash1',
-      ocppVersion: undefined,
-    })
+    const { formState, submitForm } = useStartTxForm(makeForm())
     formState.value.authorizeIdTag = false
     const result = await submitForm()
     expect(result).toBe(true)
@@ -213,13 +157,7 @@ describe('useStartTxForm', () => {
   it('should call onError with step "authorize" on authorize failure', async () => {
     mockAuthorize.mockRejectedValueOnce(new Error('auth failed'))
     const onError = vi.fn()
-    const { formState, submitForm } = useStartTxForm({
-      connectorId: '1',
-      evseId: undefined,
-      hashId: 'hash1',
-      ocppVersion: undefined,
-      options: { onError },
-    })
+    const { formState, submitForm } = useStartTxForm(makeForm({ options: { onError } }))
     formState.value.authorizeIdTag = true
     formState.value.idTag = 'TAG001'
     await submitForm()
@@ -229,13 +167,7 @@ describe('useStartTxForm', () => {
   it('should call onError with step "startTransaction" on startTransaction failure', async () => {
     mockStartTransaction.mockRejectedValueOnce(new Error('tx failed'))
     const onError = vi.fn()
-    const { formState, submitForm } = useStartTxForm({
-      connectorId: '1',
-      evseId: undefined,
-      hashId: 'hash1',
-      ocppVersion: undefined,
-      options: { onError },
-    })
+    const { formState, submitForm } = useStartTxForm(makeForm({ options: { onError } }))
     formState.value.authorizeIdTag = false
     formState.value.idTag = 'TAG001'
     await submitForm()
