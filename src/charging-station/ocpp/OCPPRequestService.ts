@@ -1367,7 +1367,7 @@ export abstract class OCPPRequestService {
 
   private setCachedRequest (
     chargingStation: ChargingStation,
-    args: {
+    params: {
       cancelPendingSend?: PendingRequestCancellationCallback
       commandName: IncomingRequestCommand | RequestCommand
       errorCallback: ErrorCallback
@@ -1379,15 +1379,15 @@ export abstract class OCPPRequestService {
       responseTimeoutMs?: number
     }
   ): void {
-    chargingStation.requests.set(args.messageId, [
-      args.responseCallback,
-      args.errorCallback,
-      args.commandName,
-      args.messagePayload,
-      args.cancelPendingSend,
-      args.onMessageSent,
-      args.onTransportLost,
-      args.responseTimeoutMs,
+    chargingStation.requests.set(params.messageId, [
+      params.responseCallback,
+      params.errorCallback,
+      params.commandName,
+      params.messagePayload,
+      params.cancelPendingSend,
+      params.onMessageSent,
+      params.onTransportLost,
+      params.responseTimeoutMs,
     ])
   }
 
