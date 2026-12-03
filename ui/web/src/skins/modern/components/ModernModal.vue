@@ -96,7 +96,7 @@ function focusFirst(): void {
   const dialog = dialogEl.value
   if (dialog == null) return
   for (const el of dialog.querySelectorAll<HTMLElement>(focusableSelector)) {
-    if (!el.hasAttribute('data-modal-close')) {
+    if (el.dataset.modalClose === undefined) {
       el.focus()
       return
     }

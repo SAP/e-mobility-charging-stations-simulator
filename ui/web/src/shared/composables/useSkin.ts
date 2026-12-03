@@ -26,7 +26,7 @@ const activeSkinId: Ref<SkinName> = ref(
 )
 // Sets data-skin on document root for CSS scoping (used by modern skin) and JS/testing hooks.
 if (typeof document !== 'undefined') {
-  document.documentElement.setAttribute('data-skin', activeSkinId.value)
+  document.documentElement.dataset.skin = activeSkinId.value
 }
 const loadedSkins = new Set<string>()
 let switchPromise: null | Promise<boolean> = null
@@ -41,34 +41,6 @@ export function useSkin (): {
   availableSkins: readonly SkinDefinition[]
   switchSkin: (id: string) => Promise<boolean>
 } {
-  /**
-   * Switches the active skin and lazy-loads its CSS if needed.
-   * Concurrent callers for the same target share its in-flight outcome. Other
-   * targets wait until the slot is free before starting their own switch.
-   * @param skinId - The skin identifier to switch to
-   * @returns `true` if the skin was successfully switched, `false` otherwise
-   */
-  async function switchSkin (skinId: string): Promise<boolean> {
-    for (;;) {
-      const inFlight = switchPromise
-      const inFlightTarget = switchPromiseTarget
-      if (inFlight == null) break
-      const result = await inFlight
-      if (inFlightTarget === skinId) return result
-    }
-    switchPromiseTarget = skinId
-    const promise = performSkinSwitch(skinId).finally(() => {
-      // Only clear the slot when this in-flight call is still the installed one;
-      // a stale callback would otherwise cancel a newer switch's slot.
-      if (switchPromise === promise) {
-        switchPromise = null
-        switchPromiseTarget = null
-      }
-    })
-    switchPromise = promise
-    return promise
-  }
-
   return {
     activeSkinId: readonly(activeSkinId),
     availableSkins: skins,
@@ -124,7 +96,7 @@ async function performSkinSwitch (skinId: string): Promise<boolean> {
     await loadSkinStyles(skinId)
     activeSkinId.value = skinId as SkinName
     if (typeof document !== 'undefined') {
-      document.documentElement.setAttribute('data-skin', skinId)
+      document.documentElement.dataset.skin = skinId
       document.body.style.overflow = ''
     }
     setToLocalStorage<string>(SKIN_STORAGE_KEY, skinId)
@@ -139,4 +111,32 @@ async function performSkinSwitch (skinId: string): Promise<boolean> {
     console.warn(`[useSkin] Failed to load CSS for skin '${skinId}':`, message)
     return false
   }
+}
+
+/**
+ * Switches the active skin and lazy-loads its CSS if needed.
+ * Concurrent callers for the same target share its in-flight outcome. Other
+ * targets wait until the slot is free before starting their own switch.
+ * @param skinId - The skin identifier to switch to
+ * @returns `true` if the skin was successfully switched, `false` otherwise
+ */
+async function switchSkin (skinId: string): Promise<boolean> {
+  for (;;) {
+    const inFlight = switchPromise
+    const inFlightTarget = switchPromiseTarget
+    if (inFlight == null) break
+    const result = await inFlight
+    if (inFlightTarget === skinId) return result
+  }
+  switchPromiseTarget = skinId
+  const promise = performSkinSwitch(skinId).finally(() => {
+    // Only clear the slot when this in-flight call is still the installed one;
+    // a stale callback would otherwise cancel a newer switch's slot.
+    if (switchPromise === promise) {
+      switchPromise = null
+      switchPromiseTarget = null
+    }
+  })
+  switchPromise = promise
+  return promise
 }
