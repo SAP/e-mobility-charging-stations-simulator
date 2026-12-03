@@ -394,7 +394,10 @@ export const roundTo = (numberValue: number, scale: number): number => {
 
   const tol = Number.EPSILON * absScaled
 
-  const increment = fractionalPart > 0.5 + tol ? 1 : fractionalPart < 0.5 - tol ? 0 : 1
+  let increment = 1
+  if (fractionalPart < 0.5 - tol) {
+    increment = 0
+  }
 
   const roundedScaled = sign * (integerPart + increment)
   return roundedScaled / factor

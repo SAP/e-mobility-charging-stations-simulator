@@ -31,6 +31,7 @@ await describe('WebSocketClient', async () => {
     const connectPromise = client.connect()
     mockWs.triggerOpen()
     await connectPromise
+    assert.strictEqual(client.connected, true)
   })
 
   await it('should build protocol-basic-auth credentials correctly', async () => {
@@ -260,6 +261,13 @@ await describe('WebSocketClient', async () => {
     mockWs.triggerMessage(JSON.stringify({ not: 'an array' }))
     mockWs.triggerMessage(JSON.stringify([1, 2, 3]))
     mockWs.triggerMessage(JSON.stringify(['not-a-uuid', {}]))
+
+    // Client must still work after ignoring malformed messages
+    const requestPromise = client.sendRequest(ProcedureName.SIMULATOR_STATE, {})
+    const uuid = (JSON.parse(mockWs.sentMessages[0]) as unknown[])[0] as string
+    mockWs.triggerMessage(JSON.stringify([uuid, { status: ResponseStatus.SUCCESS }]))
+    await requestPromise
+    assert.strictEqual(client.connected, true)
   })
 
   await it('should reject on malformed response payload with matching UUID', async () => {

@@ -179,13 +179,13 @@ export const getDefaultConnectorMaximumPower = (
   if (stationTemplate.powerSharedByConnectors === true) {
     return maximumPower
   }
-  const staticCount =
-    stationTemplate.Evses != null
-      ? getMaxNumberOfEvses(stationTemplate.Evses) -
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-        (stationTemplate.Evses['0'] != null ? 1 : 0)
-      : getMaxNumberOfConnectors(stationTemplate.Connectors) -
-        (stationTemplate.Connectors?.['0'] != null ? 1 : 0)
+  let staticCount: number
+  if (stationTemplate.Evses != null) {
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+    staticCount = getMaxNumberOfEvses(stationTemplate.Evses) - (stationTemplate.Evses['0'] != null ? 1 : 0)
+  } else {
+    staticCount = getMaxNumberOfConnectors(stationTemplate.Connectors) - (stationTemplate.Connectors?.['0'] != null ? 1 : 0)
+  }
   return staticCount > 0 ? maximumPower / staticCount : undefined
 }
 

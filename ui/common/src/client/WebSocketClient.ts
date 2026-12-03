@@ -47,10 +47,8 @@ export class WebSocketClient {
         settled = true
         if (this.ws != null) {
           this.ws.onerror = event => {
-            const err =
-              event.error instanceof Error
-                ? event.error
-                : new Error(event.message.length > 0 ? event.message : 'WebSocket error')
+            const message = event.message.length > 0 ? event.message : 'WebSocket error'
+            const err = event.error instanceof Error ? event.error : new Error(message)
             this.failAllPending(err)
           }
         }
@@ -58,10 +56,8 @@ export class WebSocketClient {
       }
       this.ws.onerror = event => {
         settled = true
-        const err =
-          event.error instanceof Error
-            ? event.error
-            : new Error(event.message.length > 0 ? event.message : 'WebSocket connection error')
+        const message = event.message.length > 0 ? event.message : 'WebSocket connection error'
+        const err = event.error instanceof Error ? event.error : new Error(message)
         reject(err)
       }
       this.ws.onmessage = event => {

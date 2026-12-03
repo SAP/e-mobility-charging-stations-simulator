@@ -794,12 +794,13 @@ const normalizePhysicalMeterValueForStationAggregation = (
       passthroughSamples.push(sampledValue)
       continue
     }
-    const projectedValue =
-      currentType === CurrentType.DC && canPromoteOutletToInlet
-        ? dcProjectionDirection === 'import'
+    let projectedValue = sampledValue.value
+    if (currentType === CurrentType.DC && canPromoteOutletToInlet) {
+      projectedValue =
+        dcProjectionDirection === 'import'
           ? sampledValue.value / conversionEfficiency
           : sampledValue.value * conversionEfficiency
-        : sampledValue.value
+    }
     const normalizedSample = canPromoteOutletToInlet
       ? {
           ...sampledValue,
@@ -1379,21 +1380,25 @@ export class OCPP20ServiceUtils {
       !hasCoherentTransaction &&
       (evseStatus?.energyActiveImportRegisterLastUpdatedAt == null ||
         meterValueTimestamp > evseStatus.energyActiveImportRegisterLastUpdatedAt)
-    const sharedEnergyOwnerConnectorId = usesSharedEvseRegister
-      ? hasCoherentTransaction
-        ? coherentSession != null || context !== OCPP20ReadingContextEnumType.SAMPLE_CLOCK
-          ? connectorId
-          : (connectors.find(([, status]) => {
+    let sharedEnergyOwnerConnectorId: number | undefined
+    if (usesSharedEvseRegister) {
+      if (hasCoherentTransaction) {
+        if (coherentSession != null || context !== OCPP20ReadingContextEnumType.SAMPLE_CLOCK) {
+          sharedEnergyOwnerConnectorId = connectorId
+        } else {
+          sharedEnergyOwnerConnectorId =
+            connectors.find(([, status]) => {
               return (
                 canAdvanceAlignedEnergy(status) &&
                 status.transactionId != null &&
                 chargingStation.getCoherentSession(status.transactionId) == null
               )
-            })?.[0] ?? connectors.find(([, status]) => canAdvanceAlignedEnergy(status))?.[0])
-        : isNewLegacySharedObservation
-          ? connectorId
-          : undefined
-      : undefined
+            })?.[0] ?? connectors.find(([, status]) => canAdvanceAlignedEnergy(status))?.[0]
+        }
+      } else if (isNewLegacySharedObservation) {
+        sharedEnergyOwnerConnectorId = connectorId
+      }
+    }
     let sharedEnergyRegisterWh = usesSharedEvseRegister
       ? connectors.reduce(
         (total, [, status]) => total + Math.max(0, status.energyActiveImportRegisterValue ?? 0),
@@ -1720,9 +1725,7 @@ export class OCPP20ServiceUtils {
       OCPP20RequestCommand.TRANSACTION_EVENT
     )
     let queueStateChanged = false
-    for (const operation of [
-      ...(OCPP20ServiceUtils.stopTransactionOperationsByStation.get(chargingStation) ?? []),
-    ]) {
+    for (const operation of OCPP20ServiceUtils.stopTransactionOperationsByStation.get(chargingStation) ?? []) {
       queueStateChanged = operation.cancel(cancellationError) || queueStateChanged
     }
     if (queueStateChanged) chargingStation.saveTransactionEventQueues()
@@ -2149,21 +2152,25 @@ export class OCPP20ServiceUtils {
           chargingStation.getCoherentSession(connectorStatus.transactionId) != null
         )
       })
-      const sharedEvseEnergyOwnerConnectorId =
+      let sharedEvseEnergyOwnerConnectorId: number | undefined
+      if (
         usesEvseMeterTemplate &&
         evseInTransaction &&
         chargingStation.stationInfo?.meteringPerTransaction !== true
-          ? ((hasCoherentTransaction
-              ? connectors.find(([, connectorStatus]) => {
-                return (
-                  canAdvanceAlignedEnergy(connectorStatus) &&
-                    connectorStatus.transactionId != null &&
-                    chargingStation.getCoherentSession(connectorStatus.transactionId) == null
-                )
-              })?.[0]
-              : undefined) ??
-            connectors.find(([, connectorStatus]) => canAdvanceAlignedEnergy(connectorStatus))?.[0])
+      ) {
+        const coherentOwner = hasCoherentTransaction
+          ? connectors.find(([, connectorStatus]) => {
+            return (
+              canAdvanceAlignedEnergy(connectorStatus) &&
+                connectorStatus.transactionId != null &&
+                chargingStation.getCoherentSession(connectorStatus.transactionId) == null
+            )
+          })?.[0]
           : undefined
+        sharedEvseEnergyOwnerConnectorId =
+          coherentOwner ??
+          connectors.find(([, connectorStatus]) => canAdvanceAlignedEnergy(connectorStatus))?.[0]
+      }
       let evseEnergyActiveImportRegisterValue = usesEvseMeterTemplate
         ? [...evseStatus.connectors.values()].reduce(
             (total, connectorStatus) =>
@@ -2629,45 +2636,38 @@ export class OCPP20ServiceUtils {
               transactionAlignedIntervalEnergyWh > 0
                 ? stationAlignedPhysicalIntervalEnergyWh / transactionAlignedIntervalEnergyWh
                 : 1
-            const physicalMeterValueSource = useInitialActiveIntervalObservation
-              ? {
-                  ...meterValue,
-                  sampledValue: meterValue.sampledValue.filter(
+            const filterIntervalSamples = (source: OCPP20MeterValue): OCPP20MeterValue => ({
+              ...source,
+              sampledValue: source.sampledValue.filter(
+                sample => sample.measurand !== OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL
+              ),
+            })
+            let physicalMeterValueSource = meterValue
+            if (useInitialActiveIntervalObservation) {
+              physicalMeterValueSource = filterIntervalSamples(meterValue)
+            } else if (sharedEvseEnergyOwnerConnectorId != null && connectorId !== sharedEvseEnergyOwnerConnectorId) {
+              physicalMeterValueSource = filterIntervalSamples(meterValue)
+            } else if (isNotEmptyArray(sharedIntervalSamples)) {
+              physicalMeterValueSource = {
+                ...meterValue,
+                sampledValue: [
+                  ...meterValue.sampledValue.filter(
                     sample =>
                       sample.measurand !== OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL
                   ),
-                }
-              : sharedEvseEnergyOwnerConnectorId != null &&
-                  connectorId !== sharedEvseEnergyOwnerConnectorId
-                ? {
-                    ...meterValue,
-                    sampledValue: meterValue.sampledValue.filter(
-                      sample =>
-                        sample.measurand !== OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL
-                    ),
-                  }
-                : isNotEmptyArray(sharedIntervalSamples)
-                  ? {
-                      ...meterValue,
-                      sampledValue: [
-                        ...meterValue.sampledValue.filter(
-                          sample =>
-                            sample.measurand !==
-                            OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL
-                        ),
-                        ...sharedIntervalSamples,
-                      ],
-                    }
-                  : transactionId != null
-                    ? {
-                        ...meterValue,
-                        sampledValue: meterValue.sampledValue.map(sample =>
-                          sample.measurand === OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL
-                            ? { ...sample, value: roundTo(sample.value * stationIntervalRatio, 2) }
-                            : sample
-                        ),
-                      }
-                    : meterValue
+                  ...sharedIntervalSamples,
+                ],
+              }
+            } else if (transactionId != null) {
+              physicalMeterValueSource = {
+                ...meterValue,
+                sampledValue: meterValue.sampledValue.map(sample =>
+                  sample.measurand === OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL
+                    ? { ...sample, value: roundTo(sample.value * stationIntervalRatio, 2) }
+                    : sample
+                ),
+              }
+            }
             const physicalMeterValue = normalizePhysicalMeterValueForStationAggregation(
               physicalMeterValueSource,
               chargingStation.stationInfo?.currentOutType,
@@ -3484,9 +3484,7 @@ export class OCPP20ServiceUtils {
         delete operation.restorePreDurableEndedQueue
         let hasDurableEnded = operation.durableEndedEvent != null
         if (!preDurableQueueRestored) {
-          for (const queuedEvent of [
-            ...(activeTransaction.connectorStatus.transactionEventQueue ?? []),
-          ]) {
+          for (const queuedEvent of activeTransaction.connectorStatus.transactionEventQueue ?? []) {
             if (
               queuedEvent.request.eventType !== OCPP20TransactionEventEnumType.Ended ||
               queuedEvent.request.transactionInfo.transactionId !== activeTransaction.transactionId
@@ -7217,13 +7215,15 @@ export function buildTransactionEvent (
     transactionId: transactionId as UUIDv4,
   }
 
-  const chargingState =
-    commandParams.chargingState ??
-    (eventType === OCPP20TransactionEventEnumType.Ended
-      ? undefined
-      : connectorStatus.transactionStarted === true
+  let chargingState: OCPP20ChargingStateEnumType | undefined
+  if (commandParams.chargingState !== undefined) {
+    chargingState = commandParams.chargingState
+  } else if (eventType !== OCPP20TransactionEventEnumType.Ended) {
+    chargingState =
+      connectorStatus.transactionStarted === true
         ? OCPP20ChargingStateEnumType.Charging
-        : OCPP20ChargingStateEnumType.EVConnected)
+        : OCPP20ChargingStateEnumType.EVConnected
+  }
   if (chargingState !== undefined) {
     transactionInfo.chargingState = chargingState
   }

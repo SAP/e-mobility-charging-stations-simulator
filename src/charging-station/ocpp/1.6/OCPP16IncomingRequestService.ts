@@ -172,15 +172,16 @@ const resolveTriggeredStatusNotificationStatus = (
   chargingStation: ChargingStation,
   connectorId: number,
   status: string | undefined
-): OCPP16ChargePointStatus =>
-  requireOCPP16ChargePointStatus(
-    status ??
-      (connectorId === 0
-        ? chargingStation.getConnectorStatus(0)?.availability === OCPP16AvailabilityType.Operative
-          ? OCPP16ChargePointStatus.Available
-          : OCPP16ChargePointStatus.Unavailable
-        : undefined)
-  )
+): OCPP16ChargePointStatus => {
+  let resolved = status
+  if (resolved == null && connectorId === 0) {
+    resolved =
+      chargingStation.getConnectorStatus(0)?.availability === OCPP16AvailabilityType.Operative
+        ? OCPP16ChargePointStatus.Available
+        : OCPP16ChargePointStatus.Unavailable
+  }
+  return requireOCPP16ChargePointStatus(resolved)
+}
 
 const requireOCPP16ChargingProfiles = (
   chargingProfiles: ConnectorStatus['chargingProfiles']
