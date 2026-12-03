@@ -425,8 +425,7 @@ export class OCPP16ServiceUtils {
     transactionEndMeterValue: OCPP16MeterValue
   ): OCPP16MeterValue[] {
     const meterValues: OCPP16MeterValue[] = []
-    meterValues.push(transactionBeginMeterValue)
-    meterValues.push(transactionEndMeterValue)
+    meterValues.push(transactionBeginMeterValue, transactionEndMeterValue)
     return meterValues
   }
 
@@ -1405,7 +1404,7 @@ export class OCPP16ServiceUtils {
           rawTransactionId
         )
         bufferStopTransactionWithoutSending = isNotEmptyArray(meterValueDependencies)
-        const timestamp = new Date((normalizedTimestamp ?? new Date()).getTime())
+        const timestamp = new Date(normalizedTimestamp ?? new Date())
         const transactionId = convertToInt(rawTransactionId)
         let strictEndMeterValueIsSolePublicKeyCarrier = false
         const materializeStopTransaction = (): void => {

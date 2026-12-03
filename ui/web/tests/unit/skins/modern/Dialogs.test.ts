@@ -1046,7 +1046,7 @@ describe('Dialogs', () => {
           { key: 'HeartbeatInterval', readonly: false, value: '30' },
         ]),
       ])
-      const region = wrapper.find('.modern-form__notice[role="status"]')
+      const region = wrapper.find('.modern-form__notice')
       expect(region.exists()).toBe(true)
       expect(region.element.matches(':empty')).toBe(true)
 
@@ -1054,7 +1054,7 @@ describe('Dialogs', () => {
       await wrapper.find('[aria-label="Save HeartbeatInterval"]').trigger('click')
       await flushPromises()
 
-      const updatedRegion = wrapper.find('.modern-form__notice[role="status"]')
+      const updatedRegion = wrapper.find('.modern-form__notice')
       expect(updatedRegion.exists()).toBe(true)
       expect(updatedRegion.element.matches(':empty')).toBe(false)
       expect(updatedRegion.text()).toContain('successfully set')
@@ -1250,7 +1250,7 @@ describe('Dialogs', () => {
             renderedMessage.innerHTML = String(toastMock.success.mock.calls[0][0])
             expect(renderedMessage.textContent).toBe(message)
           } else {
-            expect(wrapper.find('[role="status"]').text()).toContain(message)
+            expect(wrapper.find('output.modern-form__notice').text()).toContain(message)
             expect(toastMock.success).not.toHaveBeenCalled()
           }
           expect(toastMock.error).not.toHaveBeenCalled()

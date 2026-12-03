@@ -36,8 +36,8 @@ const activeThemeId: Ref<ThemeName> = ref(
 function applyTheme (themeName: ThemeName): void {
   if (typeof document === 'undefined') return
   document.documentElement.classList.add('theme-switching')
-  document.documentElement.setAttribute('data-theme', themeName)
-  document.documentElement.setAttribute('data-color-scheme', resolveColorScheme())
+  document.documentElement.dataset.theme = themeName
+  document.documentElement.dataset.colorScheme = resolveColorScheme()
   document.documentElement.classList.remove('theme-switching')
 }
 

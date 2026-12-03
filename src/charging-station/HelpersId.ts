@@ -160,18 +160,27 @@ export const propagateSerialNumber = (
       'Missing charging station template or existing configuration to propagate serial number'
     )
   }
-  stationTemplate.chargePointSerialNumberPrefix != null &&
-  stationInfoSrc.chargePointSerialNumber != null
-    ? (stationInfoDst.chargePointSerialNumber = stationInfoSrc.chargePointSerialNumber)
-    : stationInfoDst.chargePointSerialNumber != null &&
-      delete stationInfoDst.chargePointSerialNumber
-  stationTemplate.chargeBoxSerialNumberPrefix != null &&
-  stationInfoSrc.chargeBoxSerialNumber != null
-    ? (stationInfoDst.chargeBoxSerialNumber = stationInfoSrc.chargeBoxSerialNumber)
-    : stationInfoDst.chargeBoxSerialNumber != null && delete stationInfoDst.chargeBoxSerialNumber
-  stationTemplate.meterSerialNumberPrefix != null && stationInfoSrc.meterSerialNumber != null
-    ? (stationInfoDst.meterSerialNumber = stationInfoSrc.meterSerialNumber)
-    : stationInfoDst.meterSerialNumber != null && delete stationInfoDst.meterSerialNumber
+  if (
+    stationTemplate.chargePointSerialNumberPrefix != null &&
+    stationInfoSrc.chargePointSerialNumber != null
+  ) {
+    stationInfoDst.chargePointSerialNumber = stationInfoSrc.chargePointSerialNumber
+  } else if (stationInfoDst.chargePointSerialNumber != null) {
+    delete stationInfoDst.chargePointSerialNumber
+  }
+  if (
+    stationTemplate.chargeBoxSerialNumberPrefix != null &&
+    stationInfoSrc.chargeBoxSerialNumber != null
+  ) {
+    stationInfoDst.chargeBoxSerialNumber = stationInfoSrc.chargeBoxSerialNumber
+  } else if (stationInfoDst.chargeBoxSerialNumber != null) {
+    delete stationInfoDst.chargeBoxSerialNumber
+  }
+  if (stationTemplate.meterSerialNumberPrefix != null && stationInfoSrc.meterSerialNumber != null) {
+    stationInfoDst.meterSerialNumber = stationInfoSrc.meterSerialNumber
+  } else if (stationInfoDst.meterSerialNumber != null) {
+    delete stationInfoDst.meterSerialNumber
+  }
 }
 
 const getRandomSerialNumberSuffix = (params?: {

@@ -17,16 +17,6 @@ const FIELD_SELECTOR = 'input, select, textarea'
  * @param formRef - Ref to the form element whose fields should be synced
  */
 export function useFormAriaInvalid (formRef: Ref<HTMLFormElement | null>): void {
-  /**
-   * Re-syncs the field that fired the event.
-   * @param event - The blur/change/input/invalid event
-   */
-  function onEvent (event: Event): void {
-    if (event.target instanceof Element) {
-      syncField(event.target)
-    }
-  }
-
   onMounted(() => {
     const form = formRef.value
     if (form == null) return
@@ -73,6 +63,16 @@ function linkError (el: HTMLElement, invalid: boolean): void {
   if (invalid) ids.push(errorId)
   if (ids.length) el.setAttribute('aria-describedby', ids.join(' '))
   else el.removeAttribute('aria-describedby')
+}
+
+/**
+ * Re-syncs the field that fired the event.
+ * @param event - The blur/change/input/invalid event
+ */
+function onEvent (event: Event): void {
+  if (event.target instanceof Element) {
+    syncField(event.target)
+  }
 }
 
 /**

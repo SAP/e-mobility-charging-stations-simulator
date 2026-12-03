@@ -648,13 +648,13 @@ export class OCPP20CertificateManager {
 
   private sanitizePath (input: string): string {
     return input
-      .replace(/\.\./g, '_')
+      .replaceAll('..', '_')
       .replace(/[/\\]/g, '_')
       .replace(/[<>:"|?*]/g, '_')
   }
 
   private sanitizeSerial (serial: string): string {
-    return serial.replace(/:/g, '-').replace(/[/\\<>"|?*]/g, '_')
+    return serial.replaceAll(':', '-').replace(/[/\\<>"|?*]/g, '_')
   }
 
   private async validateCertificatePath (

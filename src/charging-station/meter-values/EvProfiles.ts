@@ -118,11 +118,12 @@ export const interpolateChargingCurve = (
       }
     }
   }
+  const lastCurve = curve[curve.length - 1]
   if (socPercent <= curve[0].socPercent) {
     return curve[0].powerFraction
   }
-  if (socPercent >= curve[curve.length - 1].socPercent) {
-    return curve[curve.length - 1].powerFraction
+  if (socPercent >= lastCurve.socPercent) {
+    return lastCurve.powerFraction
   }
   for (let index = 0; index < curve.length - 1; index++) {
     const a = curve[index]
@@ -136,5 +137,5 @@ export const interpolateChargingCurve = (
       return a.powerFraction + t * (b.powerFraction - a.powerFraction)
     }
   }
-  return curve[curve.length - 1].powerFraction
+  return lastCurve.powerFraction
 }

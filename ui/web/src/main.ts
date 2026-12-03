@@ -193,4 +193,8 @@ const bootstrap = async (): Promise<void> => {
   }
 }
 
-bootstrap().catch(console.error)
+try {
+  await bootstrap()
+} catch (error: unknown) {
+  console.error(error)
+}

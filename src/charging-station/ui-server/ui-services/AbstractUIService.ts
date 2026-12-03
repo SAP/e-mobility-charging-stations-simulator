@@ -221,7 +221,7 @@ export abstract class AbstractUIService {
 
   public async requestHandler (
     request: ProtocolRequest,
-    context: UIRequestContext = { origin: UIRequestOrigin.TRANSPORT }
+    context?: UIRequestContext
   ): Promise<ProtocolResponse | undefined> {
     let uuid: undefined | UUIDv4
     let command: ProcedureName | undefined
@@ -304,14 +304,19 @@ export abstract class AbstractUIService {
     uuid: UUIDv4,
     procedureName: ProcedureName,
     payload: RequestPayload,
-    context: UIRequestContext = { origin: UIRequestOrigin.TRANSPORT }
+    context?: UIRequestContext
   ): undefined {
     const broadCastChannelProcedureName =
       AbstractUIService.ProcedureNameToBroadCastChannelProcedureNameMapping.get(procedureName)
     if (broadCastChannelProcedureName == null) {
       throw new BaseError(`No broadcast channel mapping for procedure '${procedureName}'`)
     }
-    this.sendBroadcastChannelRequest(uuid, broadCastChannelProcedureName, payload, context)
+    this.sendBroadcastChannelRequest(
+      uuid,
+      broadCastChannelProcedureName,
+      payload,
+      context ?? { origin: UIRequestOrigin.TRANSPORT }
+    )
     return undefined
   }
 

@@ -437,8 +437,6 @@ export interface CertificateHashDataType extends JsonObject {
   serialNumber: string
 }
 
-export type CertificateSignedStatusEnumType = GenericStatusEnumType
-
 export interface ChargingStationType extends JsonObject {
   customData?: CustomDataType
   firmwareVersion?: string

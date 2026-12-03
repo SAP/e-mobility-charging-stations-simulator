@@ -10,20 +10,19 @@ import { Configuration, getErrorMessage } from '../utils/index.js'
 import { type WorkerDataError, type WorkerMessage, WorkerMessageEvents } from '../worker/index.js'
 import { ChargingStation } from './ChargingStation.js'
 
-export let chargingStationWorker:
-  object | ThreadWorker<ChargingStationWorkerData, ChargingStationInfo>
-if (Configuration.workerPoolInUse()) {
-  chargingStationWorker = new ThreadWorker<
-    ChargingStationWorkerData,
-    ChargingStationInfo | undefined
-  >((data?: ChargingStationWorkerData): ChargingStationInfo | undefined => {
-    if (data == null) {
-      throw new BaseError('Invalid charging station worker data')
-    }
-    const { index, options, templateFile } = data
-    return new ChargingStation(index, templateFile, options).stationInfo
-  })
-} else {
+const createChargingStationWorker = ():
+  object | ThreadWorker<ChargingStationWorkerData, ChargingStationInfo> => {
+  if (Configuration.workerPoolInUse()) {
+    return new ThreadWorker<ChargingStationWorkerData, ChargingStationInfo | undefined>(
+      (data?: ChargingStationWorkerData): ChargingStationInfo | undefined => {
+        if (data == null) {
+          throw new BaseError('Invalid charging station worker data')
+        }
+        const { index, options, templateFile } = data
+        return new ChargingStation(index, templateFile, options).stationInfo
+      }
+    )
+  }
   // eslint-disable-next-line @typescript-eslint/no-extraneous-class
   class ChargingStationWorker<Data extends ChargingStationWorkerData> {
     constructor () {
@@ -42,49 +41,45 @@ if (Configuration.workerPoolInUse()) {
           } satisfies WorkerMessage<WorkerDataError>)
           return
         }
-        switch (event) {
-          case WorkerMessageEvents.addWorkerElement:
-            try {
-              const chargingStation = new ChargingStation(
-                data.index,
-                data.templateFile,
-                data.options
-              )
-              const stationInfo = chargingStation.stationInfo
-              if (stationInfo == null) {
-                throw new BaseError('Charging station info is not defined')
-              }
-              parentPort?.postMessage({
-                data: stationInfo,
-                event: WorkerMessageEvents.addedWorkerElement,
-                uuid,
-              } satisfies WorkerMessage<ChargingStationInfo>)
-            } catch (error) {
-              parentPort?.postMessage({
-                data: {
-                  event,
-                  message: getErrorMessage(error),
-                  name: error instanceof Error ? error.name : 'UnknownError',
-                  stack: error instanceof Error ? error.stack : undefined,
-                },
-                event: WorkerMessageEvents.workerElementError,
-                uuid,
-              } satisfies WorkerMessage<WorkerDataError>)
+        if (event === WorkerMessageEvents.addWorkerElement) {
+          try {
+            const chargingStation = new ChargingStation(data.index, data.templateFile, data.options)
+            const stationInfo = chargingStation.stationInfo
+            if (stationInfo == null) {
+              throw new BaseError('Charging station info is not defined')
             }
-            break
-          default:
+            parentPort?.postMessage({
+              data: stationInfo,
+              event: WorkerMessageEvents.addedWorkerElement,
+              uuid,
+            } satisfies WorkerMessage<ChargingStationInfo>)
+          } catch (error) {
             parentPort?.postMessage({
               data: {
                 event,
-                message: `Unknown worker message event: '${event}'`,
-                name: 'WorkerMessageEventError',
+                message: getErrorMessage(error),
+                name: error instanceof Error ? error.name : 'UnknownError',
+                stack: error instanceof Error ? error.stack : undefined,
               },
               event: WorkerMessageEvents.workerElementError,
               uuid,
             } satisfies WorkerMessage<WorkerDataError>)
+          }
+        } else {
+          parentPort?.postMessage({
+            data: {
+              event,
+              message: `Unknown worker message event: '${event}'`,
+              name: 'WorkerMessageEventError',
+            },
+            event: WorkerMessageEvents.workerElementError,
+            uuid,
+          } satisfies WorkerMessage<WorkerDataError>)
         }
       })
     }
   }
-  chargingStationWorker = new ChargingStationWorker<ChargingStationWorkerData>()
+  return new ChargingStationWorker<ChargingStationWorkerData>()
 }
+
+export const chargingStationWorker = createChargingStationWorker()

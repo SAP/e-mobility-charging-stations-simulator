@@ -4,7 +4,6 @@ import type { UUIDv4 } from '../../UUID.js'
 import type { RegistrationStatusEnumType } from '../Common.js'
 import type {
   CertificateHashDataChainType,
-  CertificateSignedStatusEnumType,
   ChangeAvailabilityStatusEnumType,
   CustomDataType,
   CustomerInformationStatusEnumType,
@@ -48,7 +47,7 @@ export interface OCPP20BootNotificationResponse extends JsonObject {
 
 export interface OCPP20CertificateSignedResponse extends JsonObject {
   customData?: CustomDataType
-  status: CertificateSignedStatusEnumType
+  status: GenericStatusEnumType
   statusInfo?: StatusInfoType
 }
 

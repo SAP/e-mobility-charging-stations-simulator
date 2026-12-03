@@ -136,7 +136,7 @@ export class OCPPAuthServiceImpl implements OCPPAuthService {
 
         return {
           additionalInfo: {
-            ...(result.additionalInfo ?? {}),
+            ...result.additionalInfo,
             attemptedStrategies: this.strategyPriority.slice(
               0,
               this.strategyPriority.indexOf(strategyName) + 1
@@ -250,7 +250,7 @@ export class OCPPAuthServiceImpl implements OCPPAuthService {
 
       return {
         additionalInfo: {
-          ...(result.additionalInfo ?? {}),
+          ...result.additionalInfo,
           attemptedStrategies: [strategyName],
           duration,
           strategyUsed: strategyName,

@@ -2820,7 +2820,7 @@ export class OCPP20ServiceUtils {
     }
     await Promise.all(
       pendingRequests
-        .sort(({ evseId: left }, { evseId: right }) => left - right)
+        .toSorted(({ evseId: left }, { evseId: right }) => left - right)
         .map(({ send }) => send())
     )
   }
@@ -3140,7 +3140,7 @@ export class OCPP20ServiceUtils {
         OCPP20ComponentName.AlignedDataCtrlr,
         OCPP20RequiredVariableName.AlignedDataInterval
       ) ?? Constants.DEFAULT_ALIGNED_DATA_INTERVAL_SECONDS.toString()
-    if (!/^[0-9]+$/.test(value)) {
+    if (!/^\d+$/.test(value)) {
       logger.warn(
         `${chargingStation.logPrefix()} ${moduleName}.readAlignedDataIntervalSeconds: Invalid integer '${value}' for AlignedDataCtrlr.Interval`
       )
@@ -6858,7 +6858,7 @@ export class OCPP20ServiceUtils {
         }
       }
       const retryIntervalCarry = {
-        ...(checkpoint.transactionEnergyActiveImportIntervalCarry ?? {}),
+        ...checkpoint.transactionEnergyActiveImportIntervalCarry,
       }
       if (preparedIntervalCarry != null) {
         for (const [key, currentValue] of Object.entries(

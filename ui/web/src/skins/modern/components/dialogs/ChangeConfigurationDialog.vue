@@ -74,12 +74,9 @@
         </tr>
       </tbody>
     </table>
-    <div
-      class="modern-form__notice"
-      role="status"
-    >
+    <output class="modern-form__notice">
       {{ savedNotice }}
-    </div>
+    </output>
     <div
       v-if="error != null"
       class="modern-form__error"

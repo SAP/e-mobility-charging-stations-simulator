@@ -44,23 +44,21 @@ export class AutomaticTransactionGenerator {
     AutomaticTransactionGenerator
   >()
 
-  public readonly connectorsStatus: Map<number, Status>
-  public started: boolean
+  public readonly connectorsStatus: Map<number, Status> = new Map<number, Status>()
+  public started = false
 
   private readonly chargingStation: ChargingStation
   private configurationValidationResult: boolean | undefined
-  private readonly connectorAbortControllers: Map<number, AbortController>
-  private starting: boolean
-  private stopping: boolean
+  private readonly connectorAbortControllers: Map<number, AbortController> = new Map<
+    number,
+    AbortController
+  >()
+
+  private starting = false
+  private stopping = false
 
   private constructor (chargingStation: ChargingStation) {
-    this.started = false
-    this.starting = false
-    this.stopping = false
     this.chargingStation = chargingStation
-    this.connectorsStatus = new Map<number, Status>()
-    this.connectorAbortControllers = new Map<number, AbortController>()
-    this.configurationValidationResult = undefined
     this.initializeConnectorsStatus()
     // Event-driven cache invalidation via ChargingStationEvents.updated —
     // ATG must track any in-flight config change (e.g. the templateFileWatcher

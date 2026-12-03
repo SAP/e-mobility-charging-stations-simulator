@@ -61,10 +61,8 @@ export class UIHttpServer extends AbstractUIServer {
   }
 
   public sendRequest (request: ProtocolRequest): void {
-    switch (this.uiServerConfiguration.version) {
-      case ApplicationProtocolVersion.VERSION_20:
-        this.httpServer.emit('request', request)
-        break
+    if (this.uiServerConfiguration.version === ApplicationProtocolVersion.VERSION_20) {
+      this.httpServer.emit('request', request)
     }
   }
 
