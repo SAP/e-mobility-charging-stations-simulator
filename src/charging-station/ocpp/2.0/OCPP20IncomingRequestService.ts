@@ -1816,12 +1816,14 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
     connectorId?: number
   ): TriggeredMeterValuesTarget | undefined {
     const connectorStatus = connectorId == null ? undefined : evseStatus.connectors.get(connectorId)
-    const connectors: [number, ConnectorStatus][] =
-      connectorId == null
-        ? [...evseStatus.connectors.entries()]
-        : connectorStatus == null
-          ? []
-          : [[connectorId, connectorStatus]]
+    let connectors: [number, ConnectorStatus][]
+    if (connectorId == null) {
+      connectors = [...evseStatus.connectors.entries()]
+    } else if (connectorStatus == null) {
+      connectors = []
+    } else {
+      connectors = [[connectorId, connectorStatus]]
+    }
     const activeConnectors = connectors.filter(([, connectorStatus]) =>
       this.isTriggeredTransactionActive(connectorStatus)
     )
@@ -3460,16 +3462,19 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
         `Connector ${connectorId.toString()} became unavailable while authorizing remote start`
       )
     }
-    const pendingConnector =
-      evseId != null
-        ? [...currentEvseStatus.connectors.entries()].find(
-            ([, candidate]) =>
-              candidate.transactionPending === true && typeof candidate.transactionId === 'string'
-          )
-        : currentConnectorStatus.transactionPending === true &&
-            typeof currentConnectorStatus.transactionId === 'string'
+    let pendingConnector: readonly [number, ConnectorStatus] | undefined
+    if (evseId != null) {
+      pendingConnector = [...currentEvseStatus.connectors.entries()].find(
+        ([, candidate]) =>
+          candidate.transactionPending === true && typeof candidate.transactionId === 'string'
+      )
+    } else {
+      pendingConnector =
+        currentConnectorStatus.transactionPending === true &&
+        typeof currentConnectorStatus.transactionId === 'string'
           ? ([connectorId, currentConnectorStatus] as const)
           : undefined
+    }
     if (pendingConnector != null) {
       const [pendingConnectorId, pendingConnectorStatus] = pendingConnector
       return buildRejectedResponse(

@@ -35,7 +35,12 @@ const parseServerUrl = (url: string): ParsedUrl => {
     throw new Error(`Invalid URL scheme '${parsed.protocol}' — expected ws: or wss:`)
   }
   const secure = parsed.protocol === 'wss:'
-  const port = parsed.port !== '' ? Number.parseInt(parsed.port, 10) : secure ? 443 : 80
+  let port: number
+  if (parsed.port !== '') {
+    port = Number.parseInt(parsed.port, 10)
+  } else {
+    port = secure ? 443 : 80
+  }
   return {
     host: parsed.hostname,
     port,

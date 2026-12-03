@@ -243,14 +243,12 @@ export const addConfigurationKey = (
   params?: AddConfigurationKeyParams
 ): void => {
   options = {
-    ...{
-      readonly: false,
-      reboot: false,
-      visible: true,
-    },
+    readonly: false,
+    reboot: false,
+    visible: true,
     ...options,
   }
-  params = { ...{ caseInsensitive: false, overwrite: false, save: false }, ...params }
+  params = { caseInsensitive: false, overwrite: false, save: false, ...params }
   if (!Array.isArray(chargingStation.ocppConfiguration?.configurationKey)) {
     return
   }
@@ -321,7 +319,7 @@ export const deleteConfigurationKey = (
   key: ConfigurationKeyType,
   params?: DeleteConfigurationKeyParams
 ): ConfigurationKey[] | undefined => {
-  params = { ...{ caseInsensitive: false, save: true }, ...params }
+  params = { caseInsensitive: false, save: true, ...params }
   if (!Array.isArray(chargingStation.ocppConfiguration?.configurationKey)) {
     return undefined
   }

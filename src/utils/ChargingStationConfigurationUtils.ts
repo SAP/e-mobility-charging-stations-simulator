@@ -6,6 +6,7 @@ import {
   type ChargingStationAutomaticTransactionGeneratorConfiguration,
   type ConnectorEntry,
   type ConnectorStatus,
+  type ConnectorStatusEnum,
   type EvseEntryData,
   type EvseStatusConfiguration,
   OCPP20ComponentName,
@@ -15,6 +16,21 @@ import {
 import { isEmpty } from './Utils.js'
 
 const TRANSIENT_TX_ENDED_INTERVAL_BASELINE_KEY = `${OCPP20ComponentName.SampledDataCtrlr}.${OCPP20RequiredVariableName.TxEndedMeasurands}`
+
+const resolveTransientAvailabilityStatus = (
+  chargingStation: ChargingStation,
+  availability: AvailabilityType | undefined,
+  isTransientPostTransactionDelay: boolean,
+  status: ConnectorStatusEnum | undefined
+): ConnectorStatusEnum | undefined => {
+  if (isTransientPostTransactionDelay) {
+    return chargingStation.isChargingStationAvailable() &&
+      availability === AvailabilityType.Operative
+      ? OCPP20ConnectorStatusEnumType.Available
+      : OCPP20ConnectorStatusEnumType.Unavailable
+  }
+  return status
+}
 
 export const buildPersistentTransactionEnergyIntervalState = (
   baselines: ConnectorStatus['transactionEnergyActiveImportIntervalBaselines']
@@ -148,17 +164,17 @@ export const buildConnectorsStatus = (
             )
               ? false
               : locked,
-            status: hasOnlyTransientPostTransactionDelay(
-              connectorStatus,
-              postTransactionDelayTransactionId,
-              transactionEnding,
-              transactionStarting
-            )
-              ? chargingStation.isChargingStationAvailable() &&
-                connectorStatus.availability === AvailabilityType.Operative
-                ? OCPP20ConnectorStatusEnumType.Available
-                : OCPP20ConnectorStatusEnumType.Unavailable
-              : connectorStatus.status,
+            status: resolveTransientAvailabilityStatus(
+              chargingStation,
+              connectorStatus.availability,
+              hasOnlyTransientPostTransactionDelay(
+                connectorStatus,
+                postTransactionDelayTransactionId,
+                transactionEnding,
+                transactionStarting
+              ),
+              connectorStatus.status
+            ),
           },
         ] as [number, ConnectorStatus]
     )
@@ -249,17 +265,17 @@ export const buildEvsesStatus = (
             )
               ? false
               : locked,
-            status: hasOnlyTransientPostTransactionDelay(
-              connector,
-              postTransactionDelayTransactionId,
-              transactionEnding,
-              transactionStarting
-            )
-              ? chargingStation.isChargingStationAvailable() &&
-                connector.availability === AvailabilityType.Operative
-                ? OCPP20ConnectorStatusEnumType.Available
-                : OCPP20ConnectorStatusEnumType.Unavailable
-              : connector.status,
+            status: resolveTransientAvailabilityStatus(
+              chargingStation,
+              connector.availability,
+              hasOnlyTransientPostTransactionDelay(
+                connector,
+                postTransactionDelayTransactionId,
+                transactionEnding,
+                transactionStarting
+              ),
+              connector.status
+            ),
           },
         ]
       )

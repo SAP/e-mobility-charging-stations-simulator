@@ -174,10 +174,9 @@ const parseStopTransactionTimestamp = (timestamp: string): Date | undefined => {
   const localTimestamp = new Date(0)
   localTimestamp.setUTCFullYear(year, month - 1, day)
   localTimestamp.setUTCHours(hour, minute, Math.min(second, 59), millisecond)
+  const offsetSign = match[9] === '+' ? 1 : -1
   const signedOffsetMinutes =
-    match[8].toUpperCase() === 'Z'
-      ? 0
-      : (match[9] === '+' ? 1 : -1) * (offsetHour * 60 + offsetMinute)
+    match[8].toUpperCase() === 'Z' ? 0 : offsetSign * (offsetHour * 60 + offsetMinute)
   const precedingInstant = localTimestamp.getTime() - signedOffsetMinutes * 60_000
   if (!Number.isFinite(precedingInstant)) return undefined
 

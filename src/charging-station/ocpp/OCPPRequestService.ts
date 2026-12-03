@@ -300,9 +300,10 @@ export abstract class OCPPRequestService {
     // Clear buffered frames before invoking callbacks. Their terminal cleanup
     // can then remain idempotent without repeatedly scanning a shrinking queue.
     if (discardBufferedRequests) chargingStation.clearMessageBuffer()
-    for (const [messageId, [, errorCallback, , , cancelPendingSend]] of [
-      ...chargingStation.requests.entries(),
-    ]) {
+    for (const [
+      messageId,
+      [, errorCallback, , , cancelPendingSend],
+    ] of chargingStation.requests.entries()) {
       if (bufferedRequestIds?.has(messageId) === true) {
         // A replay already in flight must stay queued and stop the active drain;
         // a merely queued CALL is retained without changing its position.
@@ -931,18 +932,17 @@ export abstract class OCPPRequestService {
           sendErrorBuffered = true
           notifyRequestBuffered()
           if (messageType === MessageType.CALL_MESSAGE) {
-            this.setCachedRequest(
-              chargingStation,
-              messageId,
-              messagePayload as JsonType,
-              requireOCPPCommand(RequestCommand, commandName),
-              responseCallback,
-              errorCallback,
+            this.setCachedRequest(chargingStation, {
               cancelPendingSend,
-              notifyMessageSent,
-              clearResponseTimeout,
-              responseTimeoutMs
-            )
+              commandName: requireOCPPCommand(RequestCommand, commandName),
+              errorCallback,
+              messageId,
+              messagePayload: messagePayload as JsonType,
+              onMessageSent: notifyMessageSent,
+              onTransportLost: clearResponseTimeout,
+              responseCallback,
+              responseTimeoutMs,
+            })
           }
         } else if (messageType === MessageType.CALL_MESSAGE) {
           chargingStation.requests.delete(messageId)
@@ -1066,18 +1066,17 @@ export abstract class OCPPRequestService {
         }
         chargingStation.recordRequestStatistic(commandName, messageType)
         if (messageType === MessageType.CALL_MESSAGE) {
-          this.setCachedRequest(
-            chargingStation,
-            messageId,
-            messagePayload as JsonType,
-            requireOCPPCommand(RequestCommand, commandName),
-            responseCallback,
-            errorCallback,
+          this.setCachedRequest(chargingStation, {
             cancelPendingSend,
-            notifyMessageSent,
-            clearResponseTimeout,
-            responseTimeoutMs
-          )
+            commandName: requireOCPPCommand(RequestCommand, commandName),
+            errorCallback,
+            messageId,
+            messagePayload: messagePayload as JsonType,
+            onMessageSent: notifyMessageSent,
+            onTransportLost: clearResponseTimeout,
+            responseCallback,
+            responseTimeoutMs,
+          })
           this.unregisterPreSendBufferedCall(chargingStation, messageId)
           if (params.bufferWithoutSending === true) {
             handleSendError(
@@ -1125,18 +1124,17 @@ export abstract class OCPPRequestService {
               if (error == null) {
                 sendErrorHandled = true
                 if (messageType === MessageType.CALL_MESSAGE) {
-                  this.setCachedRequest(
-                    chargingStation,
-                    messageId,
-                    messagePayload as JsonType,
-                    requireOCPPCommand(RequestCommand, commandName),
-                    responseCallback,
-                    errorCallback,
+                  this.setCachedRequest(chargingStation, {
                     cancelPendingSend,
-                    notifyMessageSent,
-                    clearResponseTimeout,
-                    responseTimeoutMs
-                  )
+                    commandName: requireOCPPCommand(RequestCommand, commandName),
+                    errorCallback,
+                    messageId,
+                    messagePayload: messagePayload as JsonType,
+                    onMessageSent: notifyMessageSent,
+                    onTransportLost: clearResponseTimeout,
+                    responseCallback,
+                    responseTimeoutMs,
+                  })
                 }
                 logger.debug(
                   `${chargingStation.logPrefix()} ${moduleName}.internalSendMessage: >> Command '${commandName}' sent ${getMessageTypeString(
@@ -1372,25 +1370,27 @@ export abstract class OCPPRequestService {
 
   private setCachedRequest (
     chargingStation: ChargingStation,
-    messageId: string,
-    messagePayload: JsonType,
-    commandName: IncomingRequestCommand | RequestCommand,
-    responseCallback: ResponseCallback,
-    errorCallback: ErrorCallback,
-    cancelPendingSend?: PendingRequestCancellationCallback,
-    onMessageSent?: () => void,
-    onTransportLost?: () => void,
-    responseTimeoutMs?: number
+    params: {
+      cancelPendingSend?: PendingRequestCancellationCallback
+      commandName: IncomingRequestCommand | RequestCommand
+      errorCallback: ErrorCallback
+      messageId: string
+      messagePayload: JsonType
+      onMessageSent?: () => void
+      onTransportLost?: () => void
+      responseCallback: ResponseCallback
+      responseTimeoutMs?: number
+    }
   ): void {
-    chargingStation.requests.set(messageId, [
-      responseCallback,
-      errorCallback,
-      commandName,
-      messagePayload,
-      cancelPendingSend,
-      onMessageSent,
-      onTransportLost,
-      responseTimeoutMs,
+    chargingStation.requests.set(params.messageId, [
+      params.responseCallback,
+      params.errorCallback,
+      params.commandName,
+      params.messagePayload,
+      params.cancelPendingSend,
+      params.onMessageSent,
+      params.onTransportLost,
+      params.responseTimeoutMs,
     ])
   }
 

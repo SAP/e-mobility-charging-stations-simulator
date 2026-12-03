@@ -120,7 +120,7 @@ export class UIMCPServer extends AbstractUIServer {
   }
 
   public override stop (): void {
-    for (const [uuid, pending] of [...this.pendingMcpRequests]) {
+    for (const [uuid, pending] of this.pendingMcpRequests) {
       clearTimeout(pending.timeout)
       this.pendingMcpRequests.delete(uuid)
       pending.reject(new BaseError('Server stopping'))

@@ -403,6 +403,46 @@ await describe('OCPP20 TransactionEvent ServiceUtils', async () => {
         assert.strictEqual(transactionEvent.reservationId, 67890)
       })
 
+      await it('should omit chargingState for Ended events when chargingState is null', () => {
+        const connectorId = 1
+        const transactionId = generateUUID()
+        OCPP20ServiceUtils.resetTransactionSequenceNumber(mockStation, connectorId)
+
+        const transactionEvent = buildTransactionEvent(mockStation, {
+          chargingState: null as unknown as OCPP20ChargingStateEnumType,
+          connectorId,
+          eventType: OCPP20TransactionEventEnumType.Ended,
+          transactionId,
+          triggerReason: OCPP20TriggerReasonEnumType.StopAuthorized,
+        })
+
+        assert.strictEqual(transactionEvent.transactionInfo.chargingState, undefined)
+      })
+
+      await it('should fall back to the event-derived chargingState when chargingState is null', () => {
+        const connectorId = 1
+        const transactionId = generateUUID()
+        OCPP20ServiceUtils.resetTransactionSequenceNumber(mockStation, connectorId)
+        const connectorStatus = mockStation.getConnectorStatus(connectorId)
+        if (connectorStatus == null) {
+          assert.fail('Expected connectorStatus to be defined')
+        }
+        connectorStatus.transactionStarted = true
+
+        const transactionEvent = buildTransactionEvent(mockStation, {
+          chargingState: null as unknown as OCPP20ChargingStateEnumType,
+          connectorId,
+          eventType: OCPP20TransactionEventEnumType.Updated,
+          transactionId,
+          triggerReason: OCPP20TriggerReasonEnumType.ChargingStateChanged,
+        })
+
+        assert.strictEqual(
+          transactionEvent.transactionInfo.chargingState,
+          OCPP20ChargingStateEnumType.Charging
+        )
+      })
+
       await it('should validate transaction ID format (identifier string ≤36 chars)', () => {
         const connectorId = 1
         const invalidTransactionId =

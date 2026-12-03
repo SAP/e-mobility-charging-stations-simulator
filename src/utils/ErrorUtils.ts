@@ -47,10 +47,8 @@ export const handleFileException = (
   params?: HandleErrorParams<EmptyObject>
 ): void => {
   params = {
-    ...{
-      consoleOut: false,
-      throwError: true,
-    },
+    consoleOut: false,
+    throwError: true,
     ...params,
   }
   const prefix = isNotEmptyString(logPrefix) ? `${logPrefix} ` : ''
@@ -110,10 +108,8 @@ export const handleSendMessageError = (
   params?: HandleErrorParams<EmptyObject>
 ): void => {
   params = {
-    ...{
-      consoleOut: false,
-      throwError: false,
-    },
+    consoleOut: false,
+    throwError: false,
     ...params,
   }
   const logMsg = `${chargingStation.logPrefix()} ${moduleName}.handleSendMessageError: Send ${getMessageTypeString(messageType)} command '${commandName}' error:`
@@ -134,10 +130,8 @@ export const handleIncomingRequestError = <T extends JsonType>(
   params?: HandleErrorParams<T>
 ): T | undefined => {
   params = {
-    ...{
-      consoleOut: false,
-      throwError: false,
-    },
+    consoleOut: false,
+    throwError: false,
     ...params,
   }
   const logMsg = `${chargingStation.logPrefix()} ${moduleName}.handleIncomingRequestError: Incoming request command '${commandName}' error:`

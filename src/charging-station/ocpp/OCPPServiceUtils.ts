@@ -519,12 +519,12 @@ const buildEnergyMeasurandValue = (
   allowPhaseFallback = true
 ): null | SingleValueMeasurandData => {
   const enabledMeasurands = resolveEnabledMeasurands(chargingStation, measurandsKey)
-  const energyMeasurand =
-    enabledMeasurands?.has(MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER) !== false
-      ? MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER
-      : enabledMeasurands.has(MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL)
-        ? MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL
-        : undefined
+  let energyMeasurand: MeterValueMeasurand | undefined
+  if (enabledMeasurands?.has(MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER) !== false) {
+    energyMeasurand = MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER
+  } else if (enabledMeasurands.has(MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL)) {
+    energyMeasurand = MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL
+  }
   if (snapshotOnly && energyMeasurand == null) return null
   const configuredEnergyTemplate = getSampledValueTemplate(
     chargingStation,
@@ -1874,21 +1874,25 @@ const expandClockAlignedSnapshotSamples = (
         rawValue = 0
       } else {
         const divider = resolveMeterValueUnitDivider(measurand, template.unit)
-        const maximumValue =
-          measurand === MeterValueMeasurand.POWER_ACTIVE_IMPORT
-            ? chargingStation.getConnectorMaximumAvailablePower(connectorId, evseId) /
-              (phaseFamily === 'Line' ? numberOfPhases : 1) /
-              divider
-            : chargingStation.stationInfo?.currentOutType === CurrentType.AC
-              ? ACElectricUtils.amperagePerPhaseFromPower(
-                numberOfPhases,
-                chargingStation.getConnectorMaximumAvailablePower(connectorId, evseId),
-                chargingStation.getVoltageOut()
-              )
-              : DCElectricUtils.amperage(
-                chargingStation.getConnectorMaximumAvailablePower(connectorId, evseId),
-                chargingStation.getVoltageOut()
-              )
+        let maximumValue: number
+        if (measurand === MeterValueMeasurand.POWER_ACTIVE_IMPORT) {
+          const linePhaseFactor = phaseFamily === 'Line' ? numberOfPhases : 1
+          maximumValue =
+            chargingStation.getConnectorMaximumAvailablePower(connectorId, evseId) /
+            linePhaseFactor /
+            divider
+        } else if (chargingStation.stationInfo?.currentOutType === CurrentType.AC) {
+          maximumValue = ACElectricUtils.amperagePerPhaseFromPower(
+            numberOfPhases,
+            chargingStation.getConnectorMaximumAvailablePower(connectorId, evseId),
+            chargingStation.getVoltageOut()
+          )
+        } else {
+          maximumValue = DCElectricUtils.amperage(
+            chargingStation.getConnectorMaximumAvailablePower(connectorId, evseId),
+            chargingStation.getVoltageOut()
+          )
+        }
         const minimumValue = template.minimumValue ?? 0
         const value = isNotEmptyString(template.value)
           ? getRandomFloatFluctuatedRounded(
@@ -2588,11 +2592,17 @@ const buildIdentifiedMeterValue = (
   const previousEnergyUpdate =
     connectorStatus?.transactionEnergyActiveImportRegisterLastUpdatedAt ??
     connectorStatus?.transactionStart
-  const transactionEnergyInterval = transactionBegin
-    ? 0
-    : identity.transactionId != null && previousEnergyUpdate != null
-      ? Math.max(0, meterValue.timestamp.getTime() - previousEnergyUpdate.getTime())
-      : interval
+  let transactionEnergyInterval: number
+  if (transactionBegin) {
+    transactionEnergyInterval = 0
+  } else if (identity.transactionId != null && previousEnergyUpdate != null) {
+    transactionEnergyInterval = Math.max(
+      0,
+      meterValue.timestamp.getTime() - previousEnergyUpdate.getTime()
+    )
+  } else {
+    transactionEnergyInterval = interval
+  }
   const energyInterval =
     !transactionBegin && identity.energyElapsedInterval != null
       ? Math.max(0, identity.energyElapsedInterval)
@@ -2876,11 +2886,9 @@ const getLimitFromSampledValueTemplateCustomValue = (
   }
 ): number => {
   options = {
-    ...{
-      fallbackValue: 0,
-      limitationEnabled: false,
-      unitMultiplier: 1,
-    },
+    fallbackValue: 0,
+    limitationEnabled: false,
+    unitMultiplier: 1,
     ...options,
   }
   // Number.parseFloat preserved: NaN sentinel drives the POSITIVE_INFINITY fallback below;

@@ -619,13 +619,11 @@ export class ChargingStation extends EventEmitter {
       this.bufferedMessageEntries.splice(this.messageQueue.length)
     }
     const serializedBytes = Buffer.byteLength(message, 'utf8')
-    const callbackBytes =
-      callbacks == null
-        ? 0
-        : Math.max(
-          serializedBytes,
-          Number.isFinite(callbacks.retainedBytes) ? (callbacks.retainedBytes ?? 0) : 0
-        )
+    const retainedBytes = callbacks?.retainedBytes ?? 0
+    let callbackBytes = 0
+    if (callbacks != null) {
+      callbackBytes = Math.max(serializedBytes, Number.isFinite(retainedBytes) ? retainedBytes : 0)
+    }
     const reservation =
       callbacks == null
         ? undefined
@@ -917,9 +915,7 @@ export class ChargingStation extends EventEmitter {
    * @param transactionId - The transaction ID to resolve
    * @returns The connector ID or undefined if not found
    */
-  public getConnectorIdByTransactionId (
-    transactionId: number | string | undefined
-  ): number | undefined {
+  public getConnectorIdByTransactionId (transactionId: SessionTransactionId): number | undefined {
     if (transactionId == null) {
       return undefined
     }
@@ -943,13 +939,13 @@ export class ChargingStation extends EventEmitter {
       amperageLimitation < (this.stationInfo?.maximumAmperage ?? Infinity)
     ) {
       const voltageOut = this.getVoltageOut()
+      const outputCount = this.hasEvses ? this.getNumberOfEvses() : this.getNumberOfConnectors()
       connectorAmperageLimitationLimit =
         (this.getCurrentOutType() === CurrentType.AC
           ? ACElectricUtils.powerTotal(
             this.getNumberOfPhases(),
             voltageOut,
-            amperageLimitation *
-                (this.hasEvses ? this.getNumberOfEvses() : this.getNumberOfConnectors())
+            amperageLimitation * outputCount
           )
           : DCElectricUtils.power(voltageOut, amperageLimitation)) / (this.powerDivider ?? 1)
     }
@@ -1034,7 +1030,7 @@ export class ChargingStation extends EventEmitter {
    * @returns The cumulative active energy imported in watt-hours
    */
   public getEnergyActiveImportRegisterByTransactionId (
-    transactionId: number | string | undefined,
+    transactionId: SessionTransactionId,
     rounded = false
   ): number {
     return this.getEnergyActiveImportRegister(
@@ -1061,7 +1057,7 @@ export class ChargingStation extends EventEmitter {
    * @param transactionId - The transaction ID
    * @returns The EVSE ID or undefined if not found
    */
-  public getEvseIdByTransactionId (transactionId: number | string | undefined): number | undefined {
+  public getEvseIdByTransactionId (transactionId: SessionTransactionId): number | undefined {
     if (transactionId == null) {
       return undefined
     }
@@ -1357,7 +1353,7 @@ export class ChargingStation extends EventEmitter {
       ...this.stationInfo?.wsOptions,
       ...options,
     }
-    params = { ...{ closeOpened: false, terminateOpened: false }, ...params }
+    params = { closeOpened: false, terminateOpened: false, ...params }
     if (!checkChargingStationState(this, this.logPrefix())) {
       return
     }
@@ -2511,21 +2507,11 @@ export class ChargingStation extends EventEmitter {
     rounded = false
   ): number {
     if (this.stationInfo?.meteringPerTransaction === true) {
-      return (
-        (rounded
-          ? connectorStatus?.transactionEnergyActiveImportRegisterValue != null
-            ? Math.round(connectorStatus.transactionEnergyActiveImportRegisterValue)
-            : undefined
-          : connectorStatus?.transactionEnergyActiveImportRegisterValue) ?? 0
-      )
+      const value = connectorStatus?.transactionEnergyActiveImportRegisterValue
+      return (rounded && value != null ? Math.round(value) : value) ?? 0
     }
-    return (
-      (rounded
-        ? connectorStatus?.energyActiveImportRegisterValue != null
-          ? Math.round(connectorStatus.energyActiveImportRegisterValue)
-          : undefined
-        : connectorStatus?.energyActiveImportRegisterValue) ?? 0
-    )
+    const value = connectorStatus?.energyActiveImportRegisterValue
+    return (rounded && value != null ? Math.round(value) : value) ?? 0
   }
 
   private getMaximumAmperage (stationInfo?: ChargingStationInfo): number | undefined {
@@ -4342,8 +4328,12 @@ export class ChargingStation extends EventEmitter {
           return true
         }
       })
-      const messageIndex =
-        responseMessageIndex >= 0 ? responseMessageIndex : this.inAcceptedState() ? 0 : -1
+      let messageIndex: number
+      if (responseMessageIndex >= 0) {
+        messageIndex = responseMessageIndex
+      } else {
+        messageIndex = this.inAcceptedState() ? 0 : -1
+      }
       if (messageIndex < 0) {
         onCompleteCallback()
         return

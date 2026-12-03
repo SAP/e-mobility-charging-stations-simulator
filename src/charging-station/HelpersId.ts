@@ -123,10 +123,7 @@ export const createSerialNumber = (
     randomSerialNumberUpperCase?: boolean
   }
 ): void => {
-  params = {
-    ...{ randomSerialNumber: true, randomSerialNumberUpperCase: true },
-    ...params,
-  }
+  params = { randomSerialNumber: true, randomSerialNumberUpperCase: true, ...params }
   const serialNumberSuffix = params.randomSerialNumber
     ? getRandomSerialNumberSuffix({
       upperCase: params.randomSerialNumberUpperCase,
