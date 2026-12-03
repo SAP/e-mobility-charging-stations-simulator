@@ -1725,7 +1725,9 @@ export class OCPP20ServiceUtils {
       OCPP20RequestCommand.TRANSACTION_EVENT
     )
     let queueStateChanged = false
-    for (const operation of OCPP20ServiceUtils.stopTransactionOperationsByStation.get(chargingStation) ?? []) {
+    for (const operation of OCPP20ServiceUtils.stopTransactionOperationsByStation.get(
+      chargingStation
+    ) ?? []) {
       queueStateChanged = operation.cancel(cancellationError) || queueStateChanged
     }
     if (queueStateChanged) chargingStation.saveTransactionEventQueues()
@@ -2645,7 +2647,10 @@ export class OCPP20ServiceUtils {
             let physicalMeterValueSource = meterValue
             if (useInitialActiveIntervalObservation) {
               physicalMeterValueSource = filterIntervalSamples(meterValue)
-            } else if (sharedEvseEnergyOwnerConnectorId != null && connectorId !== sharedEvseEnergyOwnerConnectorId) {
+            } else if (
+              sharedEvseEnergyOwnerConnectorId != null &&
+              connectorId !== sharedEvseEnergyOwnerConnectorId
+            ) {
               physicalMeterValueSource = filterIntervalSamples(meterValue)
             } else if (isNotEmptyArray(sharedIntervalSamples)) {
               physicalMeterValueSource = {

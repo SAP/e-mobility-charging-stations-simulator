@@ -2288,7 +2288,9 @@ const buildIdentifiedMeterValue = (
         identity.transactionId != null &&
             chargingStation.stationInfo?.meteringPerTransaction === true,
         identity.energyRegisterWhOverride,
-        identity.snapshot === true ? identity.advanceEnergy === true : identity.advanceEnergy !== false,
+        identity.snapshot === true
+          ? identity.advanceEnergy === true
+          : identity.advanceEnergy !== false,
         identity.deferEnergyInterval === true,
         intervalBaselineKey
       )
@@ -2594,7 +2596,10 @@ const buildIdentifiedMeterValue = (
   if (transactionBegin) {
     transactionEnergyInterval = 0
   } else if (identity.transactionId != null && previousEnergyUpdate != null) {
-    transactionEnergyInterval = Math.max(0, meterValue.timestamp.getTime() - previousEnergyUpdate.getTime())
+    transactionEnergyInterval = Math.max(
+      0,
+      meterValue.timestamp.getTime() - previousEnergyUpdate.getTime()
+    )
   } else {
     transactionEnergyInterval = interval
   }

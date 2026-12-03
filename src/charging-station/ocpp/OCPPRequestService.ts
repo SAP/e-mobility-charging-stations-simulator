@@ -300,7 +300,10 @@ export abstract class OCPPRequestService {
     // Clear buffered frames before invoking callbacks. Their terminal cleanup
     // can then remain idempotent without repeatedly scanning a shrinking queue.
     if (discardBufferedRequests) chargingStation.clearMessageBuffer()
-    for (const [messageId, [, errorCallback, , , cancelPendingSend]] of chargingStation.requests.entries()) {
+    for (const [
+      messageId,
+      [, errorCallback, , , cancelPendingSend],
+    ] of chargingStation.requests.entries()) {
       if (bufferedRequestIds?.has(messageId) === true) {
         // A replay already in flight must stay queued and stop the active drain;
         // a merely queued CALL is retained without changing its position.

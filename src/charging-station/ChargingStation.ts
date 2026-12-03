@@ -915,9 +915,7 @@ export class ChargingStation extends EventEmitter {
    * @param transactionId - The transaction ID to resolve
    * @returns The connector ID or undefined if not found
    */
-  public getConnectorIdByTransactionId (
-    transactionId: SessionTransactionId
-  ): number | undefined {
+  public getConnectorIdByTransactionId (transactionId: SessionTransactionId): number | undefined {
     if (transactionId == null) {
       return undefined
     }
