@@ -114,7 +114,10 @@ const deleteAtPath = (target: Record<string, unknown>, path: string): void => {
     }
     cursor = next as Record<string, unknown>
   }
-  Reflect.deleteProperty(cursor, parts[parts.length - 1])
+  const leaf = parts.at(-1)
+  if (leaf != null) {
+    Reflect.deleteProperty(cursor, leaf)
+  }
 }
 
 /**
@@ -156,7 +159,8 @@ const setAtPath = (
     }
     cursor = next as Record<string, unknown>
   }
-  const leaf = parts[parts.length - 1]
+  const leaf = parts.at(-1)
+  if (leaf == null) return false
   if (leaf in cursor) {
     if (!isDeepStrictEqual(cursor[leaf], value)) {
       fieldErrors.push({

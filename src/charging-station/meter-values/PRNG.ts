@@ -38,7 +38,7 @@ export const mulberry32 = (seed: number): (() => number) => {
 export const hashLabel = (label: string): number => {
   let hash = 0x811c9dc5
   for (let i = 0; i < label.length; i++) {
-    hash ^= label.charCodeAt(i)
+    hash ^= label.codePointAt(i) ?? 0
     hash = Math.imul(hash, 0x01000193) >>> 0
   }
   return hash >>> 0

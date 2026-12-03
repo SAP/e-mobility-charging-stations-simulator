@@ -76,17 +76,15 @@ export abstract class Storage {
     type: StorageType,
     error: Error,
     table?: string,
-    params: HandleErrorParams<EmptyObject> = {
-      consoleOut: false,
-      throwError: false,
-    }
+    params?: HandleErrorParams<EmptyObject>
   ): void {
+    const resolvedParams = params ?? { consoleOut: false, throwError: false }
     const inTableOrCollectionStr = table != null ? ` in table or collection '${table}'` : ''
     logger.error(
       `${this.logPrefix} ${this.getDBNameFromStorageType(type) ?? 'Unknown'} error '${error.message}'${inTableOrCollectionStr}:`,
       error
     )
-    if (params.throwError === true) {
+    if (resolvedParams.throwError === true) {
       throw error
     }
   }

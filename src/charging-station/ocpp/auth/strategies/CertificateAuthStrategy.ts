@@ -32,7 +32,7 @@ export class CertificateAuthStrategy implements AuthStrategy {
   private readonly adapter: OCPPAuthAdapter
   private readonly chargingStation: ChargingStation
   private isInitialized = false
-  private stats = {
+  private readonly stats = {
     averageResponseTime: 0,
     failedAuths: 0,
     lastUsed: null as Date | null,

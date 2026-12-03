@@ -14,10 +14,10 @@ export class UIServiceFactory {
     version: ProtocolVersion,
     uiServer: AbstractUIServer
   ): AbstractUIService {
-    switch (version) {
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-      case ProtocolVersion['0.0.1']:
-        return new UIService001(uiServer)
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+    if (version !== ProtocolVersion['0.0.1']) {
+      throw new Error('Unsupported ProtocolVersion')
     }
+    return new UIService001(uiServer)
   }
 }

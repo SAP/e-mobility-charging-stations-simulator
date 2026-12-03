@@ -344,7 +344,7 @@ export class ChargingStation extends EventEmitter {
   private templateFileHash: string
   private templateFileWatcher?: FSWatcher
   private transactionEventQueueCommittedVersion = 0
-  private transactionEventQueueMutationVersion = 0
+  private readonly transactionEventQueueMutationVersion = 0
   private transactionEventQueueSaveDelayResolve?: () => void
   private transactionEventQueueSaveDirty = false
   private transactionEventQueueSaveImmediate = false
@@ -868,7 +868,7 @@ export class ChargingStation extends EventEmitter {
     const messageIds = new Set<string>()
     for (const message of [...this.messageQueue, ...this.acknowledgedBufferedMessages.values()]) {
       try {
-        const parsedMessage = JSON.parse(message) as ErrorResponse | OutgoingRequest | Response
+        const parsedMessage = JSON.parse(message) as MessageParsed
         if (parsedMessage[0] === MessageType.CALL_MESSAGE) messageIds.add(parsedMessage[1])
       } catch {
         // Ignore malformed frames: they cannot identify a pending CALL.
@@ -1492,7 +1492,7 @@ export class ChargingStation extends EventEmitter {
   public removeBufferedRequest (messageId: string): boolean {
     const messageIndex = this.messageQueue.findIndex(message => {
       try {
-        const parsedMessage = JSON.parse(message) as ErrorResponse | OutgoingRequest | Response
+        const parsedMessage = JSON.parse(message) as MessageParsed
         return parsedMessage[0] === MessageType.CALL_MESSAGE && parsedMessage[1] === messageId
       } catch {
         return false
@@ -1504,7 +1504,7 @@ export class ChargingStation extends EventEmitter {
     }
     for (const message of this.acknowledgedBufferedMessages) {
       try {
-        const parsedMessage = JSON.parse(message) as ErrorResponse | OutgoingRequest | Response
+        const parsedMessage = JSON.parse(message) as MessageParsed
         if (parsedMessage[0] === MessageType.CALL_MESSAGE && parsedMessage[1] === messageId) {
           return this.acknowledgedBufferedMessages.delete(message)
         }
@@ -1809,7 +1809,7 @@ export class ChargingStation extends EventEmitter {
   public retainBufferedRequest (messageId: string): boolean {
     for (const message of [...this.messageQueue, ...this.acknowledgedBufferedMessages.values()]) {
       try {
-        const parsedMessage = JSON.parse(message) as ErrorResponse | OutgoingRequest | Response
+        const parsedMessage = JSON.parse(message) as MessageParsed
         if (parsedMessage[0] === MessageType.CALL_MESSAGE && parsedMessage[1] === messageId) {
           return this.retainBufferedMessage(message)
         }
@@ -4350,7 +4350,7 @@ export class ChargingStation extends EventEmitter {
         if (!Array.isArray(parsedBufferedMessage)) {
           throw new TypeError('Buffered OCPP message is not an array')
         }
-        parsedMessage = parsedBufferedMessage as ErrorResponse | OutgoingRequest | Response
+        parsedMessage = parsedBufferedMessage as MessageParsed
       } catch (error) {
         logger.error(
           `${this.logPrefix()} ${moduleName}.sendMessageBuffer: Error while parsing buffered OCPP message '${message}' to JSON:`,

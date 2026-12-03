@@ -14,13 +14,8 @@ type ResolveType = (value: PromiseLike<void> | void) => void
 
 export class AsyncLock {
   private static readonly asyncLocks = new Map<AsyncLockType, AsyncLock>()
-  private acquired: boolean
-  private readonly resolveQueue: Queue<ResolveType>
-
-  private constructor () {
-    this.acquired = false
-    this.resolveQueue = new Queue<ResolveType>()
-  }
+  private acquired = false
+  private readonly resolveQueue: Queue<ResolveType> = new Queue<ResolveType>()
 
   public static async runExclusive<T>(
     type: AsyncLockType,

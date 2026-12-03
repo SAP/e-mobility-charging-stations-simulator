@@ -225,13 +225,11 @@ export class OCPP16RequestService extends OCPPRequestService {
     commandName: OCPP16RequestCommand,
     commandParams?: JsonType
   ): Promise<void> {
-    switch (commandName) {
-      case OCPP16RequestCommand.START_TRANSACTION:
-        await sendAndSetConnectorStatus(chargingStation, {
-          connectorId: (commandParams as OCPP16StartTransactionRequest).connectorId,
-          status: OCPP16ChargePointStatus.Preparing,
-        })
-        break
+    if (commandName === OCPP16RequestCommand.START_TRANSACTION) {
+      await sendAndSetConnectorStatus(chargingStation, {
+        connectorId: (commandParams as OCPP16StartTransactionRequest).connectorId,
+        status: OCPP16ChargePointStatus.Preparing,
+      })
     }
   }
 }

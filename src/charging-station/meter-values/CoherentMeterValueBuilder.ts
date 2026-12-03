@@ -686,12 +686,13 @@ export const buildCoherentMeterValue = (
       recordPendingSharedEnergy(session, sample.deltaEnergyWh)
     }
   }
+  const transactionEnergyRegisterWhOverride = useTransactionEnergyRegister
+    ? (connectorStatus.transactionEnergyActiveImportRegisterValue ?? 0)
+    : undefined
   const energyRegisterWhOverride =
     explicitEnergyRegisterWhOverride != null
       ? explicitEnergyRegisterWhOverride + committedSharedEnergyWh
-      : useTransactionEnergyRegister
-        ? (connectorStatus.transactionEnergyActiveImportRegisterValue ?? 0)
-        : undefined
+      : transactionEnergyRegisterWhOverride
   const intervalEnergyValue =
     Math.max(
       0,

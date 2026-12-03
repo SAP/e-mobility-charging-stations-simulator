@@ -2269,6 +2269,10 @@ const buildIdentifiedMeterValue = (
     const timestamp = identity.timestamp ?? new Date()
     if (signingConfig != null) signingConfig.timestamp = timestamp
     const enabledMeasurands = resolveEnabledMeasurands(chargingStation, measurandsKey)
+    const advanceEnergy =
+      identity.snapshot === true
+        ? identity.advanceEnergy === true
+        : identity.advanceEnergy !== false
     const coherentMeterValue = commitState
       ? buildCoherentMeterValue(
         chargingStation,
@@ -2288,9 +2292,7 @@ const buildIdentifiedMeterValue = (
         identity.transactionId != null &&
             chargingStation.stationInfo?.meteringPerTransaction === true,
         identity.energyRegisterWhOverride,
-        identity.snapshot === true
-          ? identity.advanceEnergy === true
-          : identity.advanceEnergy !== false,
+        advanceEnergy,
         identity.deferEnergyInterval === true,
         intervalBaselineKey
       )

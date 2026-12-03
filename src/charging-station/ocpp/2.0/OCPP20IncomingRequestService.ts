@@ -1744,21 +1744,22 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       }
 
       case ReportBaseEnumType.SummaryInventory:
-        reportData.push(...buildStationInfoReportData(chargingStation, STATION_INFO_FIELDS_SUMMARY))
-
-        reportData.push({
-          component: { name: OCPP20ComponentName.ChargingStation },
-          variable: { name: OCPP20DeviceInfoVariableName.AvailabilityState },
-          variableAttribute: [
-            {
-              type: AttributeEnumType.Actual,
-              value: chargingStation.inAcceptedState()
-                ? OCPP20ConnectorStatusEnumType.Available
-                : OCPP20ConnectorStatusEnumType.Unavailable,
-            },
-          ],
-          variableCharacteristics: { dataType: DataEnumType.string, supportsMonitoring: true },
-        })
+        reportData.push(
+          ...buildStationInfoReportData(chargingStation, STATION_INFO_FIELDS_SUMMARY),
+          {
+            component: { name: OCPP20ComponentName.ChargingStation },
+            variable: { name: OCPP20DeviceInfoVariableName.AvailabilityState },
+            variableAttribute: [
+              {
+                type: AttributeEnumType.Actual,
+                value: chargingStation.inAcceptedState()
+                  ? OCPP20ConnectorStatusEnumType.Available
+                  : OCPP20ConnectorStatusEnumType.Unavailable,
+              },
+            ],
+            variableCharacteristics: { dataType: DataEnumType.string, supportsMonitoring: true },
+          }
+        )
 
         if (chargingStation.hasEvses) {
           for (const { evseId, evseStatus } of chargingStation.iterateEvses()) {
@@ -3678,6 +3679,7 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
             OCPP20RequiredVariableName.Measurands
           )
           const timestamp = new Date()
+          const targetConnectorId = evse?.id != null && evse.id > 0 ? evse.connectorId : undefined
           const targets: TriggeredMeterValuesTarget[] = []
           for (const targetEvseId of targetEvseIds) {
             const evseStatus = chargingStation.getEvseStatus(targetEvseId)
@@ -3690,7 +3692,7 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
                   evseStatus,
                   alignedMeasurandsKey,
                   timestamp,
-                  evse?.id != null && evse.id > 0 ? evse.connectorId : undefined
+                  targetConnectorId
                 )
             if (target == null) {
               OCPP20ServiceUtils.releaseTriggeredMeterValuesRequests(chargingStation, targetEvseIds)
