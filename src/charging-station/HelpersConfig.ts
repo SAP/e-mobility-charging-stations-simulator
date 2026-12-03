@@ -182,9 +182,12 @@ export const getDefaultConnectorMaximumPower = (
   let staticCount: number
   if (stationTemplate.Evses != null) {
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-    staticCount = getMaxNumberOfEvses(stationTemplate.Evses) - (stationTemplate.Evses['0'] != null ? 1 : 0)
+    const evseZeroPresent = stationTemplate.Evses['0'] != null
+    staticCount = getMaxNumberOfEvses(stationTemplate.Evses) - (evseZeroPresent ? 1 : 0)
   } else {
-    staticCount = getMaxNumberOfConnectors(stationTemplate.Connectors) - (stationTemplate.Connectors?.['0'] != null ? 1 : 0)
+    staticCount =
+      getMaxNumberOfConnectors(stationTemplate.Connectors) -
+      (stationTemplate.Connectors?.['0'] != null ? 1 : 0)
   }
   return staticCount > 0 ? maximumPower / staticCount : undefined
 }
