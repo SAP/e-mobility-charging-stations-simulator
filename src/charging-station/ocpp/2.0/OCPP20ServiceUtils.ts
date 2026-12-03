@@ -3484,7 +3484,10 @@ export class OCPP20ServiceUtils {
         delete operation.restorePreDurableEndedQueue
         let hasDurableEnded = operation.durableEndedEvent != null
         if (!preDurableQueueRestored) {
-          for (const queuedEvent of activeTransaction.connectorStatus.transactionEventQueue ?? []) {
+          // Iterate over a snapshot: the loop removes events from this live queue.
+          for (const queuedEvent of [
+            ...(activeTransaction.connectorStatus.transactionEventQueue ?? []),
+          ]) {
             if (
               queuedEvent.request.eventType !== OCPP20TransactionEventEnumType.Ended ||
               queuedEvent.request.transactionInfo.transactionId !== activeTransaction.transactionId
@@ -7216,7 +7219,7 @@ export function buildTransactionEvent (
   }
 
   let chargingState: OCPP20ChargingStateEnumType | undefined
-  if (commandParams.chargingState !== undefined) {
+  if (commandParams.chargingState != null) {
     chargingState = commandParams.chargingState
   } else if (eventType !== OCPP20TransactionEventEnumType.Ended) {
     chargingState =

@@ -620,10 +620,10 @@ export class ChargingStation extends EventEmitter {
     }
     const serializedBytes = Buffer.byteLength(message, 'utf8')
     const retainedBytes = callbacks?.retainedBytes ?? 0
-    const callbackBytes =
-      callbacks == null
-        ? 0
-        : Math.max(serializedBytes, Number.isFinite(retainedBytes) ? retainedBytes : 0)
+    let callbackBytes = 0
+    if (callbacks != null) {
+      callbackBytes = Math.max(serializedBytes, Number.isFinite(retainedBytes) ? retainedBytes : 0)
+    }
     const reservation =
       callbacks == null
         ? undefined
