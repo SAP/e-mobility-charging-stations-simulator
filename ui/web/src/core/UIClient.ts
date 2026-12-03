@@ -24,6 +24,7 @@ export class UIClient {
   private static instance: null | UIClient = null
   private abortConnection: () => void
   private client: WebSocketClient
+  private connectionStarted = false
   private readonly refreshListeners: Set<() => void>
   private uiServerConfiguration: UIServerConfigurationSection
   private readonly wsEventTarget: EventTarget
@@ -35,9 +36,6 @@ export class UIClient {
     const { abort, client } = this.createClientWithAbort()
     this.client = client
     this.abortConnection = abort
-    this.client.connect().catch((error: unknown) => {
-      console.error('WebSocket connect failed', error)
-    })
   }
 
   public static getInstance (uiServerConfiguration?: UIServerConfigurationSection): UIClient {
@@ -47,6 +45,7 @@ export class UIClient {
       }
       UIClient.instance = new UIClient(uiServerConfiguration)
     }
+    UIClient.instance.startConnection()
     return UIClient.instance
   }
 
@@ -144,9 +143,8 @@ export class UIClient {
     const { abort, client } = this.createClientWithAbort()
     this.client = client
     this.abortConnection = abort
-    this.client.connect().catch((error: unknown) => {
-      console.error('WebSocket connect failed', error)
-    })
+    this.connectionStarted = false
+    this.startConnection()
   }
 
   public async setConnectorStatus (
@@ -405,6 +403,14 @@ export class UIClient {
     payload: RequestPayload
   ): Promise<ResponsePayload> {
     return this.client.sendRequest(procedureName, payload)
+  }
+
+  private startConnection (): void {
+    if (this.connectionStarted) return
+    this.connectionStarted = true
+    this.client.connect().catch((error: unknown) => {
+      console.error('WebSocket connect failed', error)
+    })
   }
 
   private async transactionEvent (

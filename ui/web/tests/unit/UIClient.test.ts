@@ -52,6 +52,16 @@ describe('UIClient', () => {
       const second = UIClient.getInstance()
       expect(second).toBe(first)
     })
+
+    it('should not create another WebSocket on repeated getInstance() calls', () => {
+      const first = UIClient.getInstance(createUIServerConfig())
+      const firstWs = MockWebSocket.lastInstance
+      const second = UIClient.getInstance()
+      const third = UIClient.getInstance()
+      expect(second).toBe(first)
+      expect(third).toBe(first)
+      expect(MockWebSocket.lastInstance).toBe(firstWs)
+    })
   })
 
   describe('WebSocket connection', () => {
@@ -59,6 +69,22 @@ describe('UIClient', () => {
       UIClient.getInstance(createUIServerConfig())
       const ws = MockWebSocket.lastInstance!
       expect(ws.url).toBe('ws://localhost:8080')
+    })
+
+    it('should not re-attempt connect after a connection failure', () => {
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      try {
+        const client = UIClient.getInstance(createUIServerConfig())
+        const ws = MockWebSocket.lastInstance!
+
+        ws.simulateError()
+
+        const after = UIClient.getInstance()
+        expect(after).toBe(client)
+        expect(MockWebSocket.lastInstance).toBe(ws)
+      } finally {
+        consoleSpy.mockRestore()
+      }
     })
 
     it('should connect with wss:// when secure is true', () => {
@@ -435,6 +461,15 @@ describe('UIClient', () => {
       expect(oldWs.close).toHaveBeenCalled()
       const newWs = MockWebSocket.lastInstance!
       expect(newWs).not.toBe(oldWs)
+    })
+
+    it('should not reconnect on getInstance() after setConfiguration()', () => {
+      client.setConfiguration(createUIServerConfig({ port: 9090 }))
+      const newWs = MockWebSocket.lastInstance!
+
+      const after = UIClient.getInstance()
+      expect(after).toBe(client)
+      expect(MockWebSocket.lastInstance).toBe(newWs)
     })
 
     it('should suppress close events from old connection', () => {
