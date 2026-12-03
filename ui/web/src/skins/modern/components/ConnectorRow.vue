@@ -230,7 +230,9 @@ const {
   unlockConnector,
 } = useConnectorActions({
   connectorId: computed(() => props.connectorId),
+  evseId: undefined,
   hashId: computed(() => props.hashId),
+  ocppVersion: undefined,
 })
 
 const identifier = computed(() =>

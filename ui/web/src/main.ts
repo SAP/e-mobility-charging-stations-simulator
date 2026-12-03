@@ -6,6 +6,7 @@ import type {
 
 import { configurationSchema } from 'ui-common'
 import { type App as AppType, type Component, createApp, shallowRef } from 'vue'
+import { useToast } from 'vue-toast-notification'
 
 import App from '@/App.vue'
 import {
@@ -66,7 +67,7 @@ const initializeApp = async (app: AppType, config: ConfigurationData): Promise<v
       console.info('Vue instance:', instance)
       console.info('Error info:', info)
     }
-    // TODO: add code for UI notifications or other error handling logic
+    useToast().error('An unexpected error occurred. Please reload the page.')
   }
 
   const { switchTheme } = useTheme()

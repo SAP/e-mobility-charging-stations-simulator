@@ -17,9 +17,9 @@ export const CONNECTOR_STATUS_UPDATED_MESSAGE = 'Connector status updated'
 
 interface ConnectorActionsDeps {
   connectorId: MaybeRefOrGetter<number>
-  evseId?: MaybeRefOrGetter<number | undefined>
+  evseId: MaybeRefOrGetter<number | undefined>
   hashId: MaybeRefOrGetter<string>
-  ocppVersion?: MaybeRefOrGetter<OCPPVersion | undefined>
+  ocppVersion: MaybeRefOrGetter<OCPPVersion | undefined>
 }
 
 /**

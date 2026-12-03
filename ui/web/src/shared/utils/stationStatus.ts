@@ -39,22 +39,9 @@ export function getATGStatus (
  * @returns Flat array of connector entries with optional evseId
  */
 export function getConnectorEntries (station: ChargingStationData): ConnectorEntry[] {
-  if (Array.isArray(station.evses) && station.evses.length > 0) {
-    const entries: ConnectorEntry[] = []
-    for (const evse of station.evses) {
-      if (evse.evseId > 0) {
-        for (const c of evse.evseStatus.connectors) {
-          if (c.connectorId > 0) {
-            entries.push({
-              connectorId: c.connectorId,
-              connectorStatus: c.connectorStatus,
-              evseId: evse.evseId,
-            })
-          }
-        }
-      }
-    }
-    return entries
+  const evses = station.evses
+  if (Array.isArray(evses) && evses.length > 0) {
+    return getEntriesFromEvses(evses)
   }
   return (station.connectors ?? [])
     .filter(c => c.connectorId > 0)
@@ -62,6 +49,30 @@ export function getConnectorEntries (station: ChargingStationData): ConnectorEnt
       connectorId: c.connectorId,
       connectorStatus: c.connectorStatus,
     }))
+}
+
+/**
+ * Builds a flat array of connector entries from the station's EVSE list, skipping placeholder
+ * EVSEs (evseId === 0) and placeholder connectors (connectorId === 0).
+ * @param evses - The station's EVSE list (non-empty)
+ * @returns Flat array of connector entries with evseId
+ */
+function getEntriesFromEvses (
+  evses: NonNullable<ChargingStationData['evses']>
+): ConnectorEntry[] {
+  const entries: ConnectorEntry[] = []
+  for (const evse of evses) {
+    if (evse.evseId <= 0) continue
+    for (const c of evse.evseStatus.connectors) {
+      if (c.connectorId <= 0) continue
+      entries.push({
+        connectorId: c.connectorId,
+        connectorStatus: c.connectorStatus,
+        evseId: evse.evseId,
+      })
+    }
+  }
+  return entries
 }
 
 // cspell:ignore suspendedev suspendedevse
