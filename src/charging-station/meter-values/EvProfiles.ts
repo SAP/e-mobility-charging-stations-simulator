@@ -83,11 +83,7 @@ export const selectEvProfile = (profiles: EvProfile[], random: number): EvProfil
       return profile
     }
   }
-  const lastProfile = profiles.at(-1)
-  if (lastProfile == null) {
-    throw new BaseError('selectEvProfile: profiles must not be empty')
-  }
-  return lastProfile
+  return profiles[profiles.length - 1]
 }
 
 /**
@@ -122,10 +118,7 @@ export const interpolateChargingCurve = (
       }
     }
   }
-  const lastCurve = curve.at(-1)
-  if (lastCurve == null) {
-    return 1
-  }
+  const lastCurve = curve[curve.length - 1]
   if (socPercent <= curve[0].socPercent) {
     return curve[0].powerFraction
   }

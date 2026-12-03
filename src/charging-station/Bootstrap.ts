@@ -226,7 +226,7 @@ export class Bootstrap extends EventEmitter implements IBootstrap {
         return indexes[i]
       }
     }
-    return indexes.at(-1) ?? 0
+    return indexes[indexes.length - 1]
   }
 
   public getPerformanceStatistics (): IterableIterator<Statistics> | undefined {

@@ -1223,6 +1223,7 @@ p {
  * change. Warning-styled, non-blocking. The polite status region stays mounted
  * (empty) so change announcements reach screen readers; it is invisible while empty. */
 .modern-form__notice {
+  display: block;
   font-size: 0.875rem;
   color: var(--color-text-strong);
 }

@@ -344,7 +344,7 @@ export class ChargingStation extends EventEmitter {
   private templateFileHash: string
   private templateFileWatcher?: FSWatcher
   private transactionEventQueueCommittedVersion = 0
-  private readonly transactionEventQueueMutationVersion = 0
+  private transactionEventQueueMutationVersion = 0
   private transactionEventQueueSaveDelayResolve?: () => void
   private transactionEventQueueSaveDirty = false
   private transactionEventQueueSaveImmediate = false
