@@ -30,7 +30,13 @@ import { type StartTxFormConfig, useStartTxForm } from '@/shared/composables/use
  * @returns A config ready for useStartTxForm
  */
 function makeForm (overrides: Partial<StartTxFormConfig> = {}): StartTxFormConfig {
-  return { connectorId: '1', evseId: undefined, hashId: 'hash1', ocppVersion: undefined, ...overrides }
+  return {
+    connectorId: '1',
+    evseId: undefined,
+    hashId: 'hash1',
+    ocppVersion: undefined,
+    ...overrides,
+  }
 }
 
 describe('useStartTxForm', () => {
@@ -54,7 +60,9 @@ describe('useStartTxForm', () => {
   })
 
   it('should call startTransaction with correct params on submit', async () => {
-    const { formState, submitForm } = useStartTxForm(makeForm({ connectorId: '2', evseId: 1, ocppVersion: OCPPVersion.VERSION_16 }))
+    const { formState, submitForm } = useStartTxForm(
+      makeForm({ connectorId: '2', evseId: 1, ocppVersion: OCPPVersion.VERSION_16 })
+    )
     formState.value.idTag = 'TAG001'
     await submitForm()
     expect(mockStartTransaction).toHaveBeenCalledWith('hash1', {

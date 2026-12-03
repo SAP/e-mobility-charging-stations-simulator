@@ -171,8 +171,7 @@ export function createModalScaffold (): {
    * @param ownerDocument - Document whose native modal state is queried
    */
   function mockModalQuery (ownerDocument: Document): void {
-    const querySelector = (selectors: string) =>
-      ownerDocument.querySelectorAll(selectors).item(0)
+    const querySelector = (selectors: string) => ownerDocument.querySelectorAll(selectors).item(0)
     vi.spyOn(ownerDocument, 'querySelector').mockImplementation((selectors: string) => {
       if (selectors === 'dialog:modal') {
         return (

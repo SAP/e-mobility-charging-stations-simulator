@@ -53,27 +53,21 @@ describe('useConnectorActions', () => {
 
   describe('stopTransaction', () => {
     it('should show error toast when transactionId is null', () => {
-      const [{ stopTransaction }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ stopTransaction }] = withSetup(() => useConnectorActions(makeDeps()))
       stopTransaction(null)
       expect(toastMock.error).toHaveBeenCalledWith('No transaction to stop')
       expect(mockClient.stopTransaction).not.toHaveBeenCalled()
     })
 
     it('should show error toast when transactionId is undefined', () => {
-      const [{ stopTransaction }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ stopTransaction }] = withSetup(() => useConnectorActions(makeDeps()))
       stopTransaction(undefined)
       expect(toastMock.error).toHaveBeenCalledWith('No transaction to stop')
       expect(mockClient.stopTransaction).not.toHaveBeenCalled()
     })
 
     it('should call uiClient.stopTransaction with correct params', async () => {
-      const [{ stopTransaction }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ stopTransaction }] = withSetup(() => useConnectorActions(makeDeps()))
       stopTransaction(42)
       await flushPromises()
       expect(mockClient.stopTransaction).toHaveBeenCalledWith(hashId, {
@@ -83,9 +77,7 @@ describe('useConnectorActions', () => {
     })
 
     it('should pass ocppVersion to stopTransaction', async () => {
-      const [{ stopTransaction }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ stopTransaction }] = withSetup(() => useConnectorActions(makeDeps()))
       stopTransaction('tx-uuid-123', OCPPVersion.VERSION_201)
       await flushPromises()
       expect(mockClient.stopTransaction).toHaveBeenCalledWith(hashId, {
@@ -95,9 +87,7 @@ describe('useConnectorActions', () => {
     })
 
     it('should show success toast on successful stop', async () => {
-      const [{ stopTransaction }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ stopTransaction }] = withSetup(() => useConnectorActions(makeDeps()))
       stopTransaction(1)
       await flushPromises()
       expect(toastMock.success).toHaveBeenCalledWith('Transaction stopped')
@@ -105,9 +95,7 @@ describe('useConnectorActions', () => {
 
     it('should show error toast on failure', async () => {
       mockClient.stopTransaction.mockRejectedValueOnce(new Error('fail'))
-      const [{ stopTransaction }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ stopTransaction }] = withSetup(() => useConnectorActions(makeDeps()))
       stopTransaction(1)
       await flushPromises()
       expect(toastMock.error).toHaveBeenCalledWith('Error stopping transaction')
@@ -120,9 +108,7 @@ describe('useConnectorActions', () => {
           resolveAction = resolve
         })
       )
-      const [{ pending, stopTransaction }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ pending, stopTransaction }] = withSetup(() => useConnectorActions(makeDeps()))
       stopTransaction(1)
       expect(pending.stopTx).toBe(true)
       resolveAction({ status: 'success' })
@@ -133,18 +119,14 @@ describe('useConnectorActions', () => {
 
   describe('lockConnector', () => {
     it('should call uiClient.lockConnector with hashId and connectorId', async () => {
-      const [{ lockConnector }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ lockConnector }] = withSetup(() => useConnectorActions(makeDeps()))
       lockConnector()
       await flushPromises()
       expect(mockClient.lockConnector).toHaveBeenCalledWith(hashId, connectorId)
     })
 
     it('should show success toast on successful lock', async () => {
-      const [{ lockConnector }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ lockConnector }] = withSetup(() => useConnectorActions(makeDeps()))
       lockConnector()
       await flushPromises()
       expect(toastMock.success).toHaveBeenCalledWith('Connector locked')
@@ -152,9 +134,7 @@ describe('useConnectorActions', () => {
 
     it('should show error toast on failure', async () => {
       mockClient.lockConnector.mockRejectedValueOnce(new Error('fail'))
-      const [{ lockConnector }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ lockConnector }] = withSetup(() => useConnectorActions(makeDeps()))
       lockConnector()
       await flushPromises()
       expect(toastMock.error).toHaveBeenCalledWith('Error locking connector')
@@ -167,9 +147,7 @@ describe('useConnectorActions', () => {
           resolveAction = resolve
         })
       )
-      const [{ lockConnector, pending }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ lockConnector, pending }] = withSetup(() => useConnectorActions(makeDeps()))
       lockConnector()
       expect(pending.lock).toBe(true)
       resolveAction({ status: 'success' })
@@ -180,18 +158,14 @@ describe('useConnectorActions', () => {
 
   describe('unlockConnector', () => {
     it('should call uiClient.unlockConnector with hashId and connectorId', async () => {
-      const [{ unlockConnector }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ unlockConnector }] = withSetup(() => useConnectorActions(makeDeps()))
       unlockConnector()
       await flushPromises()
       expect(mockClient.unlockConnector).toHaveBeenCalledWith(hashId, connectorId)
     })
 
     it('should show success toast on successful unlock', async () => {
-      const [{ unlockConnector }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ unlockConnector }] = withSetup(() => useConnectorActions(makeDeps()))
       unlockConnector()
       await flushPromises()
       expect(toastMock.success).toHaveBeenCalledWith('Connector unlocked')
@@ -199,9 +173,7 @@ describe('useConnectorActions', () => {
 
     it('should show error toast on failure', async () => {
       mockClient.unlockConnector.mockRejectedValueOnce(new Error('fail'))
-      const [{ unlockConnector }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ unlockConnector }] = withSetup(() => useConnectorActions(makeDeps()))
       unlockConnector()
       await flushPromises()
       expect(toastMock.error).toHaveBeenCalledWith('Error unlocking connector')
@@ -230,9 +202,7 @@ describe('useConnectorActions', () => {
 
   describe('startATG', () => {
     it('should call uiClient.startAutomaticTransactionGenerator with hashId and connectorId', async () => {
-      const [{ startATG }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ startATG }] = withSetup(() => useConnectorActions(makeDeps()))
       startATG()
       await flushPromises()
       expect(mockClient.startAutomaticTransactionGenerator).toHaveBeenCalledWith(
@@ -242,9 +212,7 @@ describe('useConnectorActions', () => {
     })
 
     it('should show success toast on successful start', async () => {
-      const [{ startATG }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ startATG }] = withSetup(() => useConnectorActions(makeDeps()))
       startATG()
       await flushPromises()
       expect(toastMock.success).toHaveBeenCalledWith('ATG started')
@@ -252,9 +220,7 @@ describe('useConnectorActions', () => {
 
     it('should show error toast on failure', async () => {
       mockClient.startAutomaticTransactionGenerator.mockRejectedValueOnce(new Error('fail'))
-      const [{ startATG }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ startATG }] = withSetup(() => useConnectorActions(makeDeps()))
       startATG()
       await flushPromises()
       expect(toastMock.error).toHaveBeenCalledWith('Error starting ATG')
@@ -267,9 +233,7 @@ describe('useConnectorActions', () => {
           resolveAction = resolve
         })
       )
-      const [{ pending, startATG }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ pending, startATG }] = withSetup(() => useConnectorActions(makeDeps()))
       startATG()
       expect(pending.atg).toBe(true)
       resolveAction({ status: 'success' })
@@ -280,18 +244,14 @@ describe('useConnectorActions', () => {
 
   describe('stopATG', () => {
     it('should call uiClient.stopAutomaticTransactionGenerator with hashId and connectorId', async () => {
-      const [{ stopATG }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ stopATG }] = withSetup(() => useConnectorActions(makeDeps()))
       stopATG()
       await flushPromises()
       expect(mockClient.stopAutomaticTransactionGenerator).toHaveBeenCalledWith(hashId, connectorId)
     })
 
     it('should show success toast on successful stop', async () => {
-      const [{ stopATG }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ stopATG }] = withSetup(() => useConnectorActions(makeDeps()))
       stopATG()
       await flushPromises()
       expect(toastMock.success).toHaveBeenCalledWith('ATG stopped')
@@ -299,9 +259,7 @@ describe('useConnectorActions', () => {
 
     it('should show error toast on failure', async () => {
       mockClient.stopAutomaticTransactionGenerator.mockRejectedValueOnce(new Error('fail'))
-      const [{ stopATG }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ stopATG }] = withSetup(() => useConnectorActions(makeDeps()))
       stopATG()
       await flushPromises()
       expect(toastMock.error).toHaveBeenCalledWith('Error stopping ATG')
@@ -314,9 +272,7 @@ describe('useConnectorActions', () => {
           resolveAction = resolve
         })
       )
-      const [{ pending, startATG, stopATG }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ pending, startATG, stopATG }] = withSetup(() => useConnectorActions(makeDeps()))
       startATG()
       expect(pending.atg).toBe(true)
       // Second call on same key should be blocked
@@ -330,9 +286,7 @@ describe('useConnectorActions', () => {
 
   describe('setConnectorStatus', () => {
     it('should call uiClient.setConnectorStatus with hashId, connectorId, and status', async () => {
-      const [{ setConnectorStatus }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ setConnectorStatus }] = withSetup(() => useConnectorActions(makeDeps()))
       await setConnectorStatus(OCPP16ChargePointStatus.FAULTED)
       await flushPromises()
       expect(mockClient.setConnectorStatus).toHaveBeenCalledWith(
@@ -363,9 +317,7 @@ describe('useConnectorActions', () => {
     })
 
     it('should show success toast on successful status update', async () => {
-      const [{ setConnectorStatus }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ setConnectorStatus }] = withSetup(() => useConnectorActions(makeDeps()))
       await setConnectorStatus(OCPP16ChargePointStatus.UNAVAILABLE)
       await flushPromises()
       expect(toastMock.success).toHaveBeenCalledWith('Connector status updated')
@@ -373,9 +325,7 @@ describe('useConnectorActions', () => {
 
     it('should show error toast on failure', async () => {
       mockClient.setConnectorStatus.mockRejectedValueOnce(new Error('fail'))
-      const [{ setConnectorStatus }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ setConnectorStatus }] = withSetup(() => useConnectorActions(makeDeps()))
       await setConnectorStatus(OCPP16ChargePointStatus.FAULTED)
       await flushPromises()
       expect(toastMock.error).toHaveBeenCalledWith('Error setting connector status')
@@ -388,9 +338,7 @@ describe('useConnectorActions', () => {
           resolveAction = resolve
         })
       )
-      const [{ pending, setConnectorStatus }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ pending, setConnectorStatus }] = withSetup(() => useConnectorActions(makeDeps()))
       const promise = setConnectorStatus(OCPP16ChargePointStatus.FAULTED)
       expect(pending.setStatus).toBe(true)
       resolveAction({ status: 'success' })
@@ -417,9 +365,7 @@ describe('useConnectorActions', () => {
 
     it('should invoke onSuccess callback after successful status update', async () => {
       const onSuccess = vi.fn()
-      const [{ setConnectorStatus }] = withSetup(() =>
-        useConnectorActions(makeDeps())
-      )
+      const [{ setConnectorStatus }] = withSetup(() => useConnectorActions(makeDeps()))
       await setConnectorStatus(OCPP16ChargePointStatus.AVAILABLE, onSuccess)
       await flushPromises()
       expect(onSuccess).toHaveBeenCalledOnce()
