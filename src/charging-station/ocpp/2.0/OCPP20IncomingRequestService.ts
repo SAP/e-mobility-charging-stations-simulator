@@ -4595,8 +4595,7 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
         tbc: !isLastChunk,
       }
 
-      // NOSONAR -- sequential by design
-      await chargingStation.ocppRequestService.requestHandler<
+      await chargingStation.ocppRequestService.requestHandler< // NOSONAR -- sequential by design
         OCPP20NotifyCustomerInformationRequest,
         OCPP20NotifyCustomerInformationResponse
       >(
@@ -5009,8 +5008,7 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
           logger.debug(
             `${chargingStation.logPrefix()} ${moduleName}.simulateFirmwareUpdateLifecycle: Waiting for active transactions to end before installing (L01.FR.06)`
           )
-          // NOSONAR -- sequential by design
-          await interruptibleSleep(
+          await interruptibleSleep( // NOSONAR -- sequential by design
             OCPP20Constants.FIRMWARE_INSTALL_DELAY_MS,
             abortController.signal
           )

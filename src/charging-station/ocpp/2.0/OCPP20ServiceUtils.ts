@@ -3504,10 +3504,9 @@ export class OCPP20ServiceUtils {
         delete operation.restorePreDurableEndedQueue
         let hasDurableEnded = operation.durableEndedEvent != null
         if (!preDurableQueueRestored) {
-          // NOSONAR -- snapshot required: the loop removes events from the live queue
-          for (const queuedEvent of [
-            ...(activeTransaction.connectorStatus.transactionEventQueue ?? []),
-          ]) {
+          // Snapshot required: the loop removes events from the live queue
+          const snapshot = [...(activeTransaction.connectorStatus.transactionEventQueue ?? [])]
+          for (const queuedEvent of snapshot) {
             if (
               queuedEvent.request.eventType !== OCPP20TransactionEventEnumType.Ended ||
               queuedEvent.request.transactionInfo.transactionId !== activeTransaction.transactionId
@@ -5824,8 +5823,7 @@ export class OCPP20ServiceUtils {
         transportErrorReported: false,
       }
       try {
-        // NOSONAR -- sequential by design
-        return await chargingStation.ocppRequestService.requestHandler<
+        return await chargingStation.ocppRequestService.requestHandler< // NOSONAR -- sequential by design
           OCPP20TransactionEventRequest,
           OCPP20TransactionEventResponse
         >(chargingStation, OCPP20RequestCommand.TRANSACTION_EVENT, request, {
