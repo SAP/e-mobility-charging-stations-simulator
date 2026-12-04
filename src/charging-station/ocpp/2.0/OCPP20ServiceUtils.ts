@@ -3505,8 +3505,10 @@ export class OCPP20ServiceUtils {
         let hasDurableEnded = operation.durableEndedEvent != null
         if (!preDurableQueueRestored) {
           // Snapshot required: the loop removes events from the live queue
-          const snapshot = [...(activeTransaction.connectorStatus.transactionEventQueue ?? [])]
-          for (const queuedEvent of snapshot) {
+          const transactionEventQueueSnapshot = [
+            ...(activeTransaction.connectorStatus.transactionEventQueue ?? []),
+          ]
+          for (const queuedEvent of transactionEventQueueSnapshot) {
             if (
               queuedEvent.request.eventType !== OCPP20TransactionEventEnumType.Ended ||
               queuedEvent.request.transactionInfo.transactionId !== activeTransaction.transactionId
