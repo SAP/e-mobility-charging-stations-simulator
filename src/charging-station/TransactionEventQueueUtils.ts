@@ -1219,19 +1219,19 @@ export const setTransactionEventQueueStaged = (
 }
 
 /**
- * Marks whether an unattempted event is waiting for a predecessor delivery outcome.
+ * Marks an unattempted event as waiting for a predecessor delivery outcome.
  * @param queuedEvent - Queue entry whose runtime gate changes.
- * @param blocked - Whether replay must wait.
  */
-export const setTransactionEventQueueBlocked = (
-  queuedEvent: QueuedTransactionEvent,
-  blocked: boolean
-): void => {
-  if (blocked) {
-    blockedTransactionEventQueueEntries.add(queuedEvent)
-  } else {
-    blockedTransactionEventQueueEntries.delete(queuedEvent)
-  }
+export const blockTransactionEventQueueEntry = (queuedEvent: QueuedTransactionEvent): void => {
+  blockedTransactionEventQueueEntries.add(queuedEvent)
+}
+
+/**
+ * Clears the runtime gate of an unattempted event.
+ * @param queuedEvent - Queue entry whose runtime gate changes.
+ */
+export const unblockTransactionEventQueueEntry = (queuedEvent: QueuedTransactionEvent): void => {
+  blockedTransactionEventQueueEntries.delete(queuedEvent)
 }
 
 /**

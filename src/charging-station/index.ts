@@ -50,6 +50,7 @@ export { applyMigration, coerceVersion, CURRENT_SCHEMA_VERSION } from './Templat
 export { TemplateSchema } from './TemplateSchema.js'
 export { TemplateValidationError, validateTemplate } from './TemplateValidation.js'
 export {
+  blockTransactionEventQueueEntry,
   boundTransactionEventQueue,
   clearTransactionEventQueueInFlight,
   enqueueBoundedTransactionEvent,
@@ -65,9 +66,9 @@ export {
   removeBoundedTransactionEvent,
   resetTransactionEventQueueRuntimeState,
   restoreRejectedTransactionEventIntervalCarry,
-  setTransactionEventQueueBlocked,
   setTransactionEventQueueInFlight,
   setTransactionEventQueueStaged,
   shiftBoundedTransactionEvent,
   transferDiscardedTransactionEventIntervalEnergy,
+  unblockTransactionEventQueueEntry,
 } from './TransactionEventQueueUtils.js'
