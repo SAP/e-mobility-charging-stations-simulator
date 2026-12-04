@@ -20,25 +20,35 @@ jobs:
     if: github.repository == 'sap/e-mobility-charging-stations-simulator'
     steps:
       - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5
-        id: release
         with:
           token: ${{ secrets.WORKFLOW_TOKEN }}
           config-file: .github/release-please/config.json
           manifest-file: .github/release-please/manifest.json
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: ${{ steps.release.outputs.release_created }}
-        with:
-          ref: ${{ steps.release.outputs.sha || github.sha }}
-      - name: Create tags for major and minor versions
-        if: ${{ steps.release.outputs.release_created }}
+      - name: Reconcile floating release tags
+        shell: bash
         run: |
+          # Recover on reruns even when Release Please creates no new release.
+          release_ref=$(git ls-remote --refs --tags --sort=-version:refname origin 'refs/tags/simulator@v*' |
+            awk '$2 ~ /^refs\/tags\/simulator@v[0-9]+\.[0-9]+\.[0-9]+$/ && !found { print $2; found = 1 }')
+          if [[ -z "$release_ref" ]]; then
+            echo 'No stable simulator release tag to reconcile'
+            exit 0
+          fi
+
+          git fetch --no-tags --depth=1 origin "$release_ref"
+          release_sha=$(git rev-parse 'FETCH_HEAD^{commit}')
+          version=${release_ref#refs/tags/simulator@}
+          major=${version%%.*}
+          minor=${version%.*}
+          aliases=$(git ls-remote --tags origin "refs/tags/${major}^{}" "refs/tags/${minor}^{}")
+          if grep -Fxq "$release_sha"$'\t'"refs/tags/${major}^{}" <<< "$aliases" &&
+            grep -Fxq "$release_sha"$'\t'"refs/tags/${minor}^{}" <<< "$aliases"; then
+            exit 0
+          fi
+
           git config user.name github-actions[bot]
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
-          git tag -d v${{ steps.release.outputs.major }} || true
-          git tag -d v${{ steps.release.outputs.major }}.${{ steps.release.outputs.minor }} || true
-          git push origin :v${{ steps.release.outputs.major }} || true
-          git push origin :v${{ steps.release.outputs.major }}.${{ steps.release.outputs.minor }} || true
-          git tag -a v${{ steps.release.outputs.major }} -m "Release v${{ steps.release.outputs.major }}"
-          git tag -a v${{ steps.release.outputs.major }}.${{ steps.release.outputs.minor }} -m "Release v${{ steps.release.outputs.major }}.${{ steps.release.outputs.minor }}"
-          git push origin v${{ steps.release.outputs.major }}
-          git push origin v${{ steps.release.outputs.major }}.${{ steps.release.outputs.minor }}
+          git tag -fa "$major" -m "Release $major" "$release_sha"
+          git tag -fa "$minor" -m "Release $minor" "$release_sha"
+          git push --atomic origin "+refs/tags/$major" "+refs/tags/$minor"
