@@ -620,25 +620,23 @@ await describe('OCPP20 TransactionEvent ServiceUtils', async () => {
           setupConnectorWithTransaction(station, 1, { transactionId })
 
           // Act: retaining the event must release its immediate delivery waiter.
-          await OCPP20ServiceUtils.sendTransactionEvent(
-            station, {
-              connectorId: 1,
-              eventOptions: {
-                meterValue: [
-                  {
-                    sampledValue: [
-                      { measurand: OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_REGISTER, value: 10 },
-                    ],
-                    timestamp: new Date(1000),
-                  },
-                ],
-              },
-              eventType: OCPP20TransactionEventEnumType.Updated,
-              queueBeforeDelivery: true,
-              transactionId,
-              triggerReason: OCPP20TriggerReasonEnumType.MeterValueClock,
-            }
-          )
+          await OCPP20ServiceUtils.sendTransactionEvent(station, {
+            connectorId: 1,
+            eventOptions: {
+              meterValue: [
+                {
+                  sampledValue: [
+                    { measurand: OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_REGISTER, value: 10 },
+                  ],
+                  timestamp: new Date(1000),
+                },
+              ],
+            },
+            eventType: OCPP20TransactionEventEnumType.Updated,
+            queueBeforeDelivery: true,
+            transactionId,
+            triggerReason: OCPP20TriggerReasonEnumType.MeterValueClock,
+          })
           failBeforeSend = false
           await OCPP20ServiceUtils.requestStopTransaction(station, 1)
 
@@ -2871,20 +2869,18 @@ await describe('OCPP20 TransactionEvent ServiceUtils', async () => {
         )
 
         await assert.rejects(
-          OCPP20ServiceUtils.sendTransactionEvent(
-            retryStation, {
-              connectorId,
-              eventOptions: {},
-              eventType: OCPP20TransactionEventEnumType.Updated,
-              requestParams: {
-                onTransportError: transportErrorCallback,
-                skipBufferingOnError: true,
-                throwError: true,
-              },
-              transactionId,
-              triggerReason: OCPP20TriggerReasonEnumType.MeterValueClock,
-            }
-          ),
+          OCPP20ServiceUtils.sendTransactionEvent(retryStation, {
+            connectorId,
+            eventOptions: {},
+            eventType: OCPP20TransactionEventEnumType.Updated,
+            requestParams: {
+              onTransportError: transportErrorCallback,
+              skipBufferingOnError: true,
+              throwError: true,
+            },
+            transactionId,
+            triggerReason: OCPP20TriggerReasonEnumType.MeterValueClock,
+          }),
           /Transport send timed out/
         )
 
@@ -3241,33 +3237,31 @@ await describe('OCPP20 TransactionEvent ServiceUtils', async () => {
           transactionId,
           triggerReason: OCPP20TriggerReasonEnumType.MeterValuePeriodic,
         })
-        await OCPP20ServiceUtils.sendTransactionEvent(
-          station, {
-            connectorId,
-            eventOptions: {
-              meterValue: [
-                {
-                  sampledValue: [
-                    {
-                      measurand: OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_REGISTER,
-                      signedMeterValue: {
-                        encodingMethod: 'OCMF',
-                        publicKey: '',
-                        signedMeterData: 'signed-data',
-                        signingMethod: '',
-                      },
-                      value: 20,
+        await OCPP20ServiceUtils.sendTransactionEvent(station, {
+          connectorId,
+          eventOptions: {
+            meterValue: [
+              {
+                sampledValue: [
+                  {
+                    measurand: OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_REGISTER,
+                    signedMeterValue: {
+                      encodingMethod: 'OCMF',
+                      publicKey: '',
+                      signedMeterData: 'signed-data',
+                      signingMethod: '',
                     },
-                  ],
-                  timestamp: new Date(2_000),
-                },
-              ],
-            },
-            eventType: OCPP20TransactionEventEnumType.Updated,
-            transactionId,
-            triggerReason: OCPP20TriggerReasonEnumType.Trigger,
-          }
-        )
+                    value: 20,
+                  },
+                ],
+                timestamp: new Date(2_000),
+              },
+            ],
+          },
+          eventType: OCPP20TransactionEventEnumType.Updated,
+          transactionId,
+          triggerReason: OCPP20TriggerReasonEnumType.Trigger,
+        })
         const connectorStatus = station.getConnectorStatus(connectorId)
         assert.ok(connectorStatus != null)
         online = true
@@ -3387,33 +3381,31 @@ await describe('OCPP20 TransactionEvent ServiceUtils', async () => {
           transactionId,
           triggerReason: OCPP20TriggerReasonEnumType.MeterValuePeriodic,
         })
-        await OCPP20ServiceUtils.sendTransactionEvent(
-          station, {
-            connectorId,
-            eventOptions: {
-              meterValue: [
-                {
-                  sampledValue: [
-                    {
-                      measurand: OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_REGISTER,
-                      signedMeterValue: {
-                        encodingMethod: 'OCMF',
-                        publicKey: '',
-                        signedMeterData: 'signed-data',
-                        signingMethod: '',
-                      },
-                      value: 20,
+        await OCPP20ServiceUtils.sendTransactionEvent(station, {
+          connectorId,
+          eventOptions: {
+            meterValue: [
+              {
+                sampledValue: [
+                  {
+                    measurand: OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_REGISTER,
+                    signedMeterValue: {
+                      encodingMethod: 'OCMF',
+                      publicKey: '',
+                      signedMeterData: 'signed-data',
+                      signingMethod: '',
                     },
-                  ],
-                  timestamp: new Date(2_000),
-                },
-              ],
-            },
-            eventType: OCPP20TransactionEventEnumType.Updated,
-            transactionId,
-            triggerReason: OCPP20TriggerReasonEnumType.Trigger,
-          }
-        )
+                    value: 20,
+                  },
+                ],
+                timestamp: new Date(2_000),
+              },
+            ],
+          },
+          eventType: OCPP20TransactionEventEnumType.Updated,
+          transactionId,
+          triggerReason: OCPP20TriggerReasonEnumType.Trigger,
+        })
         const connectorStatus = station.getConnectorStatus(connectorId)
         assert.ok(connectorStatus != null)
         online = true
@@ -3489,16 +3481,14 @@ await describe('OCPP20 TransactionEvent ServiceUtils', async () => {
         setupConnectorWithTransaction(retryStation, connectorId, { transactionId })
 
         await assert.rejects(
-          OCPP20ServiceUtils.sendTransactionEvent(
-            retryStation, {
-              connectorId,
-              eventOptions: {},
-              eventType: OCPP20TransactionEventEnumType.Updated,
-              requestParams: { skipBufferingOnError: true, throwError: true },
-              transactionId,
-              triggerReason: OCPP20TriggerReasonEnumType.MeterValueClock,
-            }
-          ),
+          OCPP20ServiceUtils.sendTransactionEvent(retryStation, {
+            connectorId,
+            eventOptions: {},
+            eventType: OCPP20TransactionEventEnumType.Updated,
+            requestParams: { skipBufferingOnError: true, throwError: true },
+            transactionId,
+            triggerReason: OCPP20TriggerReasonEnumType.MeterValueClock,
+          }),
           /CSMS rejected event/
         )
 
@@ -3551,16 +3541,14 @@ await describe('OCPP20 TransactionEvent ServiceUtils', async () => {
         setupConnectorWithTransaction(retryStation, connectorId, { transactionId })
 
         await assert.rejects(
-          OCPP20ServiceUtils.sendTransactionEvent(
-            retryStation, {
-              connectorId,
-              eventOptions: {},
-              eventType: OCPP20TransactionEventEnumType.Updated,
-              requestParams: { skipBufferingOnError: true, throwError: true },
-              transactionId,
-              triggerReason: OCPP20TriggerReasonEnumType.MeterValueClock,
-            }
-          ),
+          OCPP20ServiceUtils.sendTransactionEvent(retryStation, {
+            connectorId,
+            eventOptions: {},
+            eventType: OCPP20TransactionEventEnumType.Updated,
+            requestParams: { skipBufferingOnError: true, throwError: true },
+            transactionId,
+            triggerReason: OCPP20TriggerReasonEnumType.MeterValueClock,
+          }),
           /CSMS rejected event/
         )
 
@@ -3605,16 +3593,14 @@ await describe('OCPP20 TransactionEvent ServiceUtils', async () => {
         station.isWebSocketConnectionOpened = () => true
         setupConnectorWithTransaction(station, connectorId, { transactionId })
 
-        const oldDeliveryResult = OCPP20ServiceUtils.sendTransactionEvent(
-          station, {
-            connectorId,
-            eventOptions: {},
-            eventType: OCPP20TransactionEventEnumType.Started,
-            requestParams: { skipBufferingOnError: true, throwError: true },
-            transactionId,
-            triggerReason: OCPP20TriggerReasonEnumType.Authorized,
-          }
-        ).catch((error: unknown) => error)
+        const oldDeliveryResult = OCPP20ServiceUtils.sendTransactionEvent(station, {
+          connectorId,
+          eventOptions: {},
+          eventType: OCPP20TransactionEventEnumType.Started,
+          requestParams: { skipBufferingOnError: true, throwError: true },
+          transactionId,
+          triggerReason: OCPP20TriggerReasonEnumType.Authorized,
+        }).catch((error: unknown) => error)
         await oldRequestStarted.promise
 
         oldLifecycle.abort()
@@ -3665,16 +3651,14 @@ await describe('OCPP20 TransactionEvent ServiceUtils', async () => {
         mockStation.isWebSocketConnectionOpened = () => online
         setupConnectorWithTransaction(mockStation, connectorId, { transactionId })
 
-        const activeResult = OCPP20ServiceUtils.sendTransactionEvent(
-          mockStation, {
-            connectorId,
-            eventOptions: {},
-            eventType: OCPP20TransactionEventEnumType.Started,
-            requestParams: { skipBufferingOnError: true, throwError: true },
-            transactionId,
-            triggerReason: OCPP20TriggerReasonEnumType.Authorized,
-          }
-        ).catch((error: unknown) => error)
+        const activeResult = OCPP20ServiceUtils.sendTransactionEvent(mockStation, {
+          connectorId,
+          eventOptions: {},
+          eventType: OCPP20TransactionEventEnumType.Started,
+          requestParams: { skipBufferingOnError: true, throwError: true },
+          transactionId,
+          triggerReason: OCPP20TriggerReasonEnumType.Authorized,
+        }).catch((error: unknown) => error)
         await activeRequestStarted.promise
         const endedWaiter = OCPP20ServiceUtils.sendTransactionEvent(mockStation, {
           connectorId,
@@ -3949,16 +3933,14 @@ await describe('OCPP20 TransactionEvent ServiceUtils', async () => {
           triggerReason: OCPP20TriggerReasonEnumType.MeterValuePeriodic,
         })
         await firstRequestStarted.promise
-        const startedDelivery = OCPP20ServiceUtils.sendTransactionEvent(
-          station, {
-            connectorId,
-            eventOptions: { evseId: 1 },
-            eventType: OCPP20TransactionEventEnumType.Started,
-            startedOwnership: 'pending',
-            transactionId,
-            triggerReason: OCPP20TriggerReasonEnumType.RemoteStart,
-          }
-        )
+        const startedDelivery = OCPP20ServiceUtils.sendTransactionEvent(station, {
+          connectorId,
+          eventOptions: { evseId: 1 },
+          eventType: OCPP20TransactionEventEnumType.Started,
+          startedOwnership: 'pending',
+          transactionId,
+          triggerReason: OCPP20TriggerReasonEnumType.RemoteStart,
+        })
         const endedDelivery = OCPP20ServiceUtils.requestStopTransaction(
           station,
           connectorId,
@@ -5291,16 +5273,14 @@ await describe('OCPP20 TransactionEvent ServiceUtils', async () => {
         station.isWebSocketConnectionOpened = () => true
         setupConnectorWithTransaction(station, connectorId, { transactionId })
 
-        const updated = OCPP20ServiceUtils.sendTransactionEvent(
-          station, {
-            connectorId,
-            eventOptions: {},
-            eventType: OCPP20TransactionEventEnumType.Updated,
-            requestParams: { skipBufferingOnError: true, throwError: true },
-            transactionId,
-            triggerReason: OCPP20TriggerReasonEnumType.MeterValueClock,
-          }
-        )
+        const updated = OCPP20ServiceUtils.sendTransactionEvent(station, {
+          connectorId,
+          eventOptions: {},
+          eventType: OCPP20TransactionEventEnumType.Updated,
+          requestParams: { skipBufferingOnError: true, throwError: true },
+          transactionId,
+          triggerReason: OCPP20TriggerReasonEnumType.MeterValueClock,
+        })
         await firstAttemptStarted.promise
         const ended = OCPP20ServiceUtils.sendTransactionEvent(station, {
           connectorId,
@@ -5366,16 +5346,14 @@ await describe('OCPP20 TransactionEvent ServiceUtils', async () => {
           recordTransactionIntervalConsumption(intervalMeterValue, intervalBaselineKey, 10)
 
           await withMockTimers(t, ['setTimeout'], async () => {
-            const delivery = OCPP20ServiceUtils.sendTransactionEvent(
-              station, {
-                connectorId,
-                eventOptions: { meterValue: [intervalMeterValue] },
-                eventType: OCPP20TransactionEventEnumType.Updated,
-                requestParams: { skipBufferingOnError: true, throwError: true },
-                transactionId,
-                triggerReason: OCPP20TriggerReasonEnumType.MeterValuePeriodic,
-              }
-            )
+            const delivery = OCPP20ServiceUtils.sendTransactionEvent(station, {
+              connectorId,
+              eventOptions: { meterValue: [intervalMeterValue] },
+              eventType: OCPP20TransactionEventEnumType.Updated,
+              requestParams: { skipBufferingOnError: true, throwError: true },
+              transactionId,
+              triggerReason: OCPP20TriggerReasonEnumType.MeterValuePeriodic,
+            })
             const rejectedDelivery = assert.rejects(delivery, /TransactionEvent/)
             await flushMicrotasks()
             assert.strictEqual(requestHandlerMock.mock.callCount(), 1)
@@ -5492,16 +5470,14 @@ await describe('OCPP20 TransactionEvent ServiceUtils', async () => {
           timestamp: new Date(1_000),
         }
 
-        await OCPP20ServiceUtils.sendTransactionEvent(
-          station, {
-            connectorId,
-            eventOptions: { meterValue: [firstMeterValue] },
-            eventType: OCPP20TransactionEventEnumType.Updated,
-            requestParams: { throwError: true },
-            transactionId,
-            triggerReason: OCPP20TriggerReasonEnumType.MeterValuePeriodic,
-          }
-        )
+        await OCPP20ServiceUtils.sendTransactionEvent(station, {
+          connectorId,
+          eventOptions: { meterValue: [firstMeterValue] },
+          eventType: OCPP20TransactionEventEnumType.Updated,
+          requestParams: { throwError: true },
+          transactionId,
+          triggerReason: OCPP20TriggerReasonEnumType.MeterValuePeriodic,
+        })
         assert.strictEqual(connectorStatus.transactionEventQueue?.length, 2)
         assert.strictEqual(
           connectorStatus.transactionEventQueue[0].request.meterValue?.[0].sampledValue[0]
@@ -5742,16 +5718,14 @@ await describe('OCPP20 TransactionEvent ServiceUtils', async () => {
         recordTransactionIntervalConsumption(intervalMeterValue, intervalBaselineKey, 10)
 
         await assert.rejects(
-          OCPP20ServiceUtils.sendTransactionEvent(
-            station, {
-              connectorId,
-              eventOptions: { meterValue: [intervalMeterValue] },
-              eventType: OCPP20TransactionEventEnumType.Updated,
-              requestParams: { skipBufferingOnError: true, throwError: true },
-              transactionId,
-              triggerReason: OCPP20TriggerReasonEnumType.MeterValuePeriodic,
-            }
-          ),
+          OCPP20ServiceUtils.sendTransactionEvent(station, {
+            connectorId,
+            eventOptions: { meterValue: [intervalMeterValue] },
+            eventType: OCPP20TransactionEventEnumType.Updated,
+            requestParams: { skipBufferingOnError: true, throwError: true },
+            transactionId,
+            triggerReason: OCPP20TriggerReasonEnumType.MeterValuePeriodic,
+          }),
           /TransactionEvent/
         )
 
@@ -5826,16 +5800,14 @@ await describe('OCPP20 TransactionEvent ServiceUtils', async () => {
         recordTransactionIntervalConsumption(meterValue, intervalBaselineKey, 10)
 
         await assert.rejects(
-          OCPP20ServiceUtils.sendTransactionEvent(
-            station, {
-              connectorId,
-              eventOptions: { meterValue: [meterValue] },
-              eventType: OCPP20TransactionEventEnumType.Updated,
-              requestParams: { throwError: true },
-              transactionId,
-              triggerReason: OCPP20TriggerReasonEnumType.MeterValuePeriodic,
-            }
-          ),
+          OCPP20ServiceUtils.sendTransactionEvent(station, {
+            connectorId,
+            eventOptions: { meterValue: [meterValue] },
+            eventType: OCPP20TransactionEventEnumType.Updated,
+            requestParams: { throwError: true },
+            transactionId,
+            triggerReason: OCPP20TriggerReasonEnumType.MeterValuePeriodic,
+          }),
           /Transport failed before send/
         )
 
@@ -6645,33 +6617,31 @@ await describe('OCPP20 TransactionEvent ServiceUtils', async () => {
         )
         station.isWebSocketConnectionOpened = () => online
         setupConnectorWithTransaction(station, connectorId, { transactionId })
-        await OCPP20ServiceUtils.sendTransactionEvent(
-          station, {
-            connectorId,
-            eventOptions: {
-              meterValue: [
-                {
-                  sampledValue: [
-                    {
-                      measurand: OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_REGISTER,
-                      signedMeterValue: {
-                        encodingMethod: 'OCMF',
-                        publicKey: 'public-key',
-                        signedMeterData: 'signed-data',
-                        signingMethod: '',
-                      },
-                      value: 1,
+        await OCPP20ServiceUtils.sendTransactionEvent(station, {
+          connectorId,
+          eventOptions: {
+            meterValue: [
+              {
+                sampledValue: [
+                  {
+                    measurand: OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_REGISTER,
+                    signedMeterValue: {
+                      encodingMethod: 'OCMF',
+                      publicKey: 'public-key',
+                      signedMeterData: 'signed-data',
+                      signingMethod: '',
                     },
-                  ],
-                  timestamp: new Date(),
-                },
-              ],
-            },
-            eventType: OCPP20TransactionEventEnumType.Updated,
-            transactionId,
-            triggerReason: OCPP20TriggerReasonEnumType.MeterValuePeriodic,
-          }
-        )
+                    value: 1,
+                  },
+                ],
+                timestamp: new Date(),
+              },
+            ],
+          },
+          eventType: OCPP20TransactionEventEnumType.Updated,
+          transactionId,
+          triggerReason: OCPP20TriggerReasonEnumType.MeterValuePeriodic,
+        })
         const connectorStatus = station.getConnectorStatus(connectorId)
         assert.ok(connectorStatus?.transactionEventQueue?.[0] != null)
         const malformedSample =
@@ -6881,16 +6851,14 @@ await describe('OCPP20 TransactionEvent ServiceUtils', async () => {
         setupConnectorWithTransaction(station, connectorId, { transactionId })
 
         await assert.rejects(
-          OCPP20ServiceUtils.sendTransactionEvent(
-            station, {
-              connectorId,
-              eventOptions: { meterValue: [buildSignedMeterValue('public-key')] },
-              eventType: OCPP20TransactionEventEnumType.Updated,
-              requestParams: { skipBufferingOnError: true, throwError: true },
-              transactionId,
-              triggerReason: OCPP20TriggerReasonEnumType.MeterValuePeriodic,
-            }
-          ),
+          OCPP20ServiceUtils.sendTransactionEvent(station, {
+            connectorId,
+            eventOptions: { meterValue: [buildSignedMeterValue('public-key')] },
+            eventType: OCPP20TransactionEventEnumType.Updated,
+            requestParams: { skipBufferingOnError: true, throwError: true },
+            transactionId,
+            triggerReason: OCPP20TriggerReasonEnumType.MeterValuePeriodic,
+          }),
           /CSMS rejected TransactionEvent/
         )
 
@@ -9801,16 +9769,14 @@ await describe('OCPP20 TransactionEvent ServiceUtils', async () => {
       recordTransactionIntervalConsumption(updatedMeterValue, intervalBaselineKey, 10)
 
       await assert.rejects(
-        OCPP20ServiceUtils.sendTransactionEvent(
-          station, {
-            connectorId,
-            eventOptions: { meterValue: [updatedMeterValue] },
-            eventType: OCPP20TransactionEventEnumType.Updated,
-            requestParams: { throwError: true },
-            transactionId,
-            triggerReason: OCPP20TriggerReasonEnumType.MeterValuePeriodic,
-          }
-        ),
+        OCPP20ServiceUtils.sendTransactionEvent(station, {
+          connectorId,
+          eventOptions: { meterValue: [updatedMeterValue] },
+          eventType: OCPP20TransactionEventEnumType.Updated,
+          requestParams: { throwError: true },
+          transactionId,
+          triggerReason: OCPP20TriggerReasonEnumType.MeterValuePeriodic,
+        }),
         /CALLERROR for Updated/
       )
       assert.deepStrictEqual(connectorStatus.transactionEnergyActiveImportIntervalCarry, {

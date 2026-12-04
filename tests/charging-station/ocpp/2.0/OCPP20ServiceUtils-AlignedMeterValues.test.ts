@@ -2412,7 +2412,9 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
       await OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, {
         evseId: 1,
         request: request(180_000),
-        restoreIntervalBaselines: [{ consumed: 7, key: {}, restore: consumed => (restored += consumed) }],
+        restoreIntervalBaselines: [
+          { consumed: 7, key: {}, restore: consumed => (restored += consumed) },
+        ],
       })
 
       assert.strictEqual(restored, 7)
@@ -2495,7 +2497,9 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
       await OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, {
         evseId: 1,
         request: request(120_000),
-        restoreIntervalBaselines: [{ consumed: 7, key: {}, restore: consumed => (restored += consumed) }],
+        restoreIntervalBaselines: [
+          { consumed: 7, key: {}, restore: consumed => (restored += consumed) },
+        ],
       })
       releaseFailure.resolve(undefined)
       await first
@@ -2554,7 +2558,9 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
       await OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, {
         evseId: 1,
         request: request(180_000, 'latest'),
-        restoreIntervalBaselines: [{ consumed: 7, key: {}, restore: consumed => (restored += consumed) }],
+        restoreIntervalBaselines: [
+          { consumed: 7, key: {}, restore: consumed => (restored += consumed) },
+        ],
       })
       assert.strictEqual(restored, 7)
       releaseFirst.resolve(undefined)
@@ -2651,7 +2657,9 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
       const firstDrain = OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, {
         evseId: 1,
         request: request(60_000),
-        restoreIntervalBaselines: [{ consumed: 7, key: {}, restore: consumed => (restored += consumed) }],
+        restoreIntervalBaselines: [
+          { consumed: 7, key: {}, restore: consumed => (restored += consumed) },
+        ],
       })
       await flushPendingPromises()
       assert.strictEqual(requestHandlerMock.mock.callCount(), 1)
