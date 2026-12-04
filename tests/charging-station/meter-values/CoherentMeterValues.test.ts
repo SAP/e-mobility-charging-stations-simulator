@@ -590,7 +590,7 @@ await describe('CoherentMeterValues', async () => {
           evseIdOverride: 1,
           mvContext: undefined,
           registerValuesWithoutPhases: undefined,
-          timestamp: new Date(3_600_000)
+          timestamp: new Date(3_600_000),
         }
       )
       const values = meterValue.sampledValue.map(sample => [
@@ -653,7 +653,7 @@ await describe('CoherentMeterValues', async () => {
           evseIdOverride: 1,
           mvContext: undefined,
           registerValuesWithoutPhases: undefined,
-          timestamp: new Date(1000)
+          timestamp: new Date(1000),
         }
       )
 
@@ -746,7 +746,7 @@ await describe('CoherentMeterValues', async () => {
         passThroughBuilder,
         { intervalMs: 0, nowMs: TEST_METER_VALUES_INTERVAL_MS, rootSeed: 42 },
         {
-          mvContext: MeterValueContext.TRANSACTION_BEGIN
+          mvContext: MeterValueContext.TRANSACTION_BEGIN,
         }
       )
 
@@ -798,7 +798,7 @@ await describe('CoherentMeterValues', async () => {
         passThroughBuilder,
         { intervalMs: 0, nowMs: TEST_METER_VALUES_INTERVAL_MS, rootSeed: 42 },
         {
-          mvContext: MeterValueContext.TRANSACTION_END
+          mvContext: MeterValueContext.TRANSACTION_END,
         }
       )
 
@@ -847,7 +847,7 @@ await describe('CoherentMeterValues', async () => {
           evseIdOverride: 2,
           mvContext: undefined,
           registerValuesWithoutPhases: undefined,
-          timestamp: new Date(0)
+          timestamp: new Date(0),
         }
       )
 
@@ -1561,7 +1561,7 @@ await describe('CoherentMeterValues', async () => {
         {
           enabledMeasurands: undefined,
           mvContext: undefined,
-          registerValuesWithoutPhases: true
+          registerValuesWithoutPhases: true,
         }
       )
       const energySamples = mv.sampledValue.filter(
@@ -1680,7 +1680,7 @@ await describe('CoherentMeterValues', async () => {
         {
           enabledMeasurands: undefined,
           mvContext: undefined,
-          registerValuesWithoutPhases: true
+          registerValuesWithoutPhases: true,
         }
       )
       const powerSamples = mv.sampledValue.filter(
@@ -1743,7 +1743,7 @@ await describe('CoherentMeterValues', async () => {
         {
           enabledMeasurands: undefined,
           mvContext: undefined,
-          registerValuesWithoutPhases: true
+          registerValuesWithoutPhases: true,
         }
       )
       const energySamples = mv.sampledValue.filter(
@@ -1837,7 +1837,7 @@ await describe('CoherentMeterValues', async () => {
         {
           enabledMeasurands: undefined,
           mvContext: undefined,
-          registerValuesWithoutPhases: true
+          registerValuesWithoutPhases: true,
         }
       )
       const energySamples = mv.sampledValue.filter(
@@ -1903,7 +1903,7 @@ await describe('CoherentMeterValues', async () => {
         {
           enabledMeasurands: undefined,
           mvContext: undefined,
-          registerValuesWithoutPhases: true
+          registerValuesWithoutPhases: true,
         }
       )
       const energySamples = meterValue.sampledValue.filter(
@@ -1954,7 +1954,7 @@ await describe('CoherentMeterValues', async () => {
         {
           enabledMeasurands: undefined,
           mvContext: MeterValueContext.SAMPLE_CLOCK,
-          registerValuesWithoutPhases: true
+          registerValuesWithoutPhases: true,
         }
       )
       const energySamples = meterValue.sampledValue.filter(

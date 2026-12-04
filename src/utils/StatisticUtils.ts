@@ -43,7 +43,7 @@ export const percentile = (dataSet: number[], percentile: number): number => {
     return sortedDataSet[0]
   }
   if (percentile === 100) {
-    return sortedDataSet[sortedDataSet.length - 1]  // NOSONAR -- documented non-empty/null contract; project deliberately avoids .at(-1) ?? guards
+    return sortedDataSet[sortedDataSet.length - 1] // NOSONAR -- documented non-empty/null contract; project deliberately avoids .at(-1) ?? guards
   }
   const base = (percentile / 100) * (sortedDataSet.length - 1)
   const baseIndex = Math.floor(base)

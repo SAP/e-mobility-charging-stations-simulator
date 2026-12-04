@@ -383,12 +383,21 @@ const validateMeasurandValue = (
     value: number
   }
 ): void => {
-  const { connectorId, connectorStatus, debug, interval, maxValue, measurand, minValue, phase, value } = options
+  const {
+    connectorId,
+    connectorStatus,
+    debug,
+    interval,
+    maxValue,
+    measurand,
+    minValue,
+    phase,
+    value,
+  } = options
   if (value > maxValue || value < minValue || debug) {
     const connStatus = connectorStatus ?? chargingStation.getConnectorStatus(connectorId)
     const phaseStr = phase != null ? `, phase ${phase as string}` : ''
-    const intervalStr =
-      interval != null ? `, duration: ${interval.toString()}ms` : ''
+    const intervalStr = interval != null ? `, duration: ${interval.toString()}ms` : ''
     logger.error(
       `${chargingStation.logPrefix()} ${moduleName}.validateMeasurandValue: MeterValues measurand ${
         measurand ?? MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER
@@ -2349,8 +2358,8 @@ const buildIdentifiedMeterValue = (
           registerValuesWithoutPhases,
           timestamp,
           useTransactionEnergyRegister:
-            identity.transactionId != null &&
-            chargingStation.stationInfo?.meteringPerTransaction === true,
+              identity.transactionId != null &&
+              chargingStation.stationInfo?.meteringPerTransaction === true,
         }
       )
       : buildCoherentMeterValueSnapshot(
@@ -2843,7 +2852,8 @@ const buildIdentifiedMeterValue = (
       debug,
       interval: energyInterval,
       maxValue: connectorMaximumEnergyRounded,
-      measurand: energyMeasurand.template.measurand ?? MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER,
+      measurand:
+        energyMeasurand.template.measurand ?? MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER,
       minValue: connectorMinimumEnergyRounded,
       value: intervalEnergyValue,
     })

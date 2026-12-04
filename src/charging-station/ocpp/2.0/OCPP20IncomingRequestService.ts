@@ -3643,8 +3643,7 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
     try {
       const { evse, requestedMessage } = commandPayload
 
-      const evseSuffix =
-        evse?.id != null ? ` on EVSE ${evse.id.toString()}` : ''
+      const evseSuffix = evse?.id != null ? ` on EVSE ${evse.id.toString()}` : ''
       logger.debug(
         `${chargingStation.logPrefix()} ${moduleName}.handleRequestTriggerMessage: TriggerMessage received for '${requestedMessage}'${evseSuffix}`
       )
@@ -4600,7 +4599,8 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
         tbc: !isLastChunk,
       }
 
-      await chargingStation.ocppRequestService.requestHandler<  // NOSONAR -- sequential by design
+      await chargingStation.ocppRequestService.requestHandler<
+        // NOSONAR -- sequential by design
         OCPP20NotifyCustomerInformationRequest,
         OCPP20NotifyCustomerInformationResponse
       >(
@@ -4915,8 +4915,7 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
           OCPP20FirmwareStatusEnumType.DownloadFailed,
           requestId
         )
-        const retrySuffix =
-          maxRetries > 0 ? ` (exhausted ${maxRetries.toString()} retries)` : ''
+        const retrySuffix = maxRetries > 0 ? ` (exhausted ${maxRetries.toString()} retries)` : ''
         logger.warn(
           `${chargingStation.logPrefix()} ${moduleName}.simulateFirmwareUpdateLifecycle: Download failed for requestId ${requestId.toString()} - invalid location '${location}'${retrySuffix}`
         )
@@ -5014,7 +5013,8 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
           logger.debug(
             `${chargingStation.logPrefix()} ${moduleName}.simulateFirmwareUpdateLifecycle: Waiting for active transactions to end before installing (L01.FR.06)`
           )
-          await interruptibleSleep(  // NOSONAR -- sequential by design
+          await interruptibleSleep(
+            // NOSONAR -- sequential by design
             OCPP20Constants.FIRMWARE_INSTALL_DELAY_MS,
             abortController.signal
           )

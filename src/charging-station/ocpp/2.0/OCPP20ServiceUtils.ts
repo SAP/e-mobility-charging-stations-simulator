@@ -1653,21 +1653,18 @@ export class OCPP20ServiceUtils {
       if (resolvedConnectorId == null || resolvedEvseId == null) return []
 
       const timestamp = new Date()
-      const sampledMeterValue = OCPP20ServiceUtils.buildTransactionMeterValue(
-        chargingStation,
-        {
-          connectorId: resolvedConnectorId,
-          context: OCPP20ReadingContextEnumType.TRANSACTION_BEGIN,
-          evseId: resolvedEvseId,
-          interval: 0,
-          measurandsKey: buildConfigKey(
-            OCPP20ComponentName.SampledDataCtrlr,
-            OCPP20RequiredVariableName.TxStartedMeasurands
-          ),
-          timestamp,
-          transactionId,
-        }
-      )
+      const sampledMeterValue = OCPP20ServiceUtils.buildTransactionMeterValue(chargingStation, {
+        connectorId: resolvedConnectorId,
+        context: OCPP20ReadingContextEnumType.TRANSACTION_BEGIN,
+        evseId: resolvedEvseId,
+        interval: 0,
+        measurandsKey: buildConfigKey(
+          OCPP20ComponentName.SampledDataCtrlr,
+          OCPP20RequiredVariableName.TxStartedMeasurands
+        ),
+        timestamp,
+        transactionId,
+      })
       const alignedMeasurandsKey = buildConfigKey(
         OCPP20ComponentName.AlignedDataCtrlr,
         OCPP20RequiredVariableName.TxEndedMeasurands
@@ -2930,7 +2927,8 @@ export class OCPP20ServiceUtils {
       originalData: T[]
     }
   ): R[] {
-    const { buildRejected, bytesLimit, context, currentResults, logger, moduleName, originalData } = options
+    const { buildRejected, bytesLimit, context, currentResults, logger, moduleName, originalData } =
+      options
     if (bytesLimit > 0) {
       try {
         const actualSize = Buffer.byteLength(JSON.stringify(currentResults), 'utf8')
@@ -3512,7 +3510,8 @@ export class OCPP20ServiceUtils {
         let hasDurableEnded = operation.durableEndedEvent != null
         if (!preDurableQueueRestored) {
           // Iterate over a snapshot: the loop removes events from this live queue.
-          for (const queuedEvent of [ // NOSONAR -- snapshot required: the loop removes events from the live queue
+          for (const queuedEvent of [
+            // NOSONAR -- snapshot required: the loop removes events from the live queue
             ...(activeTransaction.connectorStatus.transactionEventQueue ?? []),
           ]) {
             if (
@@ -4635,7 +4634,7 @@ export class OCPP20ServiceUtils {
         }
       }
       if (isEmpty(pending)) return
-      await Promise.allSettled(pending)  // NOSONAR -- sequential by design
+      await Promise.allSettled(pending) // NOSONAR -- sequential by design
     }
   }
 
@@ -5796,7 +5795,8 @@ export class OCPP20ServiceUtils {
         transportErrorReported: false,
       }
       try {
-        return await chargingStation.ocppRequestService.requestHandler<  // NOSONAR -- sequential by design
+        return await chargingStation.ocppRequestService.requestHandler<
+          // NOSONAR -- sequential by design
           OCPP20TransactionEventRequest,
           OCPP20TransactionEventResponse
         >(chargingStation, OCPP20RequestCommand.TRANSACTION_EVENT, request, {
@@ -5892,9 +5892,9 @@ export class OCPP20ServiceUtils {
         const retryDelayMs = clampToSafeTimerValue(retryIntervalMs * attempt)
         try {
           if (lifecycleAbortSignal == null) {
-            await sleep(retryDelayMs)  // NOSONAR -- sequential by design
+            await sleep(retryDelayMs) // NOSONAR -- sequential by design
           } else {
-            await interruptibleSleep(retryDelayMs, lifecycleAbortSignal)  // NOSONAR -- sequential by design
+            await interruptibleSleep(retryDelayMs, lifecycleAbortSignal) // NOSONAR -- sequential by design
           }
         } catch {
           throw new TransactionEventDeliveryError(

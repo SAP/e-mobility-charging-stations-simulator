@@ -303,14 +303,14 @@ export class OCPP20CertificateManager {
         }
 
         const certTypeDir = join(basePath, certType)
-        const allFiles = await readdir(certTypeDir)  // NOSONAR -- sequential by design
+        const allFiles = await readdir(certTypeDir) // NOSONAR -- sequential by design
         const files = allFiles.filter(f => f.endsWith('.pem'))
 
         for (const file of files) {
           const filePath = join(certTypeDir, file)
-          await this.validateCertificatePath(filePath, OCPP20CertificateManager.BASE_CERT_PATH)  // NOSONAR -- sequential by design
+          await this.validateCertificatePath(filePath, OCPP20CertificateManager.BASE_CERT_PATH) // NOSONAR -- sequential by design
           try {
-            const pemData = await readFile(filePath, 'utf8')  // NOSONAR -- sequential by design
+            const pemData = await readFile(filePath, 'utf8') // NOSONAR -- sequential by design
             const hashData = this.computeCertificateHash(pemData, hashAlgorithm)
 
             certificateHashDataChain.push({

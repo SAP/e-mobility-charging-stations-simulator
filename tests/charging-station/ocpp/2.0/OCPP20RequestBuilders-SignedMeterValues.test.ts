@@ -237,7 +237,10 @@ await describe('OCPP 2.0 Signed Meter Values', async () => {
         TEST_PUBLIC_KEY_HEX
       )
 
-      const meterValue = buildMeterValue(station, { interval: 0, transactionId: TEST_TRANSACTION_ID_STRING })
+      const meterValue = buildMeterValue(station, {
+        interval: 0,
+        transactionId: TEST_TRANSACTION_ID_STRING,
+      })
 
       assert.ok(meterValue.sampledValue.length > 0)
       const energySampledValue = meterValue.sampledValue.find(
@@ -253,7 +256,10 @@ await describe('OCPP 2.0 Signed Meter Values', async () => {
     })
 
     await it('should not add signedMeterValue when SignReadings is not configured', () => {
-      const meterValue = buildMeterValue(station, { interval: 0, transactionId: TEST_TRANSACTION_ID_STRING })
+      const meterValue = buildMeterValue(station, {
+        interval: 0,
+        transactionId: TEST_TRANSACTION_ID_STRING,
+      })
 
       assert.ok(meterValue.sampledValue.length > 0)
       const energySampledValue = meterValue.sampledValue.find(
@@ -270,7 +276,10 @@ await describe('OCPP 2.0 Signed Meter Values', async () => {
         'false'
       )
 
-      const meterValue = buildMeterValue(station, { interval: 0, transactionId: TEST_TRANSACTION_ID_STRING })
+      const meterValue = buildMeterValue(station, {
+        interval: 0,
+        transactionId: TEST_TRANSACTION_ID_STRING,
+      })
 
       const energySampledValue = meterValue.sampledValue.find(
         sv => sv.measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER
@@ -299,7 +308,10 @@ await describe('OCPP 2.0 Signed Meter Values', async () => {
         'Voltage,Energy.Active.Import.Register'
       )
 
-      const meterValue = buildMeterValue(station, { interval: 0, transactionId: TEST_TRANSACTION_ID_STRING })
+      const meterValue = buildMeterValue(station, {
+        interval: 0,
+        transactionId: TEST_TRANSACTION_ID_STRING,
+      })
 
       const voltageSampledValue = meterValue.sampledValue.find(
         sv => sv.measurand === MeterValueMeasurand.VOLTAGE

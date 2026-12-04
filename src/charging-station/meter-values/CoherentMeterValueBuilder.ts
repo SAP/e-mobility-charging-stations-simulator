@@ -830,11 +830,15 @@ export const buildCoherentMeterValueSnapshot = (
     {
       connectorStatusOverride: connectorStatus,
       enabledMeasurands,
-      energyIntervalWhOverride: Math.max(
-        0,
-        (connectorStatus.transactionEnergyActiveImportRegisterValue ?? 0) -
-          (connectorStatus.transactionEnergyActiveImportIntervalBaselines?.[intervalBaselineKey] ?? 0)
-      ) + (connectorStatus.transactionEnergyActiveImportIntervalCarry?.[intervalBaselineKey] ?? 0),
+      energyIntervalWhOverride:
+        Math.max(
+          0,
+          (connectorStatus.transactionEnergyActiveImportRegisterValue ?? 0) -
+            (connectorStatus.transactionEnergyActiveImportIntervalBaselines?.[
+              intervalBaselineKey
+            ] ?? 0)
+        ) +
+        (connectorStatus.transactionEnergyActiveImportIntervalCarry?.[intervalBaselineKey] ?? 0),
       energyRegisterWhOverride,
       evseIdOverride,
       mvContext,

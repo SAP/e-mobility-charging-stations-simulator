@@ -226,7 +226,7 @@ export class Bootstrap extends EventEmitter implements IBootstrap {
         return indexes[i]
       }
     }
-    return indexes[indexes.length - 1]  // NOSONAR -- documented non-empty/null contract; project deliberately avoids .at(-1) ?? guards
+    return indexes[indexes.length - 1] // NOSONAR -- documented non-empty/null contract; project deliberately avoids .at(-1) ?? guards
   }
 
   public getPerformanceStatistics (): IterableIterator<Statistics> | undefined {
@@ -368,7 +368,7 @@ export class Bootstrap extends EventEmitter implements IBootstrap {
         if (sequentialAdd) {
           for (let index = 1; index <= nbStations; index++) {
             try {
-              await this.addChargingStation(index, stationTemplateUrl.file)  // NOSONAR -- sequential by design
+              await this.addChargingStation(index, stationTemplateUrl.file) // NOSONAR -- sequential by design
             } catch (error) {
               logger.error(
                 `${this.logPrefix()} ${moduleName}.start: Error at starting charging station with template file ${stationTemplateUrl.file}:`,
@@ -377,7 +377,8 @@ export class Bootstrap extends EventEmitter implements IBootstrap {
             }
           }
         } else {
-          const results = await Promise.allSettled(  // NOSONAR -- sequential by design
+          const results = await Promise.allSettled(
+            // NOSONAR -- sequential by design
             Array.from({ length: nbStations }, (_, i) =>
               this.addChargingStation(i + 1, stationTemplateUrl.file)
             )

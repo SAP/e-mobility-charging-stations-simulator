@@ -159,7 +159,10 @@ const runTransaction = async (
     const nowMs = startMs + TEST_METER_VALUES_INTERVAL_MS * (i + 1)
     const nowMock = mock.method(Date, 'now', () => nowMs)
     try {
-      const mv = buildMeterValue(station, { interval: TEST_METER_VALUES_INTERVAL_MS, transactionId: TRANSACTION_ID })
+      const mv = buildMeterValue(station, {
+        interval: TEST_METER_VALUES_INTERVAL_MS,
+        transactionId: TRANSACTION_ID,
+      })
       meterValues.push(mv)
     } finally {
       nowMock.mock.restore()

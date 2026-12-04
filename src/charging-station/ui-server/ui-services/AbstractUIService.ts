@@ -373,7 +373,7 @@ export abstract class AbstractUIService {
     for (let i = 0; i < numberOfStations; i++) {
       let stationInfo: ChargingStationInfo | undefined
       try {
-        stationInfo = await this.uiServer  // NOSONAR -- sequential by design
+        stationInfo = await this.uiServer // NOSONAR -- sequential by design
           .getBootstrap()
           .addChargingStation(
             this.uiServer.getBootstrap().getLastContiguousIndex(template) + 1,

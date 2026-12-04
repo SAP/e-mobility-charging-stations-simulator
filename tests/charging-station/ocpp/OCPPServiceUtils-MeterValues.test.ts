@@ -117,7 +117,10 @@ await describe('buildMeterValue', async () => {
     })
 
     await it('should resolve connectorId from transactionId and build meter value', () => {
-      const meterValue = buildMeterValue(station, { interval: 0, transactionId: TEST_TRANSACTION_ID })
+      const meterValue = buildMeterValue(station, {
+        interval: 0,
+        transactionId: TEST_TRANSACTION_ID,
+      })
 
       assert.ok(meterValue.timestamp instanceof Date)
       assert.ok(Array.isArray(meterValue.sampledValue))
@@ -140,7 +143,10 @@ await describe('buildMeterValue', async () => {
         },
       ]
 
-      const meterValue = buildMeterValue(station, { interval: 0, transactionId: TEST_TRANSACTION_ID })
+      const meterValue = buildMeterValue(station, {
+        interval: 0,
+        transactionId: TEST_TRANSACTION_ID,
+      })
 
       assert.strictEqual(meterValue.sampledValue[0]?.value, '1000')
     })
@@ -174,7 +180,10 @@ await describe('buildMeterValue', async () => {
     })
 
     await it('should resolve connectorId and evseId from transactionId', () => {
-      const meterValue = buildMeterValue(station, { interval: 0, transactionId: TEST_TRANSACTION_ID_STRING })
+      const meterValue = buildMeterValue(station, {
+        interval: 0,
+        transactionId: TEST_TRANSACTION_ID_STRING,
+      })
 
       assert.ok(meterValue.timestamp instanceof Date)
       assert.ok(Array.isArray(meterValue.sampledValue))
@@ -200,7 +209,10 @@ await describe('buildMeterValue', async () => {
         }
       }
 
-      const meterValue = buildMeterValue(station, { interval: 0, transactionId: TEST_TRANSACTION_ID_STRING })
+      const meterValue = buildMeterValue(station, {
+        interval: 0,
+        transactionId: TEST_TRANSACTION_ID_STRING,
+      })
 
       assert.ok(meterValue.timestamp instanceof Date)
       assert.ok(Array.isArray(meterValue.sampledValue))
@@ -216,7 +228,10 @@ await describe('buildMeterValue', async () => {
         evseStatus.MeterValues = undefined
       }
 
-      const meterValue = buildMeterValue(station, { interval: 0, transactionId: TEST_TRANSACTION_ID_STRING })
+      const meterValue = buildMeterValue(station, {
+        interval: 0,
+        transactionId: TEST_TRANSACTION_ID_STRING,
+      })
 
       assert.ok(meterValue.timestamp instanceof Date)
       assert.ok(Array.isArray(meterValue.sampledValue))
@@ -253,7 +268,10 @@ await describe('buildMeterValue', async () => {
           },
         ]
 
-        buildMeterValue(testStation, { interval: 3_600_000, transactionId: TEST_TRANSACTION_ID_STRING })
+        buildMeterValue(testStation, {
+          interval: 3_600_000,
+          transactionId: TEST_TRANSACTION_ID_STRING,
+        })
 
         return (
           testStation.getEvseStatus(0)?.connectors.get(0)?.energyActiveImportRegisterValue ?? -1

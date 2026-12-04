@@ -354,7 +354,7 @@ export class AutomaticTransactionGenerator {
         logger.info(
           `${this.logPrefix(connectorId)} ${moduleName}.internalStartConnector: Waiting for ${formatDurationMilliSeconds(wait)}`
         )
-        await interruptibleSleep(wait, abortController.signal)  // NOSONAR -- sequential by design
+        await interruptibleSleep(wait, abortController.signal) // NOSONAR -- sequential by design
         const start = secureRandom()
         if (
           start <
@@ -362,7 +362,7 @@ export class AutomaticTransactionGenerator {
             ?.probabilityOfStart ?? 0)
         ) {
           connectorStatus.skippedConsecutiveTransactions = 0
-          const startResponse = await this.startTransaction(connectorId)  // NOSONAR -- sequential by design
+          const startResponse = await this.startTransaction(connectorId) // NOSONAR -- sequential by design
           if (startResponse?.accepted === true) {
             const waitTrxEnd = secondsToMilliseconds(
               randomInt(
@@ -378,8 +378,8 @@ export class AutomaticTransactionGenerator {
                 .getConnectorStatus(connectorId)
                 ?.transactionId?.toString()} and will stop in ${formatDurationMilliSeconds(waitTrxEnd)}`
             )
-            await interruptibleSleep(waitTrxEnd, abortController.signal)  // NOSONAR -- sequential by design
-            await this.stopTransaction(connectorId)  // NOSONAR -- sequential by design
+            await interruptibleSleep(waitTrxEnd, abortController.signal) // NOSONAR -- sequential by design
+            await this.stopTransaction(connectorId) // NOSONAR -- sequential by design
           }
         } else {
           ++connectorStatus.skippedConsecutiveTransactions
@@ -618,7 +618,7 @@ export class AutomaticTransactionGenerator {
         )
         logged = true
       }
-      await interruptibleSleep(Constants.DEFAULT_ATG_WAIT_TIME_MS, signal)  // NOSONAR -- sequential by design
+      await interruptibleSleep(Constants.DEFAULT_ATG_WAIT_TIME_MS, signal) // NOSONAR -- sequential by design
     }
   }
 
@@ -633,7 +633,7 @@ export class AutomaticTransactionGenerator {
         )
         logged = true
       }
-      await interruptibleSleep(Constants.DEFAULT_ATG_WAIT_TIME_MS, signal)  // NOSONAR -- sequential by design
+      await interruptibleSleep(Constants.DEFAULT_ATG_WAIT_TIME_MS, signal) // NOSONAR -- sequential by design
     }
   }
 
@@ -654,7 +654,7 @@ export class AutomaticTransactionGenerator {
         )
         logged = true
       }
-      await interruptibleSleep(Constants.DEFAULT_ATG_WAIT_TIME_MS, signal)  // NOSONAR -- sequential by design
+      await interruptibleSleep(Constants.DEFAULT_ATG_WAIT_TIME_MS, signal) // NOSONAR -- sequential by design
     }
   }
 }

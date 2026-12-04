@@ -114,7 +114,7 @@ const deleteAtPath = (target: Record<string, unknown>, path: string): void => {
     }
     cursor = next as Record<string, unknown>
   }
-  Reflect.deleteProperty(cursor, parts[parts.length - 1])  // NOSONAR -- documented non-empty/null contract; project deliberately avoids .at(-1) ?? guards
+  Reflect.deleteProperty(cursor, parts[parts.length - 1]) // NOSONAR -- documented non-empty/null contract; project deliberately avoids .at(-1) ?? guards
 }
 
 /**
@@ -156,7 +156,7 @@ const setAtPath = (
     }
     cursor = next as Record<string, unknown>
   }
-  const leaf = parts[parts.length - 1]  // NOSONAR -- documented non-empty/null contract; project deliberately avoids .at(-1) ?? guards
+  const leaf = parts[parts.length - 1] // NOSONAR -- documented non-empty/null contract; project deliberately avoids .at(-1) ?? guards
   if (leaf in cursor) {
     if (!isDeepStrictEqual(cursor[leaf], value)) {
       fieldErrors.push({

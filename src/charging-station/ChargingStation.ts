@@ -2640,7 +2640,7 @@ export class ChargingStation extends EventEmitter {
       stationInfo = this.getConfigurationFromFile()?.stationInfo
       if (stationInfo != null) {
         // eslint-disable-next-line @typescript-eslint/no-deprecated -- pruning the deprecated `infoHash` field from the persisted-configuration snapshot before use
-        delete stationInfo.infoHash  // NOSONAR -- pruning the deprecated infoHash field is the point
+        delete stationInfo.infoHash // NOSONAR -- pruning the deprecated infoHash field is the point
         delete (stationInfo as ChargingStationTemplate).numberOfConnectors
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
         stationInfo.templateIndex ??= this.index
@@ -3679,7 +3679,8 @@ export class ChargingStation extends EventEmitter {
       this.flushMessageBuffer()
       if (!wasAcceptedAtOpen) {
         do {
-          await this.ocppRequestService.requestHandler<  // NOSONAR -- sequential by design
+          await this.ocppRequestService.requestHandler<
+            // NOSONAR -- sequential by design
             BootNotificationRequest,
             BootNotificationResponse
           >(this, RequestCommand.BOOT_NOTIFICATION, this.bootNotificationRequest, {
@@ -3691,7 +3692,8 @@ export class ChargingStation extends EventEmitter {
           }
           if (!this.inAcceptedState()) {
             ++registrationRetryCount
-            await sleep(  // NOSONAR -- sequential by design
+            await sleep(
+              // NOSONAR -- sequential by design
               computeExponentialBackOffDelay({
                 baseDelayMs:
                   this.bootNotificationResponse?.interval != null
@@ -4538,8 +4540,7 @@ export class ChargingStation extends EventEmitter {
             ) {
               const hasBufferedResponse = this.messageQueue.some(bufferedMessage => {
                 try {
-                  const [bufferedMessageType] = JSON.parse(bufferedMessage) as
-                    MessageParsed
+                  const [bufferedMessageType] = JSON.parse(bufferedMessage) as MessageParsed
                   return bufferedMessageType !== MessageType.CALL_MESSAGE
                 } catch {
                   return true
@@ -4652,7 +4653,8 @@ export class ChargingStation extends EventEmitter {
       this.startHeartbeat()
     }
     for (const { connectorId, connectorStatus, evseId } of this.iterateConnectors(true)) {
-      await sendAndSetConnectorStatus(  // NOSONAR -- sequential by design
+      await sendAndSetConnectorStatus(
+        // NOSONAR -- sequential by design
         this,
         {
           connectorId,
