@@ -192,13 +192,12 @@ await describe('D14 - GetTransactionStatus', async () => {
     assert.ok(connectorStatus != null)
     connectorStatus.transactionEnding = true
 
-    const delivery = OCPP20ServiceUtils.sendTransactionEvent(
-      station,
-      OCPP20TransactionEventEnumType.Ended,
-      OCPP20TriggerReasonEnumType.StopAuthorized,
-      1,
-      TEST_TRANSACTION_UUID
-    )
+    const delivery = OCPP20ServiceUtils.sendTransactionEvent(station, {
+      connectorId: 1,
+      eventType: OCPP20TransactionEventEnumType.Ended,
+      transactionId: TEST_TRANSACTION_UUID,
+      triggerReason: OCPP20TriggerReasonEnumType.StopAuthorized,
+    })
     await requestSent.promise
 
     assert.deepStrictEqual(
@@ -261,13 +260,12 @@ await describe('D14 - GetTransactionStatus', async () => {
       assert.ok(connectorStatus != null)
       connectorStatus.transactionEnding = true
 
-      const delivery = OCPP20ServiceUtils.sendTransactionEvent(
-        station,
-        OCPP20TransactionEventEnumType.Ended,
-        OCPP20TriggerReasonEnumType.StopAuthorized,
-        1,
-        TEST_TRANSACTION_UUID
-      )
+      const delivery = OCPP20ServiceUtils.sendTransactionEvent(station, {
+        connectorId: 1,
+        eventType: OCPP20TransactionEventEnumType.Ended,
+        transactionId: TEST_TRANSACTION_UUID,
+        triggerReason: OCPP20TriggerReasonEnumType.StopAuthorized,
+      })
       await firstAttemptFailed.promise
       await new Promise<void>(resolve => {
         setImmediate(resolve)

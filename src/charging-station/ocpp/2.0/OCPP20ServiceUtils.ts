@@ -2711,22 +2711,20 @@ export class OCPP20ServiceUtils {
               pendingRequests.push({
                 evseId,
                 send: () =>
-                  OCPP20ServiceUtils.sendTransactionEvent(
-                    chargingStation,
-                    OCPP20TransactionEventEnumType.Updated,
-                    OCPP20TriggerReasonEnumType.MeterValueClock,
+                  OCPP20ServiceUtils.sendTransactionEvent(chargingStation, {
                     connectorId,
-                    transactionId.toString(),
-                    { evseId, meterValue: [meterValue], timestamp },
-                    {
+                    eventOptions: { evseId, meterValue: [meterValue], timestamp },
+                    eventType: OCPP20TransactionEventEnumType.Updated,
+                    queueBeforeDelivery: true,
+                    requestParams: {
                       responseTimeoutMs,
                       skipBufferingOnError: false,
                       throwError: true,
                     },
+                    transactionId: transactionId.toString(),
                     transactionMeterValueDelivery,
-                    undefined,
-                    true
-                  )
+                    triggerReason: OCPP20TriggerReasonEnumType.MeterValueClock,
+                  })
                     .then(() => undefined)
                     .catch((error: unknown) => {
                       logger.error(
@@ -2811,22 +2809,22 @@ export class OCPP20ServiceUtils {
       pendingRequests.push({
         evseId,
         send: () =>
-          OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(
-            chargingStation,
+          OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(chargingStation, {
             evseId,
-            { evseId, meterValue: requestMeterValues },
+            request: { evseId, meterValue: requestMeterValues },
             responseTimeoutMs,
-            evseId === 0
-              ? [{ key: chargingStation, restore: restoreStationIntervalBaselines }]
-              : [
-                  {
-                    key: evseStatus,
-                    restore: usesEvseMeterTemplate
-                      ? restoreEvseAggregateIntervalBaseline
-                      : restoreEvseIntervalBaselines,
-                  },
-                ]
-          ),
+            restoreIntervalBaselines:
+              evseId === 0
+                ? [{ key: chargingStation, restore: restoreStationIntervalBaselines }]
+                : [
+                    {
+                      key: evseStatus,
+                      restore: usesEvseMeterTemplate
+                        ? restoreEvseAggregateIntervalBaseline
+                        : restoreEvseIntervalBaselines,
+                    },
+                  ],
+          }),
       })
     }
     await Promise.all(
@@ -3349,14 +3347,13 @@ export class OCPP20ServiceUtils {
     )
 
     if (!stopTxOnInvalidId) {
-      await this.sendTransactionEvent(
-        chargingStation,
-        OCPP20TransactionEventEnumType.Updated,
-        OCPP20TriggerReasonEnumType.Deauthorized,
+      await this.sendTransactionEvent(chargingStation, {
         connectorId,
+        eventOptions: { evseId },
+        eventType: OCPP20TransactionEventEnumType.Updated,
         transactionId,
-        { evseId }
-      )
+        triggerReason: OCPP20TriggerReasonEnumType.Deauthorized,
+      })
       return { idTokenInfo: undefined }
     }
 
@@ -3373,29 +3370,27 @@ export class OCPP20ServiceUtils {
       connectorStatus.transactionDeauthorizedEnergyWh =
         connectorStatus.transactionEnergyActiveImportRegisterValue ?? 0
 
-      await this.sendTransactionEvent(
-        chargingStation,
-        OCPP20TransactionEventEnumType.Updated,
-        OCPP20TriggerReasonEnumType.Deauthorized,
+      await this.sendTransactionEvent(chargingStation, {
         connectorId,
+        eventOptions: { evseId },
+        eventType: OCPP20TransactionEventEnumType.Updated,
         transactionId,
-        { evseId }
-      )
+        triggerReason: OCPP20TriggerReasonEnumType.Deauthorized,
+      })
 
       return { idTokenInfo: undefined }
     }
 
-    await this.sendTransactionEvent(
-      chargingStation,
-      OCPP20TransactionEventEnumType.Updated,
-      OCPP20TriggerReasonEnumType.Deauthorized,
+    await this.sendTransactionEvent(chargingStation, {
       connectorId,
-      transactionId,
-      {
+      eventOptions: {
         chargingState: OCPP20ChargingStateEnumType.SuspendedEVSE,
         evseId,
-      }
-    )
+      },
+      eventType: OCPP20TransactionEventEnumType.Updated,
+      transactionId,
+      triggerReason: OCPP20TriggerReasonEnumType.Deauthorized,
+    })
 
     return this.requestStopTransaction(
       chargingStation,
@@ -3807,25 +3802,37 @@ export class OCPP20ServiceUtils {
    * Replacement-only callers settle immediately so they do not accumulate
    * continuations on the long-lived drain promise.
    * @param chargingStation - Target charging station
-   * @param evseId - Meter point EVSE identifier
-   * @param request - Aligned MeterValues request for one sampling boundary
-   * @param responseTimeoutMs - Request response timeout in milliseconds
-   * @param restoreIntervalBaselines - Bounded per-owner baseline restorations after a failed send.
-   * @param triggerMessage - Whether the request was initiated by TriggerMessage.
-   * @param publicKeyDeliveryTokens - Signing reservations owned by this exact request.
-   * @param onSettled - Called after this request's delivery-dependent state has been resolved.
+   * @param options - Aligned-request knobs
+   * @param options.evseId - Meter point EVSE identifier
+   * @param options.request - Aligned MeterValues request for one sampling boundary
+   * @param options.responseTimeoutMs - Request response timeout in milliseconds
+   * @param options.restoreIntervalBaselines - Bounded per-owner baseline restorations after a failed send.
+   * @param options.triggerMessage - Whether the request was initiated by TriggerMessage.
+   * @param options.publicKeyDeliveryTokens - Signing reservations owned by this exact request.
+   * @param options.onSettled - Called after this request's delivery-dependent state has been resolved.
    * @returns The drain operation for its first request, or an immediate acknowledgement when queued
    */
   public static sendClockAlignedMeterValuesRequest (
     chargingStation: ChargingStation,
-    evseId: number,
-    request: OCPP20MeterValuesRequest,
-    responseTimeoutMs?: number,
-    restoreIntervalBaselines: readonly IntervalBaselineRestore[] = [],
-    triggerMessage = false,
-    publicKeyDeliveryTokens: readonly PublicKeyDeliveryToken[] = [],
-    onSettled?: (definitivelyRejected: boolean) => void
+    options: {
+      evseId: number
+      onSettled?: (definitivelyRejected: boolean) => void
+      publicKeyDeliveryTokens?: readonly PublicKeyDeliveryToken[]
+      request: OCPP20MeterValuesRequest
+      responseTimeoutMs?: number
+      restoreIntervalBaselines?: readonly IntervalBaselineRestore[]
+      triggerMessage?: boolean
+    }
   ): Promise<void> {
+    const {
+      evseId,
+      onSettled,
+      publicKeyDeliveryTokens = [],
+      request,
+      responseTimeoutMs,
+      restoreIntervalBaselines = [],
+      triggerMessage = false,
+    } = options
     let stationStates = OCPP20ServiceUtils.clockAlignedMeterValuesSendStates.get(chargingStation)
     if (stationStates == null) {
       stationStates = new Map<number, ClockAlignedMeterValuesSendState>()
@@ -4064,36 +4071,50 @@ export class OCPP20ServiceUtils {
   /**
    * Send a TransactionEvent request to the CSMS, or queue it if offline.
    * @param chargingStation - Target charging station
-   * @param eventType - Transaction event type (Started, Updated, Ended)
-   * @param triggerReason - Reason that triggered the event
-   * @param connectorId - Connector identifier
-   * @param transactionId - Transaction identifier
-   * @param options - Additional transaction event options
-   * @param requestParams - Optional transport behavior overrides
-   * @param transactionMeterValueDelivery - Optional transaction MeterValues serialization owner
-   * @param startedOwnership - Provisional state required before a Started delivery
-   * @param queueBeforeDelivery - Whether to durably admit this event before attempting transport
+   * @param options - Event knobs
+   * @param options.eventType - Transaction event type (Started, Updated, Ended)
+   * @param options.triggerReason - Reason that triggered the event
+   * @param options.connectorId - Connector identifier
+   * @param options.transactionId - Transaction identifier
+   * @param options.eventOptions - Additional transaction event options
+   * @param options.requestParams - Optional transport behavior overrides
+   * @param options.transactionMeterValueDelivery - Optional transaction MeterValues serialization owner
+   * @param options.startedOwnership - Provisional state required before a Started delivery
+   * @param options.queueBeforeDelivery - Whether to durably admit this event before attempting transport
    * @returns Promise resolving to the TransactionEvent response
    */
   public static sendTransactionEvent (
     chargingStation: ChargingStation,
-    eventType: OCPP20TransactionEventEnumType,
-    triggerReason: OCPP20TriggerReasonEnumType,
-    connectorId: number,
-    transactionId: string,
-    options: Omit<OCPP20TransactionEventOptions, 'eventType'> = {},
-    requestParams?: RequestParams,
-    transactionMeterValueDelivery?: TransactionMeterValueDelivery,
-    startedOwnership?: 'pending' | 'starting',
-    queueBeforeDelivery = false
+    options: {
+      connectorId: number
+      eventOptions?: Omit<OCPP20TransactionEventOptions, 'eventType'>
+      eventType: OCPP20TransactionEventEnumType
+      queueBeforeDelivery?: boolean
+      requestParams?: RequestParams
+      startedOwnership?: 'pending' | 'starting'
+      transactionId: string
+      transactionMeterValueDelivery?: TransactionMeterValueDelivery
+      triggerReason: OCPP20TriggerReasonEnumType
+    }
   ): Promise<OCPP20TransactionEventResponse> {
+    const {
+      connectorId,
+      eventOptions = {},
+      eventType,
+      queueBeforeDelivery = false,
+      requestParams,
+      startedOwnership,
+      transactionId,
+      transactionMeterValueDelivery,
+      triggerReason,
+    } = options
     return OCPP20ServiceUtils.sendTransactionEventWithPredecessors(
       chargingStation,
       eventType,
       triggerReason,
       connectorId,
       transactionId,
-      options,
+      eventOptions,
       {
         preparedMeterValueDelivery: transactionMeterValueDelivery,
         queueBeforeDelivery,
@@ -4226,21 +4247,18 @@ export class OCPP20ServiceUtils {
     let response
     if (connectorStatus != null) connectorStatus.transactionStarting = true
     try {
-      response = await OCPP20ServiceUtils.sendTransactionEvent(
-        chargingStation,
-        OCPP20TransactionEventEnumType.Started,
-        OCPP20TriggerReasonEnumType.Authorized,
+      response = await OCPP20ServiceUtils.sendTransactionEvent(chargingStation, {
         connectorId,
-        transactionId,
-        {
+        eventOptions: {
           idToken:
             idTag != null ? { idToken: idTag, type: OCPP20IdTokenEnumType.ISO14443 } : undefined,
           ...(isNotEmptyArray(startedMeterValues) && { meterValue: startedMeterValues }),
         },
-        undefined,
-        undefined,
-        'starting'
-      )
+        eventType: OCPP20TransactionEventEnumType.Started,
+        startedOwnership: 'starting',
+        transactionId,
+        triggerReason: OCPP20TriggerReasonEnumType.Authorized,
+      })
     } catch (error) {
       if (error instanceof TransactionEventDeliveryError && error.outcome === 'ownership-lost') {
         return { accepted: false }
@@ -4415,16 +4433,14 @@ export class OCPP20ServiceUtils {
             ...(isNotEmptyArray(meterValue.sampledValue) && { meterValue: [meterValue] }),
             ...(evseId != null && { evseId }),
           }
-          await OCPP20ServiceUtils.sendTransactionEvent(
-            chargingStation,
-            OCPP20TransactionEventEnumType.Updated,
-            OCPP20TriggerReasonEnumType.MeterValuePeriodic,
+          await OCPP20ServiceUtils.sendTransactionEvent(chargingStation, {
             connectorId,
+            eventOptions: eventPayload,
+            eventType: OCPP20TransactionEventEnumType.Updated,
             transactionId,
-            eventPayload,
-            undefined,
-            delivery
-          )
+            transactionMeterValueDelivery: delivery,
+            triggerReason: OCPP20TriggerReasonEnumType.MeterValuePeriodic,
+          })
         } catch (error) {
           delivery.settle(true)
           throw error

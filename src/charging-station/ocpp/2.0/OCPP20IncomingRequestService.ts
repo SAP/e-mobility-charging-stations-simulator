@@ -709,21 +709,18 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
               connectorId,
               evseId
             )
-            OCPP20ServiceUtils.sendTransactionEvent(
-              chargingStation,
-              OCPP20TransactionEventEnumType.Started,
-              OCPP20TriggerReasonEnumType.RemoteStart,
+            OCPP20ServiceUtils.sendTransactionEvent(chargingStation, {
               connectorId,
-              txId,
-              {
+              eventOptions: {
                 evseId,
                 ...(isNotEmptyArray(startedMeterValues) && { meterValue: startedMeterValues }),
                 remoteStartId: request.remoteStartId,
               },
-              undefined,
-              undefined,
-              'pending'
-            ).catch((error: unknown) => {
+              eventType: OCPP20TransactionEventEnumType.Started,
+              startedOwnership: 'pending',
+              transactionId: txId,
+              triggerReason: OCPP20TriggerReasonEnumType.RemoteStart,
+            }).catch((error: unknown) => {
               // Session was created for this fire-and-forget send. If the
               // send rejects, destroy it here — no other cleanup path
               // covers this branch. `destroyCoherentSession` is idempotent.
@@ -2033,16 +2030,15 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       )
       if (token != null) publicKeyDeliveryTokens.push(token)
     }
-    OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(
-      chargingStation,
-      target.evseId,
-      request,
-      undefined,
-      restoreIntervalBaselines,
-      true,
+    OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(chargingStation, {
+      evseId: target.evseId,
+      onSettled,
       publicKeyDeliveryTokens,
-      onSettled
-    ).catch(errorHandler)
+      request,
+      responseTimeoutMs: undefined,
+      restoreIntervalBaselines,
+      triggerMessage: true,
+    }).catch(errorHandler)
   }
 
   private getRestoredConnectorStatus (
@@ -5274,14 +5270,13 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
         `${chargingStation.logPrefix()} ${moduleName}.triggerTransactionEvent: ${getErrorMessage(error)}`
       )
     }
-    await OCPP20ServiceUtils.sendTransactionEvent(
-      chargingStation,
-      OCPP20TransactionEventEnumType.Updated,
-      OCPP20TriggerReasonEnumType.Trigger,
+    await OCPP20ServiceUtils.sendTransactionEvent(chargingStation, {
       connectorId,
+      eventOptions: { ...eventPayload, evseId, timestamp },
+      eventType: OCPP20TransactionEventEnumType.Updated,
       transactionId,
-      { ...eventPayload, evseId, timestamp }
-    )
+      triggerReason: OCPP20TriggerReasonEnumType.Trigger,
+    })
   }
 
   private validateChargingProfile (
