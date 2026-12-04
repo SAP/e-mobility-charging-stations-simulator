@@ -19,11 +19,13 @@ jobs:
       - name: Check for SonarCloud Token Availability
         id: sonar-token
         shell: bash
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
-          if [ "${{ secrets.SONAR_TOKEN }}" != '' ]; then
-            echo "defined=true" >> $GITHUB_OUTPUT;
+          if [ -n "$SONAR_TOKEN" ]; then
+            echo 'defined=true' >> "$GITHUB_OUTPUT"
           else
-            echo "defined=false" >> $GITHUB_OUTPUT;
+            echo 'defined=false' >> "$GITHUB_OUTPUT"
           fi
 
   build-ocpp-server:
@@ -61,28 +63,39 @@ jobs:
         if: ${{ github.repository == 'sap/e-mobility-charging-stations-simulator' && matrix.os == 'ubuntu-latest' && matrix.python == '3.14' }}
         run: poetry run task test_coverage
 
-  build-simulator:
+  build-node:
     needs: [check-secrets]
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         node: ['22.x', '24.x', 'latest']
-    name: Build simulator with Node ${{ matrix.node }} on ${{ matrix.os }}
+        package:
+          - { name: simulator, directory: '.', build: true }
+          - { name: CLI, directory: ui/cli, build: true }
+          - { name: dashboard, directory: ui/web, build: true }
+        include:
+          - package: { name: UI common library, directory: ui/common, build: false }
+            os: ubuntu-latest
+            node: '24.x'
+    name: Build ${{ matrix.package.name }} with Node ${{ matrix.node }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: ${{ matrix.package.directory }}
+    env:
+      PRIMARY_NODE_JOB: ${{ matrix.os == 'ubuntu-latest' && matrix.node == '24.x' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0 # Shallow clones should be disabled for a better relevancy of analysis
       - name: Dependency Review
-        if: ${{ github.event_name == 'push' && matrix.os == 'ubuntu-latest' && matrix.node == '24.x' }}
+        if: ${{ matrix.package.directory == '.' && env.PRIMARY_NODE_JOB == 'true' && (github.event_name == 'pull_request' || github.event_name == 'push') }}
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
-          base-ref: ${{ github.ref_name }}
-          head-ref: ${{ github.sha }}
-      - name: Pull Request Dependency Review
-        if: ${{ github.event_name == 'pull_request' && matrix.os == 'ubuntu-latest' && matrix.node == '24.x' }}
-        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+          # Pull requests use the base and head from the event payload.
+          base-ref: ${{ github.event_name == 'push' && github.event.before || '' }}
+          head-ref: ${{ github.event_name == 'push' && github.sha || '' }}
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
       - name: Setup node ${{ matrix.node }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -94,178 +107,25 @@ jobs:
       - name: pnpm install
         run: pnpm install --ignore-scripts --frozen-lockfile
       - name: pnpm typecheck
-        if: ${{ matrix.os == 'ubuntu-latest' && matrix.node == '24.x' }}
+        if: ${{ env.PRIMARY_NODE_JOB == 'true' }}
         run: pnpm typecheck
       - name: pnpm lint
-        if: ${{ matrix.os == 'ubuntu-latest' && matrix.node == '24.x' }}
+        if: ${{ env.PRIMARY_NODE_JOB == 'true' }}
         run: pnpm lint
       - name: pnpm build
+        if: ${{ matrix.package.build }}
         run: pnpm build
       - name: pnpm test
-        if: ${{ !(github.repository == 'sap/e-mobility-charging-stations-simulator' && matrix.os == 'ubuntu-latest' && matrix.node == '24.x') }}
+        if: ${{ !(github.repository == 'sap/e-mobility-charging-stations-simulator' && env.PRIMARY_NODE_JOB == 'true') }}
         run: pnpm test
       - name: pnpm test:coverage
-        if: ${{ github.repository == 'sap/e-mobility-charging-stations-simulator' && matrix.os == 'ubuntu-latest' && matrix.node == '24.x' }}
+        if: ${{ github.repository == 'sap/e-mobility-charging-stations-simulator' && env.PRIMARY_NODE_JOB == 'true' }}
         run: pnpm test:coverage
       - name: SonarCloud Scan
-        if: ${{ needs.check-secrets.outputs.sonar-token-exists == 'true' && github.repository == 'sap/e-mobility-charging-stations-simulator' && matrix.os == 'ubuntu-latest' && matrix.node == '24.x' }}
-        uses: sonarsource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-
-  build-common:
-    needs: [check-secrets]
-    strategy:
-      matrix:
-        os: [ubuntu-latest]
-        node: ['24.x']
-    name: Build UI common library with Node ${{ matrix.node }} on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        working-directory: ui/common
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
-      - name: Setup node ${{ matrix.node }}
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: ${{ matrix.node }}
-          cache: 'pnpm'
-      - name: pnpm install
-        run: pnpm install --ignore-scripts --frozen-lockfile
-      - name: pnpm typecheck
-        run: pnpm typecheck
-      - name: pnpm lint
-        run: pnpm lint
-      - name: pnpm test
-        if: ${{ !(github.repository == 'sap/e-mobility-charging-stations-simulator' && matrix.os == 'ubuntu-latest' && matrix.node == '24.x') }}
-        run: pnpm test
-      - name: pnpm test:coverage
-        if: ${{ github.repository == 'sap/e-mobility-charging-stations-simulator' && matrix.os == 'ubuntu-latest' && matrix.node == '24.x' }}
-        run: pnpm test:coverage
-      - name: SonarCloud Scan
-        if: ${{ needs.check-secrets.outputs.sonar-token-exists == 'true' && github.repository == 'sap/e-mobility-charging-stations-simulator' && matrix.os == 'ubuntu-latest' && matrix.node == '24.x' }}
+        if: ${{ needs.check-secrets.outputs.sonar-token-exists == 'true' && github.repository == 'sap/e-mobility-charging-stations-simulator' && env.PRIMARY_NODE_JOB == 'true' }}
         uses: sonarsource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5
         with:
-          projectBaseDir: ui/common
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-
-  build-cli:
-    needs: [check-secrets, build-common]
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        node: ['22.x', '24.x', 'latest']
-    name: Build CLI with Node ${{ matrix.node }} on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        working-directory: ui/cli
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
-      - name: Dependency Review
-        if: ${{ github.event_name == 'push' && matrix.os == 'ubuntu-latest' && matrix.node == '24.x' }}
-        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
-        with:
-          base-ref: ${{ github.ref_name }}
-          head-ref: ${{ github.sha }}
-      - name: Pull Request Dependency Review
-        if: ${{ github.event_name == 'pull_request' && matrix.os == 'ubuntu-latest' && matrix.node == '24.x' }}
-        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
-      - name: Setup node ${{ matrix.node }}
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: ${{ matrix.node == 'latest' && '*' || matrix.node }}
-          check-latest: ${{ matrix.node == 'latest' }}
-          cache: 'pnpm'
-      - name: pnpm install
-        run: pnpm install --ignore-scripts --frozen-lockfile
-      - name: pnpm typecheck
-        if: ${{ matrix.os == 'ubuntu-latest' && matrix.node == '24.x' }}
-        run: pnpm typecheck
-      - name: pnpm lint
-        if: ${{ matrix.os == 'ubuntu-latest' && matrix.node == '24.x' }}
-        run: pnpm lint
-      - name: pnpm build
-        run: pnpm build
-      - name: pnpm test
-        if: ${{ !(github.repository == 'sap/e-mobility-charging-stations-simulator' && matrix.os == 'ubuntu-latest' && matrix.node == '24.x') }}
-        run: pnpm test
-      - name: pnpm test:coverage
-        if: ${{ github.repository == 'sap/e-mobility-charging-stations-simulator' && matrix.os == 'ubuntu-latest' && matrix.node == '24.x' }}
-        run: pnpm test:coverage
-      - name: SonarCloud Scan
-        if: ${{ needs.check-secrets.outputs.sonar-token-exists == 'true' && github.repository == 'sap/e-mobility-charging-stations-simulator' && matrix.os == 'ubuntu-latest' && matrix.node == '24.x' }}
-        uses: sonarsource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5
-        with:
-          projectBaseDir: ui/cli
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-
-  build-dashboard:
-    needs: [check-secrets]
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        node: ['22.x', '24.x', 'latest']
-    name: Build dashboard with Node ${{ matrix.node }} on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        working-directory: ui/web
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0 # Shallow clones should be disabled for a better relevancy of analysis
-      - name: Dependency Review
-        if: ${{ github.event_name == 'push' && matrix.os == 'ubuntu-latest' && matrix.node == '24.x' }}
-        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
-        with:
-          base-ref: ${{ github.ref_name }}
-          head-ref: ${{ github.sha }}
-      - name: Pull Request Dependency Review
-        if: ${{ github.event_name == 'pull_request' && matrix.os == 'ubuntu-latest' && matrix.node == '24.x' }}
-        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
-      - name: Setup node ${{ matrix.node }}
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: ${{ matrix.node == 'latest' && '*' || matrix.node }}
-          check-latest: ${{ matrix.node == 'latest' }}
-          cache: 'pnpm'
-      - name: pnpm install
-        run: pnpm install --ignore-scripts --frozen-lockfile
-      - name: pnpm typecheck
-        if: ${{ matrix.os == 'ubuntu-latest' && matrix.node == '24.x' }}
-        run: pnpm typecheck
-      - name: pnpm lint
-        if: ${{ matrix.os == 'ubuntu-latest' && matrix.node == '24.x' }}
-        run: pnpm lint
-      - name: pnpm build
-        run: pnpm build
-      - name: pnpm test
-        if: ${{ !(github.repository == 'sap/e-mobility-charging-stations-simulator' && matrix.os == 'ubuntu-latest' && matrix.node == '24.x') }}
-        run: pnpm test
-      - name: pnpm test:coverage
-        if: ${{ github.repository == 'sap/e-mobility-charging-stations-simulator' && matrix.os == 'ubuntu-latest' && matrix.node == '24.x' }}
-        run: pnpm test:coverage
-      - name: SonarCloud Scan
-        if: ${{ needs.check-secrets.outputs.sonar-token-exists == 'true' && github.repository == 'sap/e-mobility-charging-stations-simulator' && matrix.os == 'ubuntu-latest' && matrix.node == '24.x' }}
-        uses: sonarsource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5
-        with:
-          projectBaseDir: ui/web
+          projectBaseDir: ${{ matrix.package.directory }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
