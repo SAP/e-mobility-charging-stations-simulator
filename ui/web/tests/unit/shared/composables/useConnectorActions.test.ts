@@ -31,10 +31,6 @@ describe('useConnectorActions', () => {
   const connectorId = 1
 
   /**
-   *
-   * @param overrides
-   */
-  /**
    * Builds Deps with the common identity/protocol defaults.
    * @param overrides - Fields to override
    * @returns A config ready for useConnectorActions
