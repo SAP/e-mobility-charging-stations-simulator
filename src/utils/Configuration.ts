@@ -94,7 +94,7 @@ const DEFAULT_PERSIST_STATE = true as const
 
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class
 export class Configuration {
-  public static configurationChangeCallback?: () => Promise<void>
+  public static configurationChangeCallback?: () => Promise<void> // NOSONAR -- assigned externally (Bootstrap DI), readonly would be wrong
 
   private static configurationData?: ConfigurationData
   private static configurationFile: string | undefined
@@ -431,7 +431,7 @@ export class Configuration {
     try {
       do {
         Configuration.configurationFileReloadPending = false
-        await Configuration.performReload()
+        await Configuration.performReload() // NOSONAR -- sequential by design
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- mutated by fs.watch handler during performReload
       } while (Configuration.configurationFileReloadPending)
     } finally {

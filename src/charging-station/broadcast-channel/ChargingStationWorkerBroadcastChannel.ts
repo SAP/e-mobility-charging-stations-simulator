@@ -607,19 +607,18 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
         if (requestedMeterValues != null) return requestedMeterValues
         const meterValue =
           isOcpp2 && transactionId != null
-            ? OCPP20ServiceUtils.buildTransactionMeterValue(
-              this.chargingStation,
+            ? OCPP20ServiceUtils.buildTransactionMeterValue(this.chargingStation, {
               connectorId,
+              context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
               evseId,
-              transactionId,
               interval,
-              buildConfigKey(
+              measurandsKey: buildConfigKey(
                 OCPP20ComponentName.SampledDataCtrlr,
                 OCPP20RequiredVariableName.TxUpdatedMeasurands
               ),
-              OCPP20ReadingContextEnumType.SAMPLE_PERIODIC
-            )
-            : buildMeterValue(this.chargingStation, transactionId, interval)
+              transactionId,
+            })
+            : buildMeterValue(this.chargingStation, { interval, transactionId })
         // OCPP 1.6 Signed Meter Values whitepaper §3.3.6: mirror the periodic
         // loop (`OCPP16ServiceUtils.startUpdatedMeterValues`) and append a paired
         // SignedData SampledValue when signing is enabled for the connector.

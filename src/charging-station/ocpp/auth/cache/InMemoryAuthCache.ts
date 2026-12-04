@@ -142,8 +142,11 @@ export class InMemoryAuthCache implements AuthCache {
       this.cleanupInterval.unref()
     }
 
+    const rateLimitDetail = this.rateLimit.enabled
+      ? `${String(this.rateLimit.maxRequests)} req/${String(this.rateLimit.windowMs)}ms`
+      : 'disabled'
     logger.info(
-      `${moduleName}: Initialized with maxEntries=${String(this.maxEntries)}, defaultTtl=${String(this.defaultTtl)}s, rateLimit=${this.rateLimit.enabled ? `${String(this.rateLimit.maxRequests)} req/${String(this.rateLimit.windowMs)}ms` : 'disabled'}`
+      `${moduleName}: Initialized with maxEntries=${String(this.maxEntries)}, defaultTtl=${String(this.defaultTtl)}s, rateLimit=${rateLimitDetail}`
     )
   }
 

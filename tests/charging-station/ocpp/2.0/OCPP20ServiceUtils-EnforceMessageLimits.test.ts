@@ -79,16 +79,15 @@ await describe('OCPP20ServiceUtils.enforceMessageLimits', async () => {
       const logger = makeMockLogger()
       const items = [makeItem(OCPP20OptionalVariableName.HeartbeatInterval, '30')]
 
-      const result = OCPP20ServiceUtils.enforceMessageLimits(
-        station,
-        'OCPP20ServiceUtils',
-        'enforceMessageLimits',
-        items,
-        0,
-        0,
-        makeRejectedBuilder(),
-        logger
-      )
+      const result = OCPP20ServiceUtils.enforceMessageLimits(station, {
+        buildRejected: makeRejectedBuilder(),
+        bytesLimit: 0,
+        context: 'enforceMessageLimits',
+        data: items,
+        itemsLimit: 0,
+        logger,
+        moduleName: 'OCPP20ServiceUtils',
+      })
 
       assert.strictEqual(result.rejected, false)
       assert.deepStrictEqual(result.results, [])
@@ -98,16 +97,15 @@ await describe('OCPP20ServiceUtils.enforceMessageLimits', async () => {
       const station = makeMockStation()
       const logger = makeMockLogger()
 
-      const result = OCPP20ServiceUtils.enforceMessageLimits(
-        station,
-        'OCPP20ServiceUtils',
-        'enforceMessageLimits',
-        [],
-        0,
-        0,
-        makeRejectedBuilder(),
-        logger
-      )
+      const result = OCPP20ServiceUtils.enforceMessageLimits(station, {
+        buildRejected: makeRejectedBuilder(),
+        bytesLimit: 0,
+        context: 'enforceMessageLimits',
+        data: [],
+        itemsLimit: 0,
+        logger,
+        moduleName: 'OCPP20ServiceUtils',
+      })
 
       assert.strictEqual(result.rejected, false)
       assert.deepStrictEqual(result.results, [])
@@ -120,16 +118,15 @@ await describe('OCPP20ServiceUtils.enforceMessageLimits', async () => {
       const logger = makeMockLogger()
       const items = [makeItem('A'), makeItem('B'), makeItem('C')]
 
-      const result = OCPP20ServiceUtils.enforceMessageLimits(
-        station,
-        'OCPP20ServiceUtils',
-        'enforceMessageLimits',
-        items,
-        5,
-        0,
-        makeRejectedBuilder(),
-        logger
-      )
+      const result = OCPP20ServiceUtils.enforceMessageLimits(station, {
+        buildRejected: makeRejectedBuilder(),
+        bytesLimit: 0,
+        context: 'enforceMessageLimits',
+        data: items,
+        itemsLimit: 5,
+        logger,
+        moduleName: 'OCPP20ServiceUtils',
+      })
 
       assert.strictEqual(result.rejected, false)
       assert.deepStrictEqual(result.results, [])
@@ -140,16 +137,15 @@ await describe('OCPP20ServiceUtils.enforceMessageLimits', async () => {
       const logger = makeMockLogger()
       const items = [makeItem('A')]
 
-      const result = OCPP20ServiceUtils.enforceMessageLimits(
-        station,
-        'OCPP20ServiceUtils',
-        'enforceMessageLimits',
-        items,
-        1,
-        0,
-        makeRejectedBuilder(),
-        logger
-      )
+      const result = OCPP20ServiceUtils.enforceMessageLimits(station, {
+        buildRejected: makeRejectedBuilder(),
+        bytesLimit: 0,
+        context: 'enforceMessageLimits',
+        data: items,
+        itemsLimit: 1,
+        logger,
+        moduleName: 'OCPP20ServiceUtils',
+      })
 
       assert.strictEqual(result.rejected, false)
       assert.deepStrictEqual(result.results, [])
@@ -160,16 +156,15 @@ await describe('OCPP20ServiceUtils.enforceMessageLimits', async () => {
       const logger = makeMockLogger()
       const items = [makeItem('A'), makeItem('B'), makeItem('C')]
 
-      const result = OCPP20ServiceUtils.enforceMessageLimits(
-        station,
-        'OCPP20ServiceUtils',
-        'enforceMessageLimits',
-        items,
-        2,
-        0,
-        makeRejectedBuilder(),
-        logger
-      )
+      const result = OCPP20ServiceUtils.enforceMessageLimits(station, {
+        buildRejected: makeRejectedBuilder(),
+        bytesLimit: 0,
+        context: 'enforceMessageLimits',
+        data: items,
+        itemsLimit: 2,
+        logger,
+        moduleName: 'OCPP20ServiceUtils',
+      })
 
       assert.strictEqual(result.rejected, true)
       assert.strictEqual(result.results.length, 3)
@@ -184,16 +179,15 @@ await describe('OCPP20ServiceUtils.enforceMessageLimits', async () => {
       const logger = makeMockLogger()
       const items = [makeItem('A'), makeItem('B')]
 
-      const result = OCPP20ServiceUtils.enforceMessageLimits(
-        station,
-        'OCPP20ServiceUtils',
-        'enforceMessageLimits',
-        items,
-        1,
-        0,
-        makeRejectedBuilder(),
-        logger
-      )
+      const result = OCPP20ServiceUtils.enforceMessageLimits(station, {
+        buildRejected: makeRejectedBuilder(),
+        bytesLimit: 0,
+        context: 'enforceMessageLimits',
+        data: items,
+        itemsLimit: 1,
+        logger,
+        moduleName: 'OCPP20ServiceUtils',
+      })
 
       assert.strictEqual(result.rejected, true)
       assert.strictEqual(result.results.length, 2)
@@ -207,16 +201,15 @@ await describe('OCPP20ServiceUtils.enforceMessageLimits', async () => {
       const logger = makeMockLogger()
       const items = [makeItem('A'), makeItem('B'), makeItem('C')]
 
-      OCPP20ServiceUtils.enforceMessageLimits(
-        station,
-        'TestModule',
-        'testContext',
-        items,
-        2,
-        0,
-        makeRejectedBuilder(),
-        logger
-      )
+      OCPP20ServiceUtils.enforceMessageLimits(station, {
+        buildRejected: makeRejectedBuilder(),
+        bytesLimit: 0,
+        context: 'testContext',
+        data: items,
+        itemsLimit: 2,
+        logger,
+        moduleName: 'TestModule',
+      })
 
       assert.strictEqual(logger.debugCalls.length, 1)
       assert.ok(String(logger.debugCalls[0][0]).includes('ItemsPerMessage limit'))
@@ -229,16 +222,15 @@ await describe('OCPP20ServiceUtils.enforceMessageLimits', async () => {
       const logger = makeMockLogger()
       const items = [makeItem(OCPP20OptionalVariableName.HeartbeatInterval, '30')]
 
-      const result = OCPP20ServiceUtils.enforceMessageLimits(
-        station,
-        'OCPP20ServiceUtils',
-        'enforceMessageLimits',
-        items,
-        0,
-        999_999,
-        makeRejectedBuilder(),
-        logger
-      )
+      const result = OCPP20ServiceUtils.enforceMessageLimits(station, {
+        buildRejected: makeRejectedBuilder(),
+        bytesLimit: 999_999,
+        context: 'enforceMessageLimits',
+        data: items,
+        itemsLimit: 0,
+        logger,
+        moduleName: 'OCPP20ServiceUtils',
+      })
 
       assert.strictEqual(result.rejected, false)
       assert.deepStrictEqual(result.results, [])
@@ -249,16 +241,15 @@ await describe('OCPP20ServiceUtils.enforceMessageLimits', async () => {
       const logger = makeMockLogger()
       const items = [makeItem('SomeVariable', 'someValue')]
 
-      const result = OCPP20ServiceUtils.enforceMessageLimits(
-        station,
-        'OCPP20ServiceUtils',
-        'enforceMessageLimits',
-        items,
-        0,
-        1,
-        makeRejectedBuilder(),
-        logger
-      )
+      const result = OCPP20ServiceUtils.enforceMessageLimits(station, {
+        buildRejected: makeRejectedBuilder(),
+        bytesLimit: 1,
+        context: 'enforceMessageLimits',
+        data: items,
+        itemsLimit: 0,
+        logger,
+        moduleName: 'OCPP20ServiceUtils',
+      })
 
       assert.strictEqual(result.rejected, true)
       assert.strictEqual(result.results.length, 1)
@@ -272,16 +263,15 @@ await describe('OCPP20ServiceUtils.enforceMessageLimits', async () => {
       const logger = makeMockLogger()
       const items = [makeItem('A', 'val'), makeItem('B', 'val')]
 
-      const result = OCPP20ServiceUtils.enforceMessageLimits(
-        station,
-        'OCPP20ServiceUtils',
-        'enforceMessageLimits',
-        items,
-        0,
-        1,
-        makeRejectedBuilder(),
-        logger
-      )
+      const result = OCPP20ServiceUtils.enforceMessageLimits(station, {
+        buildRejected: makeRejectedBuilder(),
+        bytesLimit: 1,
+        context: 'enforceMessageLimits',
+        data: items,
+        itemsLimit: 0,
+        logger,
+        moduleName: 'OCPP20ServiceUtils',
+      })
 
       assert.strictEqual(result.rejected, true)
       assert.strictEqual(result.results.length, 2)
@@ -295,16 +285,15 @@ await describe('OCPP20ServiceUtils.enforceMessageLimits', async () => {
       const logger = makeMockLogger()
       const items = [makeItem('SomeVariable', 'someValue')]
 
-      OCPP20ServiceUtils.enforceMessageLimits(
-        station,
-        'TestModule',
-        'testContext',
-        items,
-        0,
-        1,
-        makeRejectedBuilder(),
-        logger
-      )
+      OCPP20ServiceUtils.enforceMessageLimits(station, {
+        buildRejected: makeRejectedBuilder(),
+        bytesLimit: 1,
+        context: 'testContext',
+        data: items,
+        itemsLimit: 0,
+        logger,
+        moduleName: 'TestModule',
+      })
 
       assert.strictEqual(logger.debugCalls.length, 1)
       assert.ok(String(logger.debugCalls[0][0]).includes('BytesPerMessage limit'))
@@ -317,16 +306,15 @@ await describe('OCPP20ServiceUtils.enforceMessageLimits', async () => {
       const logger = makeMockLogger()
       const items = [makeItem('A'), makeItem('B'), makeItem('C')]
 
-      const result = OCPP20ServiceUtils.enforceMessageLimits(
-        station,
-        'OCPP20ServiceUtils',
-        'enforceMessageLimits',
-        items,
-        2,
-        1,
-        makeRejectedBuilder(),
-        logger
-      )
+      const result = OCPP20ServiceUtils.enforceMessageLimits(station, {
+        buildRejected: makeRejectedBuilder(),
+        bytesLimit: 1,
+        context: 'enforceMessageLimits',
+        data: items,
+        itemsLimit: 2,
+        logger,
+        moduleName: 'OCPP20ServiceUtils',
+      })
 
       assert.strictEqual(result.rejected, true)
       for (const r of result.results) {
@@ -342,19 +330,18 @@ await describe('OCPP20ServiceUtils.enforceMessageLimits', async () => {
       const item = makeItem(OCPP20OptionalVariableName.HeartbeatInterval, 'abc')
       const capturedItems: TestItem[] = []
 
-      OCPP20ServiceUtils.enforceMessageLimits(
-        station,
-        'OCPP20ServiceUtils',
-        'enforceMessageLimits',
-        [item],
-        0,
-        1,
-        (i: TestItem, _reason) => {
+      OCPP20ServiceUtils.enforceMessageLimits(station, {
+        buildRejected: (i: TestItem, _reason) => {
           capturedItems.push(i)
           return { rejected: true }
         },
-        logger
-      )
+        bytesLimit: 1,
+        context: 'enforceMessageLimits',
+        data: [item],
+        itemsLimit: 0,
+        logger,
+        moduleName: 'OCPP20ServiceUtils',
+      })
 
       assert.strictEqual(capturedItems.length, 1)
       assert.strictEqual(capturedItems[0], item)
@@ -366,19 +353,18 @@ await describe('OCPP20ServiceUtils.enforceMessageLimits', async () => {
       const item = makeItem(OCPP20OptionalVariableName.WebSocketPingInterval, 'xyz')
       const capturedReasons: RejectionReason[] = []
 
-      OCPP20ServiceUtils.enforceMessageLimits(
-        station,
-        'OCPP20ServiceUtils',
-        'enforceMessageLimits',
-        [item],
-        0,
-        1,
-        (_i: TestItem, reason) => {
+      OCPP20ServiceUtils.enforceMessageLimits(station, {
+        buildRejected: (_i: TestItem, reason) => {
           capturedReasons.push(reason)
           return { rejected: true }
         },
-        logger
-      )
+        bytesLimit: 1,
+        context: 'enforceMessageLimits',
+        data: [item],
+        itemsLimit: 0,
+        logger,
+        moduleName: 'OCPP20ServiceUtils',
+      })
 
       assert.strictEqual(capturedReasons.length, 1)
       assert.strictEqual(capturedReasons[0].reasonCode, ReasonCodeEnumType.TooLargeElement)
