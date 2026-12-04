@@ -2212,7 +2212,7 @@ export const buildMeterValue = (
     >
     interval: number
     measurandsKey?: ConfigurationKeyType
-    transactionId?: number | string | undefined
+    transactionId?: number | string
   }
 ): MeterValue => {
   const { context, debug = false, identity, interval, measurandsKey, transactionId } = options

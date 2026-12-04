@@ -290,7 +290,9 @@ const isAbortSignalAborted = (signal?: AbortSignal): boolean => signal?.aborted 
 export const isOCPP20ConnectorStatus = (
   status: ConnectorStatusEnum
 ): status is OCPP20ConnectorStatusEnumType =>
-  Object.values(OCPP20ConnectorStatusEnumType).some(value => value === status)
+  (Object.values(OCPP20ConnectorStatusEnumType) as readonly ConnectorStatusEnum[]).includes(
+    status
+  )
 
 export interface RejectionReason {
   additionalInfo: string
@@ -1341,7 +1343,7 @@ export class OCPP20ServiceUtils {
       connectorId: number
       context?: OCPP20ReadingContextEnumType
       energyNominalIntervalOverride?: number
-      evseId?: number | undefined
+      evseId?: number
       interval: number
       measurandsKey?: ConfigurationKeyType
       settlementOnly?: boolean
