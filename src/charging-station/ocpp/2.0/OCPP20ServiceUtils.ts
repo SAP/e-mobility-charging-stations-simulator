@@ -1,6 +1,7 @@
 import { secondsToMilliseconds } from 'date-fns'
 
 import {
+  blockTransactionEventQueueEntry,
   buildConfigKey,
   type ChargingStation,
   clearTransactionEventQueueInFlight,
@@ -18,11 +19,11 @@ import {
   removeBoundedTransactionEvent,
   resetConnectorStatus,
   restoreRejectedTransactionEventIntervalCarry,
-  setTransactionEventQueueBlocked,
   setTransactionEventQueueInFlight,
   setTransactionEventQueueStaged,
   shiftBoundedTransactionEvent,
   transferDiscardedTransactionEventIntervalEnergy,
+  unblockTransactionEventQueueEntry,
 } from '../../../charging-station/index.js'
 import {
   advanceConnectorEnergyRegister,
@@ -6238,7 +6239,7 @@ export class OCPP20ServiceUtils {
         ): Promise<void> | undefined => {
           if (endedPredecessors == null || isEmpty(endedPredecessors.dependencies)) return
           predecessorReconciliationReady = false
-          setTransactionEventQueueBlocked(queuedEvent, true)
+          blockTransactionEventQueueEntry(queuedEvent)
           queuedEvent.meterValuePredecessorsPending = true
           invalidateTransactionEventQueueAccounting(connectorStatus)
           predecessorSettlement ??= Promise.all(
@@ -6277,7 +6278,7 @@ export class OCPP20ServiceUtils {
               )
             })
             .finally(() => {
-              setTransactionEventQueueBlocked(queuedEvent, false)
+              unblockTransactionEventQueueEntry(queuedEvent)
               if (connectorStatus.transactionEventQueue?.includes(queuedEvent) !== true) return
               if (!predecessorReconciliationReady) {
                 setTransactionEventQueueStaged(connectorStatus, queuedEvent, false)
@@ -6340,7 +6341,7 @@ export class OCPP20ServiceUtils {
             } catch (error: unknown) {
               if (queuedEvent != null) {
                 setTransactionEventQueueStaged(connectorStatus, queuedEvent, false)
-                setTransactionEventQueueBlocked(queuedEvent, false)
+                unblockTransactionEventQueueEntry(queuedEvent)
               }
               if (restorePreDurableQueue()) endedPredecessors?.onRolledBack?.()
               if (error instanceof TransactionEventDeliveryError && error.outcome === 'aborted') {
@@ -6393,7 +6394,7 @@ export class OCPP20ServiceUtils {
               await persistTerminalEventQueue()
             } catch (error: unknown) {
               setTransactionEventQueueStaged(connectorStatus, stagedEvent, false)
-              setTransactionEventQueueBlocked(stagedEvent, false)
+              unblockTransactionEventQueueEntry(stagedEvent)
               if (restorePreDurableQueue()) endedPredecessors?.onRolledBack?.()
               if (error instanceof TransactionEventDeliveryError && error.outcome === 'aborted') {
                 throw error
