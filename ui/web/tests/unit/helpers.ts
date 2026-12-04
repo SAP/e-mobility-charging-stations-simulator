@@ -148,6 +148,116 @@ export function createMockUIClient (): MockUIClient {
 // Official Vue core team pattern for testing composables with lifecycle hooks
 
 /**
+ * Creates an emulated native-modal environment for jsdom. jsdom has no native modal state, so
+ * this installs showModal/close/:modal semantics and a querySelector('dialog:modal') mock.
+ * @returns Scaffold exposing the modal state set and install/restore/openModal/mockModalQuery actions
+ */
+export function createModalScaffold (): {
+  install: (ownerDocument?: Document) => void
+  mockModalQuery: (ownerDocument: Document) => void
+  modalDialogs: Set<HTMLDialogElement>
+  openModal: (ownerDocument?: Document) => HTMLDialogElement
+  restore: () => void
+} {
+  const modalDialogs = new Set<HTMLDialogElement>()
+  const dialogPrototype = HTMLDialogElement.prototype
+  const originalDescriptors = {
+    close: Object.getOwnPropertyDescriptor(dialogPrototype, 'close'),
+    showModal: Object.getOwnPropertyDescriptor(dialogPrototype, 'showModal'),
+  }
+
+  /**
+   * Emulates the native modal selector using the dialogs actually shown modally.
+   * @param ownerDocument - Document whose native modal state is queried
+   */
+  function mockModalQuery (ownerDocument: Document): void {
+    const querySelector = (selectors: string) => ownerDocument.querySelectorAll(selectors).item(0)
+    vi.spyOn(ownerDocument, 'querySelector').mockImplementation((selectors: string) => {
+      if (selectors === 'dialog:modal') {
+        return (
+          [...ownerDocument.querySelectorAll('dialog')].find(dialog => dialog.matches(':modal')) ??
+          null
+        )
+      }
+      return querySelector(selectors)
+    })
+  }
+
+  /**
+   * Attaches a dialog shown modally to the owner document.
+   * @param ownerDocument - Document receiving the native dialog
+   * @returns Connected dialog shown with native modal semantics
+   */
+  function openModal (ownerDocument = document): HTMLDialogElement {
+    const dialog = ownerDocument.createElement('dialog')
+    ownerDocument.body.append(dialog)
+    dialog.showModal()
+    return dialog
+  }
+
+  /**
+   * Installs the matches spy, showModal/close semantics, and the dialog:modal query mock.
+   * @param ownerDocument - Document whose native modal state is queried
+   */
+  function install (ownerDocument = document): void {
+    const matches = Object.getOwnPropertyDescriptor(Element.prototype, 'matches')?.value as (
+      this: Element,
+      selectors: string
+    ) => boolean
+    vi.spyOn(Element.prototype, 'matches').mockImplementation(function (
+      this: Element,
+      selectors: string
+    ) {
+      if (selectors === ':modal') {
+        return this instanceof HTMLDialogElement && modalDialogs.has(this)
+      }
+      return matches.call(this, selectors)
+    })
+    Object.defineProperty(dialogPrototype, 'showModal', {
+      configurable: true,
+      value: function showModal (this: HTMLDialogElement) {
+        this.setAttribute('open', '')
+        modalDialogs.add(this)
+      },
+      writable: true,
+    })
+    Object.defineProperty(dialogPrototype, 'close', {
+      configurable: true,
+      value: function close (this: HTMLDialogElement) {
+        if (!this.open) return
+        this.removeAttribute('open')
+        modalDialogs.delete(this)
+        this.dispatchEvent(new Event('close'))
+      },
+      writable: true,
+    })
+    mockModalQuery(ownerDocument)
+  }
+
+  /**
+   *
+   */
+  /**
+   * Clears the modal state and restores the original dialog prototype descriptors.
+   */
+  function restore (): void {
+    modalDialogs.clear()
+    for (const key of ['close', 'showModal'] as const) {
+      const descriptor = originalDescriptors[key]
+      if (descriptor == null) {
+        Reflect.deleteProperty(dialogPrototype, key)
+      } else {
+        Object.defineProperty(dialogPrototype, key, descriptor)
+      }
+    }
+  }
+
+  return { install, mockModalQuery, modalDialogs, openModal, restore }
+}
+
+// ── Modal scaffold ─────────────────────────────────────────────────────────
+
+/**
  * Composable testing helper per Vue core team pattern. Creates a minimal app to run composable with lifecycle hooks.
  * @param composable - The composable function to test
  * @param options - Optional configuration with provide object

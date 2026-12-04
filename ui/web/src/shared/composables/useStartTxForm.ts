@@ -7,9 +7,9 @@ import { nonEmptyStringOrUndefined } from '@/shared/utils/index.js'
 
 export interface StartTxFormConfig {
   connectorId: string
-  evseId?: MaybeRef<number | undefined>
+  evseId: MaybeRef<number | undefined>
   hashId: string
-  ocppVersion?: MaybeRef<OCPPVersion | undefined>
+  ocppVersion: MaybeRef<OCPPVersion | undefined>
   options?: {
     onCleanup?: () => void
     onError?: (error: unknown, step?: 'authorize' | 'startTransaction') => void

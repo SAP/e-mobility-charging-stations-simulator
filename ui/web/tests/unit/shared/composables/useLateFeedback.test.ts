@@ -10,79 +10,14 @@ import { effectScope } from 'vue'
 import { useLateFeedback } from '@/shared/composables/useLateFeedback.js'
 
 import { toastMock } from '../../../setup.js'
+import { createModalScaffold } from '../../helpers.js'
 
-const dialogPrototype = HTMLDialogElement.prototype
-const originalDescriptors = {
-  close: Object.getOwnPropertyDescriptor(dialogPrototype, 'close'),
-  showModal: Object.getOwnPropertyDescriptor(dialogPrototype, 'showModal'),
-}
-const modalDialogs = new Set<HTMLDialogElement>()
+const modal = createModalScaffold()
 const documents: Document[] = [document]
 const scopes: EffectScope[] = []
 
-/**
- * Emulates the native modal selector using the dialogs actually shown modally.
- * @param ownerDocument - Document whose native modal state is queried
- */
-function mockModalQuery (ownerDocument: Document): void {
-  const querySelector = (selectors: string) => ownerDocument.querySelectorAll(selectors).item(0)
-  vi.spyOn(ownerDocument, 'querySelector').mockImplementation((selectors: string) => {
-    if (selectors === 'dialog:modal') {
-      return (
-        [...ownerDocument.querySelectorAll('dialog')].find(dialog => dialog.matches(':modal')) ??
-        null
-      )
-    }
-    return querySelector(selectors)
-  })
-}
-
-/**
- * @param ownerDocument - Document receiving the native dialog
- * @returns Connected dialog shown with native modal semantics
- */
-function openModal (ownerDocument = document): HTMLDialogElement {
-  const dialog = ownerDocument.createElement('dialog')
-  ownerDocument.body.append(dialog)
-  dialog.showModal()
-  return dialog
-}
-
 beforeEach(() => {
-  const matches = Object.getOwnPropertyDescriptor(Element.prototype, 'matches')?.value as (
-    this: Element,
-    selectors: string
-  ) => boolean
-  vi.spyOn(Element.prototype, 'matches').mockImplementation(function (
-    this: Element,
-    selectors: string
-  ) {
-    if (selectors === ':modal') {
-      return this instanceof HTMLDialogElement && modalDialogs.has(this)
-    }
-    return matches.call(this, selectors)
-  })
-  // jsdom has no native modal state. Keep showModal(), close() and :modal aligned,
-  // and dispatch the real, non-bubbling close event through the document.
-  Object.defineProperty(dialogPrototype, 'showModal', {
-    configurable: true,
-    value: function showModal (this: HTMLDialogElement) {
-      this.setAttribute('open', '')
-      modalDialogs.add(this)
-    },
-    writable: true,
-  })
-  Object.defineProperty(dialogPrototype, 'close', {
-    configurable: true,
-    value: function close (this: HTMLDialogElement) {
-      if (!this.open) return
-      this.removeAttribute('open')
-      modalDialogs.delete(this)
-      this.dispatchEvent(new Event('close'))
-    },
-    writable: true,
-  })
-  mockModalQuery(document)
+  modal.install()
 })
 
 // Each dialog owns its own scope: disposing one must not switch another's feedback to toasts.
@@ -96,15 +31,7 @@ describe('useLateFeedback', () => {
     }
     await Promise.resolve()
     documents.splice(1)
-    modalDialogs.clear()
-    for (const key of ['close', 'showModal'] as const) {
-      const descriptor = originalDescriptors[key]
-      if (descriptor == null) {
-        Reflect.deleteProperty(dialogPrototype, key)
-      } else {
-        Object.defineProperty(dialogPrototype, key, descriptor)
-      }
-    }
+    modal.restore()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
     toastMock.error.mockReset()
@@ -157,7 +84,7 @@ describe('useLateFeedback', () => {
       toastMock[method].mockImplementation((html: string) => {
         renderedMessage.innerHTML = html
       })
-      const dialog = queued ? openModal() : undefined
+      const dialog = queued ? modal.openModal() : undefined
       const scope = effectScope()
       scopes.push(scope)
       scope.run(() => {
@@ -178,14 +105,14 @@ describe('useLateFeedback', () => {
   })
 
   it('should wait for the replacement modal before announcing an earlier result once', () => {
-    const firstDialog = openModal()
+    const firstDialog = modal.openModal()
     const scope = effectScope()
     scopes.push(scope)
     scope.run(() => {
       const feedback = useLateFeedback()
       firstDialog.close()
       scope.stop()
-      const replacementDialog = openModal()
+      const replacementDialog = modal.openModal()
       feedback.error('Earlier action failed')
       expect(toastMock.error).not.toHaveBeenCalled()
       replacementDialog.close()
@@ -197,8 +124,8 @@ describe('useLateFeedback', () => {
 
   it('should keep FIFO results from independent disposed scopes until every modal closes', () => {
     // Arrange
-    const firstDialog = openModal()
-    const secondDialog = openModal()
+    const firstDialog = modal.openModal()
+    const secondDialog = modal.openModal()
     const received: string[] = []
     toastMock.error.mockImplementation((message: string) => received.push(message))
     toastMock.success.mockImplementation((message: string) => received.push(message))
@@ -239,7 +166,7 @@ describe('useLateFeedback', () => {
   })
 
   it('should preserve FIFO when another result arrives before the native close event task', () => {
-    const dialog = openModal()
+    const dialog = modal.openModal()
     const scope = effectScope()
     scopes.push(scope)
     scope.run(() => {
@@ -249,7 +176,7 @@ describe('useLateFeedback', () => {
       // Browsers remove modal state synchronously, then dispatch close in a task.
       vi.spyOn(dialog, 'close').mockImplementation(() => {
         dialog.removeAttribute('open')
-        modalDialogs.delete(dialog)
+        modal.modalDialogs.delete(dialog)
       })
       dialog.close()
       feedback.success('Second result')
@@ -263,7 +190,7 @@ describe('useLateFeedback', () => {
     'should deliver queued %s feedback after a modal is closed and detached',
     async method => {
       // Arrange
-      const dialog = openModal()
+      const dialog = modal.openModal()
       const scope = effectScope()
       scopes.push(scope)
       const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect')
@@ -274,7 +201,7 @@ describe('useLateFeedback', () => {
         expect(toastMock[method]).not.toHaveBeenCalled()
         vi.spyOn(dialog, 'close').mockImplementation(() => {
           dialog.removeAttribute('open')
-          modalDialogs.delete(dialog)
+          modal.modalDialogs.delete(dialog)
         })
 
         // Act: footer dismissal removes the node before the native close task.
@@ -294,8 +221,8 @@ describe('useLateFeedback', () => {
 
   it('should retain queued results while a replacement modal survives removal', async () => {
     // Arrange
-    const firstDialog = openModal()
-    const secondDialog = openModal()
+    const firstDialog = modal.openModal()
+    const secondDialog = modal.openModal()
     const scope = effectScope()
     scopes.push(scope)
     await scope.run(async () => {
@@ -305,7 +232,7 @@ describe('useLateFeedback', () => {
       feedback.success('Second result')
       vi.spyOn(firstDialog, 'close').mockImplementation(() => {
         firstDialog.removeAttribute('open')
-        modalDialogs.delete(firstDialog)
+        modal.modalDialogs.delete(firstDialog)
       })
 
       // Act
@@ -348,7 +275,7 @@ describe('useLateFeedback', () => {
     scope.run(() => {
       const feedback = useLateFeedback()
       scope.stop()
-      const firstDialog = openModal()
+      const firstDialog = modal.openModal()
       feedback.success('First result')
       feedback.success('Second result')
       firstDialog.close()
@@ -357,7 +284,7 @@ describe('useLateFeedback', () => {
       expect(firstAdds).toHaveLength(1)
       expect(firstAdds).toEqual([['close', expect.any(Function), true]])
       expect(firstRemovals).toEqual(firstAdds)
-      const secondDialog = openModal()
+      const secondDialog = modal.openModal()
       feedback.success('Third result')
       expect(toastMock.success.mock.calls).toEqual([['First result'], ['Second result']])
       secondDialog.close()
@@ -376,9 +303,9 @@ describe('useLateFeedback', () => {
     const firstDocument = document
     const secondDocument = document.implementation.createHTMLDocument('Other page')
     documents.push(secondDocument)
-    mockModalQuery(secondDocument)
-    const firstDialog = openModal(firstDocument)
-    const secondDialog = openModal(secondDocument)
+    modal.mockModalQuery(secondDocument)
+    const firstDialog = modal.openModal(firstDocument)
+    const secondDialog = modal.openModal(secondDocument)
     const firstScope = effectScope()
     const secondScope = effectScope()
     scopes.push(firstScope, secondScope)

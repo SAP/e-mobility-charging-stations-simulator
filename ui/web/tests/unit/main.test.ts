@@ -13,7 +13,9 @@ import type * as CoreIndexModule from '@/core/index.js'
 
 import { setToLocalStorage, SKIN_STORAGE_KEY } from '@/core/index.js'
 
+import { toastMock } from '../setup.js'
 import { createUIServerConfig } from './constants.js'
+import { createModalScaffold } from './helpers.js'
 
 const mocks = vi.hoisted(() => {
   const app = {
@@ -89,6 +91,16 @@ function stubFetch (payload: unknown): void {
     'fetch',
     vi.fn().mockResolvedValue({ json: () => Promise.resolve(payload), ok: true })
   )
+}
+
+const modal = createModalScaffold()
+
+/**
+ * Reads the error handler installed by the bootstrap.
+ * @returns The error handler installed on the bootstrap app
+ */
+function readErrorHandler (): VueModule.AppConfig['errorHandler'] {
+  return mocks.app.config.errorHandler as VueModule.AppConfig['errorHandler']
 }
 
 describe('main bootstrap', () => {
@@ -299,5 +311,83 @@ describe('main bootstrap', () => {
 
     expect(mocks.switchSkin).toHaveBeenCalledWith('modern')
     expect(localStorage.getItem(SKIN_STORAGE_KEY)).toBe(JSON.stringify('modern'))
+  })
+  describe('app.config.errorHandler', () => {
+    beforeEach(() => {
+      modal.install()
+    })
+
+    afterEach(async () => {
+      for (const dialog of document.querySelectorAll('dialog')) {
+        dialog.remove()
+      }
+      await Promise.resolve()
+      modal.restore()
+      vi.restoreAllMocks()
+    })
+
+    it('should notify the user when an app-level error occurs', async () => {
+      delete mocks.app.config.errorHandler
+      stubFetch({ uiServer: createUIServerConfig() })
+      await bootstrapApp()
+
+      const errorHandler = readErrorHandler()
+      expect(errorHandler).toBeTypeOf('function')
+      toastMock.error.mockClear()
+
+      errorHandler?.(new Error('Unexpected failure'), null, 'render function')
+
+      expect(toastMock.error).toHaveBeenCalledExactlyOnceWith(
+        'An unexpected error occurred. Please reload the page.'
+      )
+    })
+
+    it('should defer the notification until the modal closes', async () => {
+      delete mocks.app.config.errorHandler
+      stubFetch({ uiServer: createUIServerConfig() })
+      await bootstrapApp()
+
+      const errorHandler = readErrorHandler()
+      toastMock.error.mockClear()
+
+      const dialog = modal.openModal()
+      errorHandler?.(new Error('Unexpected failure'), null, 'render function')
+      expect(toastMock.error).not.toHaveBeenCalled()
+
+      dialog.close()
+      await Promise.resolve()
+
+      expect(toastMock.error).toHaveBeenCalledExactlyOnceWith(
+        'An unexpected error occurred. Please reload the page.'
+      )
+    })
+
+    it('should deliver the notification when the modal is removed before close', async () => {
+      delete mocks.app.config.errorHandler
+      stubFetch({ uiServer: createUIServerConfig() })
+      await bootstrapApp()
+
+      const errorHandler = readErrorHandler()
+      toastMock.error.mockClear()
+
+      const dialog = modal.openModal()
+      errorHandler?.(new Error('Unexpected failure'), null, 'render function')
+      expect(toastMock.error).not.toHaveBeenCalled()
+
+      vi.spyOn(dialog, 'close').mockImplementation(() => {
+        dialog.removeAttribute('open')
+        modal.modalDialogs.delete(dialog)
+      })
+      dialog.close()
+      dialog.remove()
+      await Promise.resolve()
+
+      expect(toastMock.error).toHaveBeenCalledExactlyOnceWith(
+        'An unexpected error occurred. Please reload the page.'
+      )
+      dialog.dispatchEvent(new Event('close'))
+      await Promise.resolve()
+      expect(toastMock.error).toHaveBeenCalledTimes(1)
+    })
   })
 })

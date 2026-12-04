@@ -17,14 +17,14 @@ export const CONNECTOR_STATUS_UPDATED_MESSAGE = 'Connector status updated'
 
 interface ConnectorActionsDeps {
   connectorId: MaybeRefOrGetter<number>
-  evseId?: MaybeRefOrGetter<number | undefined>
+  evseId: MaybeRefOrGetter<number | undefined>
   hashId: MaybeRefOrGetter<string>
-  ocppVersion?: MaybeRefOrGetter<OCPPVersion | undefined>
+  ocppVersion: MaybeRefOrGetter<OCPPVersion | undefined>
 }
 
 /**
  * Provides connector-level action handlers with pending state management.
- * @param deps - Connector identity and optional refresh callback
+ * @param deps - Connector identity and protocol context
  * @returns Action functions and reactive pending state
  */
 export function useConnectorActions (deps: ConnectorActionsDeps): {

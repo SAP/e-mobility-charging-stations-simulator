@@ -17,6 +17,47 @@ interface PendingNotifications {
 const pendingNotifications = new WeakMap<Document, PendingNotifications>()
 
 /**
+ * Keeps a notification outside the background of native modals: emits immediately when no modal
+ * is open, otherwise waits until the last modal closes (native close event or DOM removal).
+ * @param toast - The toast API to emit through
+ * @param method - Notification severity
+ * @param message - Literal notification text, escaped only when emitted
+ */
+export function notifyAfterModals (
+  toast: ToastPluginApi,
+  method: LateNotification['method'],
+  message: string
+): void {
+  const ownerDocument = document
+  const pending = pendingNotifications.get(ownerDocument)
+  if (pending != null) {
+    pending.notifications.push({ message, method, toast })
+    pending.flush()
+    return
+  }
+  if (ownerDocument.querySelector('dialog:modal') == null) {
+    toast[method](escapeToastMessage(message))
+    return
+  }
+
+  const notifications: LateNotification[] = [{ message, method, toast }]
+  const flush = (): void => {
+    if (ownerDocument.querySelector('dialog:modal') != null) return
+    observer.disconnect()
+    ownerDocument.removeEventListener('close', flush, true)
+    pendingNotifications.delete(ownerDocument)
+    for (const notification of notifications) {
+      notification.toast[notification.method](escapeToastMessage(notification.message))
+    }
+  }
+  // Teardown can detach a dialog before its queued native close event reaches document.
+  const observer = new MutationObserver(flush)
+  observer.observe(ownerDocument, { childList: true, subtree: true })
+  pendingNotifications.set(ownerDocument, { flush, notifications })
+  ownerDocument.addEventListener('close', flush, true)
+}
+
+/**
  * Keeps action feedback observable after its inline display has been disposed.
  * While the owning scope is alive, the caller's inline feedback remains the only announcement.
  * @returns Toast callbacks that only notify after scope disposal
@@ -63,44 +104,4 @@ function escapeToastMessage (message: string): string {
         return '&#39;'
     }
   })
-}
-
-/**
- * Keeps disposed-scope feedback outside the background of native modals.
- * @param toast - The owning scope's existing toast API
- * @param method - Notification severity
- * @param message - Literal action feedback, escaped only when emitted
- */
-function notifyAfterModals (
-  toast: ToastPluginApi,
-  method: LateNotification['method'],
-  message: string
-): void {
-  const ownerDocument = document
-  const pending = pendingNotifications.get(ownerDocument)
-  if (pending != null) {
-    pending.notifications.push({ message, method, toast })
-    pending.flush()
-    return
-  }
-  if (ownerDocument.querySelector('dialog:modal') == null) {
-    toast[method](escapeToastMessage(message))
-    return
-  }
-
-  const notifications: LateNotification[] = [{ message, method, toast }]
-  const flush = (): void => {
-    if (ownerDocument.querySelector('dialog:modal') != null) return
-    observer.disconnect()
-    ownerDocument.removeEventListener('close', flush, true)
-    pendingNotifications.delete(ownerDocument)
-    for (const notification of notifications) {
-      notification.toast[notification.method](escapeToastMessage(notification.message))
-    }
-  }
-  // Teardown can detach a dialog before its queued native close event reaches document.
-  const observer = new MutationObserver(flush)
-  observer.observe(ownerDocument, { childList: true, subtree: true })
-  pendingNotifications.set(ownerDocument, { flush, notifications })
-  ownerDocument.addEventListener('close', flush, true)
 }

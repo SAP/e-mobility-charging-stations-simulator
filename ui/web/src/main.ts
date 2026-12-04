@@ -6,6 +6,7 @@ import type {
 
 import { configurationSchema } from 'ui-common'
 import { type App as AppType, type Component, createApp, shallowRef } from 'vue'
+import { useToast } from 'vue-toast-notification'
 
 import App from '@/App.vue'
 import {
@@ -25,6 +26,7 @@ import {
   uiClientKey,
 } from '@/core/index.js'
 import { router } from '@/router/index.js'
+import { notifyAfterModals } from '@/shared/composables/useLateFeedback.js'
 import { useSkin } from '@/shared/composables/useSkin.js'
 import { useTheme } from '@/shared/composables/useTheme.js'
 import { isRegisteredSkin } from '@/skins/registry.js'
@@ -66,7 +68,7 @@ const initializeApp = async (app: AppType, config: ConfigurationData): Promise<v
       console.info('Vue instance:', instance)
       console.info('Error info:', info)
     }
-    // TODO: add code for UI notifications or other error handling logic
+    notifyAfterModals(useToast(), 'error', 'An unexpected error occurred. Please reload the page.')
   }
 
   const { switchTheme } = useTheme()
