@@ -3509,7 +3509,6 @@ export class OCPP20ServiceUtils {
         delete operation.restorePreDurableEndedQueue
         let hasDurableEnded = operation.durableEndedEvent != null
         if (!preDurableQueueRestored) {
-          // Iterate over a snapshot: the loop removes events from this live queue.
           for (const queuedEvent of [
             // NOSONAR -- snapshot required: the loop removes events from the live queue
             ...(activeTransaction.connectorStatus.transactionEventQueue ?? []),
