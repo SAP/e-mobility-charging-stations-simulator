@@ -5159,6 +5159,20 @@ export class OCPP20ServiceUtils {
     }
   }
 
+  /**
+   * Appends a TransactionEvent to the connector queue, trimming it to the
+   * byte/count budget when full. `options.markOffline` annotates the request.
+   * @param chargingStation - Target charging station.
+   * @param connectorStatus - Connector whose queue is updated.
+   * @param request - TransactionEvent request to enqueue.
+   * @param options - Queue projection knobs.
+   * @param options.markOffline - Mark the request as emitted while offline.
+   * @param options.meterValuePredecessorsPending - Keep the queued update pending until its predecessors drain.
+   * @param options.ownerConnectorId - Connector id of the queue owner.
+   * @param options.ownerEvseId - EVSE id of the queue owner (defaults to the connector id).
+   * @param options.publicKeyDeliveryToken - Public-key delivery token to attach to the queued event.
+   * @returns The enqueued event, or undefined when the queue is full and the event is dropped.
+   */
   private static enqueueTransactionEvent (
     chargingStation: ChargingStation,
     connectorStatus: ConnectorStatus,
@@ -5924,6 +5938,24 @@ export class OCPP20ServiceUtils {
     )
   }
 
+  /**
+   * Sends a TransactionEvent to the CSMS, draining predecessors first.
+   * @param chargingStation - Target charging station.
+   * @param eventType - Lifecycle event type (Started/Updated/Ended).
+   * @param triggerReason - Reason that triggered the event.
+   * @param connectorId - Connector the event belongs to.
+   * @param transactionId - Transaction identifier.
+   * @param options - Event payload options (`Omit<OCPP20TransactionEventOptions, 'eventType'>`).
+   * @param tailOptions - Terminal delivery knobs.
+   * @param tailOptions.endedPredecessors - Ended-event predecessors captured for replay.
+   * @param tailOptions.preparedMeterValueDelivery - Pre-bound MeterValue delivery for this event.
+   * @param tailOptions.queueBeforeDelivery - Enqueue before attempting delivery.
+   * @param tailOptions.requestParams - Optional request parameters for the send.
+   * @param tailOptions.startedOwnership - Started-transaction ownership state.
+   * @param tailOptions.terminalDeliveryAbortSignal - Abort signal for the terminal delivery attempt.
+   * @param tailOptions.terminalDeliveryIsCurrent - Returns whether the terminal delivery is still current.
+   * @returns The CSMS response for the event.
+   */
   private static async sendTransactionEventWithPredecessors (
     chargingStation: ChargingStation,
     eventType: OCPP20TransactionEventEnumType,
@@ -6814,6 +6846,19 @@ export class OCPP20ServiceUtils {
     delivery.settle(definitivelyRejected)
   }
 
+  /**
+   * Stops a transaction on a connector and emits the final TransactionEvent.
+   * @param chargingStation - Target charging station.
+   * @param options - Termination knobs.
+   * @param options.connectorId - Connector to terminate on.
+   * @param options.connectorStatus - Connector status snapshot to terminate.
+   * @param options.evseId - Optional EVSE identifier (undefined uses the connector's local id).
+   * @param options.operation - Stop-transaction operation being performed.
+   * @param options.stoppedReason - Reason the transaction was stopped.
+   * @param options.transactionId - Transaction identifier being terminated.
+   * @param options.triggerReason - Reason that triggered the termination.
+   * @returns The CSMS response for the terminating event.
+   */
   private static async terminateTransaction (
     chargingStation: ChargingStation,
     options: {

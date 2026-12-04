@@ -369,6 +369,20 @@ const buildSocMeasurandValue = (
   }
 }
 
+/**
+ * Logs a debug warning for out-of-range measurand values.
+ * @param chargingStation - Target charging station (for log prefix and connector status).
+ * @param options - Validation knobs.
+ * @param options.connectorId - Connector identifier for logging.
+ * @param options.connectorStatus - Optional connector status to skip the lookup.
+ * @param options.debug - Log even when the value is in range.
+ * @param options.interval - Optional sampling interval in milliseconds, appended to the log line.
+ * @param options.maxValue - Maximum allowed value (inclusive).
+ * @param options.measurand - Optional measurand name for the log line.
+ * @param options.minValue - Minimum allowed value (inclusive).
+ * @param options.phase - Optional measurand phase, appended to the log line.
+ * @param options.value - Numeric value to validate.
+ */
 const validateMeasurandValue = (
   chargingStation: ChargingStation,
   options: {
@@ -469,6 +483,27 @@ const addMainVoltageToMeterValue = <TSampledValue extends SampledValue>(
   }
 }
 
+/**
+ * Appends a phase voltage entry to a MeterValue when the template exists.
+ * @param chargingStation - Target charging station.
+ * @param options - Append knobs.
+ * @param options.buildVersionedSampledValue - OCPP-version sampled-value builder.
+ * @param options.connectorId - Connector whose templates drive the append.
+ * @param options.connectorLocalFallback - Use the local connector as fallback lookup key.
+ * @param options.context - Optional MeterValue reading context.
+ * @param options.evseId - Optional EVSE identifier for the template lookup.
+ * @param options.mainVoltageData - Main voltage data: template and resolved value.
+ * @param options.mainVoltageData.template - Voltage template to copy the sampled value from.
+ * @param options.mainVoltageData.value - Resolved main-voltage value to append.
+ * @param options.measurandsKey - Optional per-measurand configuration key.
+ * @param options.meterValue - MeterValue being mutated in place.
+ * @param options.meterValue.sampledValue - SampledValues array appended in place.
+ * @param options.nominalVoltage - Nominal phase-to-neutral voltage in volts.
+ * @param options.noTemplateFallback - Value to keep when no phase-voltage template exists.
+ * @param options.phaseLabel - Phase carried by the appended SampledValue.
+ *
+ * Mutates `options.meterValue` in place (returns no value).
+ */
 const addPhaseVoltageToMeterValue = <TSampledValue extends SampledValue>(
   chargingStation: ChargingStation,
   options: {
@@ -1554,6 +1589,19 @@ const resolveSnapshotPhaseFamily = (
   }
 }
 
+/**
+ * Builds the SampledValues for a per-phase / aggregate energy-interval emission.
+ * @param chargingStation - Target charging station.
+ * @param options - Builder knobs.
+ * @param options.buildVersionedSampledValue - OCPP-version sampled-value builder.
+ * @param options.connectorId - Connector whose templates the values resolve against.
+ * @param options.context - Optional MeterValue reading context.
+ * @param options.energyWh - Energy to emit (already scaled for the phase family).
+ * @param options.evseId - Optional EVSE identifier for the lookup context.
+ * @param options.projectDcForLocation - Project DC output values for the sample location.
+ * @param options.templates - Templates to build SampledValues for.
+ * @returns SampledValues in template order.
+ */
 const buildEnergyIntervalSampledValues = (
   chargingStation: ChargingStation,
   options: {

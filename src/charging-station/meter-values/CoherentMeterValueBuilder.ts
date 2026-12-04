@@ -650,8 +650,24 @@ const serializeCoherentMeterValue = (
 
 /**
  * Computes, commits, and serializes one coherent physical sample.
+ * @param context - Charging-station context.
+ * @param session - Active coherent session.
+ * @param buildVersionedSampledValue - OCPP-version sampled-value builder.
+ * @param options - Sample-computation knobs (see {@link ComputeSampleOptions}).
+ * @param commitOptions - Accrual/projection knobs.
+ * @param commitOptions.commitEnergyRegisters - Commit the energy registers after emission.
+ * @param commitOptions.connectorStatusOverride - Exact connector state when connector ids are EVSE-local.
+ * @param commitOptions.context - Optional MeterValue reading context.
+ * @param commitOptions.deferEnergyInterval - Defer the transaction-interval accrual to the caller.
+ * @param commitOptions.enabledMeasurands - Optional configured measurand allow-list.
+ * @param commitOptions.evseIdOverride - Exact EVSE id when connector ids are EVSE-local.
+ * @param commitOptions.explicitEnergyRegisterWhOverride - Standalone register value, skipping accrual.
+ * @param commitOptions.intervalBaselineKey - Configuration-scoped interval baseline key.
+ * @param commitOptions.registerValuesWithoutPhases - Suppress phased energy-register values.
+ * @param commitOptions.timestamp - Shared MeterValue/signature timestamp.
+ * @param commitOptions.useTransactionEnergyRegister - Accrue into the transaction register instead of the connector/station register.
+ * @returns MeterValue projected in stable measurand/template order.
  */
-
 export const buildCoherentMeterValue = (
   context: ICoherentContext,
   session: CoherentSession,
