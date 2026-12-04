@@ -98,8 +98,9 @@ export const applyMigration = (
       `${moduleName}.applyMigration: No migration defined for $schemaVersion ${sourceVersion.toString()} → ${CURRENT_SCHEMA_VERSION.toString()}`
     )
   }
+  const fileSuffix = filePath != null ? ` '${filePath}'` : ''
   logger.debug(
-    `${moduleName}.applyMigration: Migrating template${filePath != null ? ` '${filePath}'` : ''} from v${sourceVersion.toString()} to v${CURRENT_SCHEMA_VERSION.toString()}`
+    `${moduleName}.applyMigration: Migrating template${fileSuffix} from v${sourceVersion.toString()} to v${CURRENT_SCHEMA_VERSION.toString()}`
   )
   let migrated = template
   for (let v = sourceVersion; v < CURRENT_SCHEMA_VERSION; v++) {

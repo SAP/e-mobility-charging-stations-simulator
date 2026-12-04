@@ -958,14 +958,8 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       OCPP20ServiceUtils.readMessageLimits(chargingStation)
 
     const variableData = commandPayload.getVariableData
-    const preEnforcement = OCPP20ServiceUtils.enforceMessageLimits(
-      chargingStation,
-      moduleName,
-      'handleRequestGetVariables',
-      variableData,
-      enforceItemsLimit,
-      enforceBytesLimit,
-      (v, reason) => ({
+    const preEnforcement = OCPP20ServiceUtils.enforceMessageLimits(chargingStation, {
+      buildRejected: (v, reason) => ({
         attributeStatus: GetVariableStatusEnumType.Rejected,
         attributeStatusInfo: {
           additionalInfo: reason.additionalInfo,
@@ -975,8 +969,13 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
         component: v.component,
         variable: v.variable,
       }),
-      logger
-    )
+      bytesLimit: enforceBytesLimit,
+      context: 'handleRequestGetVariables',
+      data: variableData,
+      itemsLimit: enforceItemsLimit,
+      logger,
+      moduleName,
+    })
     if (preEnforcement.rejected) {
       getVariablesResponse.getVariableResult = preEnforcement.results
       return getVariablesResponse
@@ -987,22 +986,24 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
 
     getVariablesResponse.getVariableResult = OCPP20ServiceUtils.enforcePostCalculationBytesLimit(
       chargingStation,
-      moduleName,
-      'handleRequestGetVariables',
-      variableData,
-      results,
-      enforceBytesLimit,
-      (v, reason) => ({
-        attributeStatus: GetVariableStatusEnumType.Rejected,
-        attributeStatusInfo: {
-          additionalInfo: reason.additionalInfo,
-          reasonCode: reason.reasonCode,
-        },
-        attributeType: v.attributeType,
-        component: v.component,
-        variable: v.variable,
-      }),
-      logger
+      {
+        buildRejected: (v, reason) => ({
+          attributeStatus: GetVariableStatusEnumType.Rejected,
+          attributeStatusInfo: {
+            additionalInfo: reason.additionalInfo,
+            reasonCode: reason.reasonCode,
+          },
+          attributeType: v.attributeType,
+          component: v.component,
+          variable: v.variable,
+        }),
+        bytesLimit: enforceBytesLimit,
+        context: 'handleRequestGetVariables',
+        currentResults: results,
+        logger,
+        moduleName,
+        originalData: variableData,
+      }
     )
 
     logger.debug(
@@ -1032,14 +1033,8 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
     const variableManager = OCPP20VariableManager.getInstance()
 
     const variableData = commandPayload.setVariableData
-    const preEnforcement = OCPP20ServiceUtils.enforceMessageLimits(
-      chargingStation,
-      moduleName,
-      'handleRequestSetVariables',
-      variableData,
-      enforceItemsLimit,
-      enforceBytesLimit,
-      (v, reason) => ({
+    const preEnforcement = OCPP20ServiceUtils.enforceMessageLimits(chargingStation, {
+      buildRejected: (v, reason) => ({
         attributeStatus: SetVariableStatusEnumType.Rejected,
         attributeStatusInfo: {
           additionalInfo: reason.additionalInfo,
@@ -1049,8 +1044,13 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
         component: v.component,
         variable: v.variable,
       }),
-      logger
-    )
+      bytesLimit: enforceBytesLimit,
+      context: 'handleRequestSetVariables',
+      data: variableData,
+      itemsLimit: enforceItemsLimit,
+      logger,
+      moduleName,
+    })
     if (preEnforcement.rejected) {
       setVariablesResponse.setVariableResult = preEnforcement.results
       return setVariablesResponse
@@ -1059,22 +1059,24 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
     const results = variableManager.setVariables(chargingStation, variableData)
     setVariablesResponse.setVariableResult = OCPP20ServiceUtils.enforcePostCalculationBytesLimit(
       chargingStation,
-      moduleName,
-      'handleRequestSetVariables',
-      variableData,
-      results,
-      enforceBytesLimit,
-      (v, reason) => ({
-        attributeStatus: SetVariableStatusEnumType.Rejected,
-        attributeStatusInfo: {
-          additionalInfo: reason.additionalInfo,
-          reasonCode: reason.reasonCode,
-        },
-        attributeType: v.attributeType ?? AttributeEnumType.Actual,
-        component: v.component,
-        variable: v.variable,
-      }),
-      logger
+      {
+        buildRejected: (v, reason) => ({
+          attributeStatus: SetVariableStatusEnumType.Rejected,
+          attributeStatusInfo: {
+            additionalInfo: reason.additionalInfo,
+            reasonCode: reason.reasonCode,
+          },
+          attributeType: v.attributeType ?? AttributeEnumType.Actual,
+          component: v.component,
+          variable: v.variable,
+        }),
+        bytesLimit: enforceBytesLimit,
+        context: 'handleRequestSetVariables',
+        currentResults: results,
+        logger,
+        moduleName,
+        originalData: variableData,
+      }
     )
 
     logger.debug(
@@ -2956,8 +2958,10 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
     chargingStation: ChargingStation,
     commandPayload: OCPP20ResetRequest
   ): OCPP20ResetResponse {
+    const evseSuffix =
+      commandPayload.evseId != null ? ` for EVSE ${commandPayload.evseId.toString()}` : ''
     logger.debug(
-      `${chargingStation.logPrefix()} ${moduleName}.handleRequestReset: Reset request received with type ${commandPayload.type}${commandPayload.evseId != null ? ` for EVSE ${commandPayload.evseId.toString()}` : ''}`
+      `${chargingStation.logPrefix()} ${moduleName}.handleRequestReset: Reset request received with type ${commandPayload.type}${evseSuffix}`
     )
 
     const { evseId, type } = commandPayload
@@ -3082,8 +3086,11 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       if (evseId != null && evseId > 0) {
         const evse = chargingStation.getEvseStatus(evseId)
         const resetScheduled = evse != null && !this.isEvseIdle(chargingStation, evse)
+        const resetScheduleDetails = resetScheduled
+          ? `scheduled for EVSE ${evseId.toString()}, waiting for idle state`
+          : `- EVSE ${evseId.toString()} is idle, resetting immediately`
         logger.info(
-          `${chargingStation.logPrefix()} ${moduleName}.handleRequestReset: OnIdle EVSE reset ${resetScheduled ? `scheduled for EVSE ${evseId.toString()}, waiting for idle state` : `- EVSE ${evseId.toString()} is idle, resetting immediately`}`
+          `${chargingStation.logPrefix()} ${moduleName}.handleRequestReset: OnIdle EVSE reset ${resetScheduleDetails}`
         )
         this.pendingResetActions.set(commandPayload, lifecycleSignal => {
           if (!this.isResetLifecycleCurrent(chargingStation, lifecycleSignal)) return
@@ -3286,12 +3293,13 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
         [...requestedEvseStatus.connectors.values()].some(connectorStatus =>
           this.isRemoteStartConnectorAvailable(requestedEvseStatus, connectorStatus)
         )
+      const evseSuffix = evseId != null ? ` on EVSE ${evseId.toString()}` : ''
       logger.warn(
-        `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: No eligible connector for remote start${evseId != null ? ` on EVSE ${evseId.toString()}` : ''}`
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: No eligible connector for remote start${evseSuffix}`
       )
       return buildRejectedResponse(
         hasAvailableConnector ? ReasonCodeEnumType.TxInProgress : ReasonCodeEnumType.NotFound,
-        `No eligible connector found for remote start${evseId != null ? ` on EVSE ${evseId.toString()}` : ''}`
+        `No eligible connector found for remote start${evseSuffix}`
       )
     }
     const {
@@ -3635,8 +3643,10 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
     try {
       const { evse, requestedMessage } = commandPayload
 
+      const evseSuffix =
+        evse?.id != null ? ` on EVSE ${evse.id.toString()}` : ''
       logger.debug(
-        `${chargingStation.logPrefix()} ${moduleName}.handleRequestTriggerMessage: TriggerMessage received for '${requestedMessage}'${evse?.id != null ? ` on EVSE ${evse.id.toString()}` : ''}`
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestTriggerMessage: TriggerMessage received for '${requestedMessage}'${evseSuffix}`
       )
 
       switch (requestedMessage) {
@@ -4590,7 +4600,7 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
         tbc: !isLastChunk,
       }
 
-      await chargingStation.ocppRequestService.requestHandler<
+      await chargingStation.ocppRequestService.requestHandler<  // NOSONAR -- sequential by design
         OCPP20NotifyCustomerInformationRequest,
         OCPP20NotifyCustomerInformationResponse
       >(
@@ -4805,8 +4815,9 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
     if (stationState.stopped === true) {
       return
     }
+    const techInfoSuffix = techInfo != null ? `, techInfo=${techInfo}` : ''
     logger.info(
-      `${chargingStation.logPrefix()} ${moduleName}.sendSecurityEventNotification: [SecurityEvent] type=${type}${techInfo != null ? `, techInfo=${techInfo}` : ''}`
+      `${chargingStation.logPrefix()} ${moduleName}.sendSecurityEventNotification: [SecurityEvent] type=${type}${techInfoSuffix}`
     )
     stationState.securityEventQueue.push({
       timestamp: new Date(),
@@ -4904,8 +4915,10 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
           OCPP20FirmwareStatusEnumType.DownloadFailed,
           requestId
         )
+        const retrySuffix =
+          maxRetries > 0 ? ` (exhausted ${maxRetries.toString()} retries)` : ''
         logger.warn(
-          `${chargingStation.logPrefix()} ${moduleName}.simulateFirmwareUpdateLifecycle: Download failed for requestId ${requestId.toString()} - invalid location '${location}'${maxRetries > 0 ? ` (exhausted ${maxRetries.toString()} retries)` : ''}`
+          `${chargingStation.logPrefix()} ${moduleName}.simulateFirmwareUpdateLifecycle: Download failed for requestId ${requestId.toString()} - invalid location '${location}'${retrySuffix}`
         )
         return
       }
@@ -5001,7 +5014,7 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
           logger.debug(
             `${chargingStation.logPrefix()} ${moduleName}.simulateFirmwareUpdateLifecycle: Waiting for active transactions to end before installing (L01.FR.06)`
           )
-          await interruptibleSleep(
+          await interruptibleSleep(  // NOSONAR -- sequential by design
             OCPP20Constants.FIRMWARE_INSTALL_DELAY_MS,
             abortController.signal
           )
@@ -5240,16 +5253,15 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
     // is the F06.FR.07-mandatory core, so omit the meterValue field on failure.
     let eventPayload: { meterValue?: [OCPP20MeterValue] } = {}
     try {
-      const meterValue = OCPP20ServiceUtils.buildTransactionMeterValue(
-        chargingStation,
+      const meterValue = OCPP20ServiceUtils.buildTransactionMeterValue(chargingStation, {
         connectorId,
+        context: OCPP20ReadingContextEnumType.TRIGGER,
         evseId,
+        interval: txUpdatedInterval,
+        measurandsKey: txUpdatedMeasurandsKey,
+        timestamp,
         transactionId,
-        txUpdatedInterval,
-        txUpdatedMeasurandsKey,
-        OCPP20ReadingContextEnumType.TRIGGER,
-        timestamp
-      )
+      })
       // OCPP 2.0.1 `MeterValueType.sampledValue` cardinality is `1..*`, while
       // `TransactionEventRequest.meterValue` is `0..*`: when TxUpdatedMeasurands
       // yields no sampled values, omit the `meterValue` field entirely rather

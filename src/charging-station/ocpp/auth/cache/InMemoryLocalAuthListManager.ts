@@ -35,9 +35,8 @@ export class InMemoryLocalAuthListManager implements LocalAuthListManager {
   constructor (maxEntries?: number) {
     this.maxEntries = maxEntries
 
-    logger.info(
-      `${moduleName}: Initialized${maxEntries != null ? ` with maxEntries=${String(maxEntries)}` : ''}`
-    )
+    const maxEntriesSuffix = maxEntries != null ? ` with maxEntries=${String(maxEntries)}` : ''
+    logger.info(`${moduleName}: Initialized${maxEntriesSuffix}`)
   }
 
   /**

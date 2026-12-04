@@ -156,16 +156,15 @@ export abstract class OCPPIncomingRequestService<
         stationState,
       },
       async () => {
-        await this.handleIncomingRequest(
-          chargingStation,
-          messageId,
+        await this.handleIncomingRequest(chargingStation, {
           commandName,
           commandPayload,
-          messageLifecycleSignal,
+          messageId,
           messageLifecycleIsCurrent,
+          messageLifecycleSignal,
           messageSourceIsCurrent,
-          stationState
-        )
+          stationState,
+        })
       }
     )
   }
@@ -431,14 +430,25 @@ export abstract class OCPPIncomingRequestService<
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
   private async handleIncomingRequest<ReqType extends JsonType, ResType extends JsonType>(
     chargingStation: ChargingStation,
-    messageId: string,
-    commandName: IncomingRequestCommand,
-    commandPayload: ReqType,
-    messageLifecycleSignal: AbortSignal,
-    messageLifecycleIsCurrent: () => boolean,
-    messageSourceIsCurrent: () => boolean,
-    stationState: TStationState
+    options: {
+      commandName: IncomingRequestCommand
+      commandPayload: ReqType
+      messageId: string
+      messageLifecycleIsCurrent: () => boolean
+      messageLifecycleSignal: AbortSignal
+      messageSourceIsCurrent: () => boolean
+      stationState: TStationState
+    }
   ): Promise<void> {
+    const {
+      commandName,
+      commandPayload,
+      messageId,
+      messageLifecycleIsCurrent,
+      messageLifecycleSignal,
+      messageSourceIsCurrent,
+      stationState,
+    } = options
     if (chargingStation.isStopping()) {
       throw new OCPPError(
         ErrorType.SECURITY_ERROR,

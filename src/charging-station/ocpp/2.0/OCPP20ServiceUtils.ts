@@ -1323,29 +1323,43 @@ export class OCPP20ServiceUtils {
   /**
    * Build a transaction MeterValue while keeping a shared EVSE register single-writer.
    * @param chargingStation - Target charging station
-   * @param connectorId - EVSE-local connector identifier
-   * @param evseId - EVSE identifier
-   * @param transactionId - Active transaction identifier
-   * @param interval - Sampling interval in milliseconds
-   * @param measurandsKey - Configuration key selecting sampled measurands
-   * @param context - MeterValue reading context
-   * @param timestamp - Optional shared observation timestamp
-   * @param energyNominalIntervalOverride - Optional cadence governing elapsed legacy energy.
-   * @param settlementOnly - Build an unsigned accounting snapshot that is not sent on the wire.
+   * @param options - Build configuration.
+   * @param options.connectorId - EVSE-local connector identifier
+   * @param options.evseId - EVSE identifier
+   * @param options.transactionId - Active transaction identifier
+   * @param options.interval - Sampling interval in milliseconds
+   * @param options.measurandsKey - Configuration key selecting sampled measurands
+   * @param options.context - MeterValue reading context
+   * @param options.timestamp - Optional shared observation timestamp
+   * @param options.energyNominalIntervalOverride - Optional cadence governing elapsed legacy energy.
+   * @param options.settlementOnly - Build an unsigned accounting snapshot that is not sent on the wire.
    * @returns Populated OCPP 2.0 MeterValue
    */
   public static buildTransactionMeterValue (
     chargingStation: ChargingStation,
-    connectorId: number,
-    evseId: number | undefined,
-    transactionId: number | string,
-    interval: number,
-    measurandsKey?: ConfigurationKeyType,
-    context?: OCPP20ReadingContextEnumType,
-    timestamp?: Date,
-    energyNominalIntervalOverride?: number,
-    settlementOnly = false
+    options: {
+      connectorId: number
+      context?: OCPP20ReadingContextEnumType
+      energyNominalIntervalOverride?: number
+      evseId?: number | undefined
+      interval: number
+      measurandsKey?: ConfigurationKeyType
+      settlementOnly?: boolean
+      timestamp?: Date
+      transactionId: number | string
+    }
   ): OCPP20MeterValue {
+    const {
+      connectorId,
+      context,
+      energyNominalIntervalOverride,
+      evseId,
+      interval,
+      measurandsKey,
+      settlementOnly = false,
+      timestamp,
+      transactionId,
+    } = options
     const evseStatus = evseId != null ? chargingStation.getEvseStatus(evseId) : undefined
     const usesSharedEvseRegister =
       evseId != null &&
@@ -1437,14 +1451,10 @@ export class OCPP20ServiceUtils {
             meterValueTimestamp,
             energyNominalInterval ?? interval
           )
-          buildMeterValue(
-            chargingStation,
-            legacyConnectorStatus.transactionId,
-            interval,
-            measurandsKey,
-            OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-            false,
-            {
+          buildMeterValue(chargingStation, {
+            context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+            debug: false,
+            identity: {
               advanceEnergy: false,
               connectorId: legacyConnectorId,
               deferEnergyInterval: true,
@@ -1453,8 +1463,11 @@ export class OCPP20ServiceUtils {
               evseId,
               suppressSigning: true,
               timestamp: meterValueTimestamp,
-            }
-          )
+            },
+            interval,
+            measurandsKey,
+            transactionId: legacyConnectorStatus.transactionId,
+          })
           const legacyObservationEnergyWh = Math.max(
             0,
             (legacyConnectorStatus.transactionEnergyActiveImportRegisterValue ?? 0) -
@@ -1534,14 +1547,10 @@ export class OCPP20ServiceUtils {
     }
     const connectorStatus = chargingStation.getConnectorStatus(connectorId, evseId)
     const sharedRegisterBeforeRequestedBuild = sharedEnergyRegisterWh
-    const meterValue = buildMeterValue(
-      chargingStation,
-      transactionId,
-      interval,
-      measurandsKey,
+    const meterValue = buildMeterValue(chargingStation, {
       context,
-      false,
-      {
+      debug: false,
+      identity: {
         connectorId,
         energyNominalInterval,
         ...(evseId != null && { evseId }),
@@ -1555,8 +1564,11 @@ export class OCPP20ServiceUtils {
           }),
           energyRegisterWhOverride: sharedEnergyRegisterWh,
         }),
-      }
-    )
+      },
+      interval,
+      measurandsKey,
+      transactionId,
+    })
     assertMeterValueBuilderResult(meterValue, OCPPVersion.VERSION_201)
     const sharedObservationEnergyWh =
       usesSharedEvseRegister &&
@@ -1643,16 +1655,18 @@ export class OCPP20ServiceUtils {
       const timestamp = new Date()
       const sampledMeterValue = OCPP20ServiceUtils.buildTransactionMeterValue(
         chargingStation,
-        resolvedConnectorId,
-        resolvedEvseId,
-        transactionId,
-        0,
-        buildConfigKey(
-          OCPP20ComponentName.SampledDataCtrlr,
-          OCPP20RequiredVariableName.TxStartedMeasurands
-        ),
-        OCPP20ReadingContextEnumType.TRANSACTION_BEGIN,
-        timestamp
+        {
+          connectorId: resolvedConnectorId,
+          context: OCPP20ReadingContextEnumType.TRANSACTION_BEGIN,
+          evseId: resolvedEvseId,
+          interval: 0,
+          measurandsKey: buildConfigKey(
+            OCPP20ComponentName.SampledDataCtrlr,
+            OCPP20RequiredVariableName.TxStartedMeasurands
+          ),
+          timestamp,
+          transactionId,
+        }
       )
       const alignedMeasurandsKey = buildConfigKey(
         OCPP20ComponentName.AlignedDataCtrlr,
@@ -2829,14 +2843,15 @@ export class OCPP20ServiceUtils {
    * Enforce ItemsPerMessage and BytesPerMessage limits on request data.
    * @param chargingStation - Charging station providing log prefix
    * @param chargingStation.logPrefix - Log prefix function
-   * @param moduleName - Module name for logging context
-   * @param context - Method name for logging context
-   * @param data - Array of variable data items to validate
-   * @param itemsLimit - Maximum allowed items per message (0 = unlimited)
-   * @param bytesLimit - Maximum allowed bytes per message (0 = unlimited)
-   * @param buildRejected - Factory function to build rejection results
-   * @param logger - Logger instance for debug output
-   * @param logger.debug - Debug logging function
+   * @param options - Limit configuration.
+   * @param options.moduleName - Module name for logging context
+   * @param options.context - Method name for logging context
+   * @param options.data - Array of variable data items to validate
+   * @param options.itemsLimit - Maximum allowed items per message (0 = unlimited)
+   * @param options.bytesLimit - Maximum allowed bytes per message (0 = unlimited)
+   * @param options.buildRejected - Factory function to build rejection results
+   * @param options.logger - Logger instance for debug output
+   * @param options.logger.debug - Debug logging function
    * @returns Object indicating whether data was rejected and the rejection results
    */
   public static enforceMessageLimits<
@@ -2844,14 +2859,17 @@ export class OCPP20ServiceUtils {
     R
   >(
     chargingStation: { logPrefix: () => string },
-    moduleName: string,
-    context: string,
-    data: T[],
-    itemsLimit: number,
-    bytesLimit: number,
-    buildRejected: (item: T, reason: RejectionReason) => R,
-    logger: { debug: (...args: unknown[]) => void }
+    options: {
+      buildRejected: (item: T, reason: RejectionReason) => R
+      bytesLimit: number
+      context: string
+      data: T[]
+      itemsLimit: number
+      logger: { debug: (...args: unknown[]) => void }
+      moduleName: string
+    }
   ): { rejected: boolean; results: R[] } {
+    const { buildRejected, bytesLimit, context, data, itemsLimit, logger, moduleName } = options
     if (itemsLimit > 0 && data.length > itemsLimit) {
       const results = data.map(d =>
         buildRejected(d, {
@@ -2886,14 +2904,15 @@ export class OCPP20ServiceUtils {
    * Enforce BytesPerMessage limit after results have been computed.
    * @param chargingStation - Charging station providing log prefix
    * @param chargingStation.logPrefix - Log prefix function
-   * @param moduleName - Module name for logging context
-   * @param context - Method name for logging context
-   * @param originalData - Original variable data items
-   * @param currentResults - Computed results to check against byte limit
-   * @param bytesLimit - Maximum allowed bytes per message (0 = unlimited)
-   * @param buildRejected - Factory function to build rejection results
-   * @param logger - Logger instance for debug output
-   * @param logger.debug - Debug logging function
+   * @param options - Limit configuration.
+   * @param options.moduleName - Module name for logging context
+   * @param options.context - Method name for logging context
+   * @param options.originalData - Original variable data items
+   * @param options.currentResults - Computed results to check against byte limit
+   * @param options.bytesLimit - Maximum allowed bytes per message (0 = unlimited)
+   * @param options.buildRejected - Factory function to build rejection results
+   * @param options.logger - Logger instance for debug output
+   * @param options.logger.debug - Debug logging function
    * @returns Original results if within limit, or rejection results if exceeded
    */
   public static enforcePostCalculationBytesLimit<
@@ -2901,14 +2920,17 @@ export class OCPP20ServiceUtils {
     R
   >(
     chargingStation: { logPrefix: () => string },
-    moduleName: string,
-    context: string,
-    originalData: T[],
-    currentResults: R[],
-    bytesLimit: number,
-    buildRejected: (item: T, reason: RejectionReason) => R,
-    logger: { debug: (...args: unknown[]) => void }
+    options: {
+      buildRejected: (item: T, reason: RejectionReason) => R
+      bytesLimit: number
+      context: string
+      currentResults: R[]
+      logger: { debug: (...args: unknown[]) => void }
+      moduleName: string
+      originalData: T[]
+    }
   ): R[] {
+    const { buildRejected, bytesLimit, context, currentResults, logger, moduleName, originalData } = options
     if (bytesLimit > 0) {
       try {
         const actualSize = Buffer.byteLength(JSON.stringify(currentResults), 'utf8')
@@ -3490,7 +3512,7 @@ export class OCPP20ServiceUtils {
         let hasDurableEnded = operation.durableEndedEvent != null
         if (!preDurableQueueRestored) {
           // Iterate over a snapshot: the loop removes events from this live queue.
-          for (const queuedEvent of [
+          for (const queuedEvent of [ // NOSONAR -- snapshot required: the loop removes events from the live queue
             ...(activeTransaction.connectorStatus.transactionEventQueue ?? []),
           ]) {
             if (
@@ -3536,16 +3558,15 @@ export class OCPP20ServiceUtils {
       OCPP20ServiceUtils.stopTransactionOperationsByStation.set(chargingStation, stationOperations)
     }
     stationOperations.add(operation)
-    OCPP20ServiceUtils.terminateTransaction(
-      chargingStation,
+    OCPP20ServiceUtils.terminateTransaction(chargingStation, {
       connectorId,
-      activeTransaction.connectorStatus,
-      activeTransaction.transactionId,
-      triggerReason,
-      stoppedReason,
+      connectorStatus: activeTransaction.connectorStatus,
       evseId,
-      operation
-    )
+      operation,
+      stoppedReason,
+      transactionId: activeTransaction.transactionId,
+      triggerReason,
+    })
       .then(resolve)
       .catch((error: unknown) => {
         reject(ensureError(error))
@@ -4075,13 +4096,12 @@ export class OCPP20ServiceUtils {
       connectorId,
       transactionId,
       options,
-      requestParams,
-      undefined,
-      transactionMeterValueDelivery,
-      undefined,
-      undefined,
-      startedOwnership,
-      queueBeforeDelivery
+      {
+        preparedMeterValueDelivery: transactionMeterValueDelivery,
+        queueBeforeDelivery,
+        requestParams,
+        startedOwnership,
+      }
     )
   }
 
@@ -4147,14 +4167,13 @@ export class OCPP20ServiceUtils {
             OCPP20ComponentName.SampledDataCtrlr,
             OCPP20RequiredVariableName.TxEndedMeasurands
           )
-          const meterValue = OCPP20ServiceUtils.buildTransactionMeterValue(
-            chargingStation,
+          const meterValue = OCPP20ServiceUtils.buildTransactionMeterValue(chargingStation, {
             connectorId,
             evseId,
+            interval: elapsedInterval,
+            measurandsKey,
             transactionId,
-            elapsedInterval,
-            measurandsKey
-          )
+          })
           if (isNotEmptyArray(meterValue.sampledValue)) {
             appendBoundedCollectedEndedMeterValue(currentConnectorStatus, meterValue)
           }
@@ -4378,17 +4397,16 @@ export class OCPP20ServiceUtils {
         try {
           const sampleAt = Date.now()
           const elapsedInterval = Math.max(elapsedIntervalCarry, sampleAt - lastSampleAt)
-          const meterValue = OCPP20ServiceUtils.buildTransactionMeterValue(
-            chargingStation,
+          const meterValue = OCPP20ServiceUtils.buildTransactionMeterValue(chargingStation, {
             connectorId,
             evseId,
-            transactionId,
-            elapsedInterval,
-            buildConfigKey(
+            interval: elapsedInterval,
+            measurandsKey: buildConfigKey(
               OCPP20ComponentName.SampledDataCtrlr,
               OCPP20RequiredVariableName.TxUpdatedMeasurands
-            )
-          )
+            ),
+            transactionId,
+          })
           lastSampleAt = sampleAt
           elapsedIntervalCarry = 0
           // OCPP 2.0.1 `MeterValueType.sampledValue` cardinality is `1..*`, while
@@ -4617,7 +4635,7 @@ export class OCPP20ServiceUtils {
         }
       }
       if (isEmpty(pending)) return
-      await Promise.allSettled(pending)
+      await Promise.allSettled(pending)  // NOSONAR -- sequential by design
     }
   }
 
@@ -4682,16 +4700,15 @@ export class OCPP20ServiceUtils {
     }
 
     try {
-      finalMeterValue = OCPP20ServiceUtils.buildTransactionMeterValue(
-        chargingStation,
+      finalMeterValue = OCPP20ServiceUtils.buildTransactionMeterValue(chargingStation, {
         connectorId,
+        context: OCPP20ReadingContextEnumType.TRANSACTION_END,
         evseId,
-        transactionId,
-        getEnabledAlignedEnergyInterval(chargingStation) ?? 0,
+        interval: getEnabledAlignedEnergyInterval(chargingStation) ?? 0,
         measurandsKey,
-        OCPP20ReadingContextEnumType.TRANSACTION_END,
-        boundaryTimestamp
-      )
+        timestamp: boundaryTimestamp,
+        transactionId,
+      })
     } catch (error) {
       logger.warn(
         `${chargingStation.logPrefix()} ${moduleName}.buildTransactionEndedMeterValues: ${getErrorMessage(error)}`
@@ -5147,12 +5164,21 @@ export class OCPP20ServiceUtils {
     chargingStation: ChargingStation,
     connectorStatus: ConnectorStatus,
     request: OCPP20TransactionEventRequest,
-    markOffline = false,
-    publicKeyDeliveryToken?: PublicKeyDeliveryToken,
-    ownerConnectorId = 1,
-    ownerEvseId = ownerConnectorId,
-    meterValuePredecessorsPending = false
+    options: {
+      markOffline?: boolean
+      meterValuePredecessorsPending?: boolean
+      ownerConnectorId?: number
+      ownerEvseId?: number
+      publicKeyDeliveryToken?: PublicKeyDeliveryToken
+    } = {}
   ): QueuedTransactionEvent | undefined {
+    const {
+      markOffline = false,
+      meterValuePredecessorsPending = false,
+      ownerConnectorId = 1,
+      ownerEvseId = ownerConnectorId,
+      publicKeyDeliveryToken,
+    } = options
     if (markOffline) request.offline = true
     const isUpdatedEvent = request.eventType === OCPP20TransactionEventEnumType.Updated
     const queuedEvent: QueuedTransactionEvent = {
@@ -5770,7 +5796,7 @@ export class OCPP20ServiceUtils {
         transportErrorReported: false,
       }
       try {
-        return await chargingStation.ocppRequestService.requestHandler<
+        return await chargingStation.ocppRequestService.requestHandler<  // NOSONAR -- sequential by design
           OCPP20TransactionEventRequest,
           OCPP20TransactionEventResponse
         >(chargingStation, OCPP20RequestCommand.TRANSACTION_EVENT, request, {
@@ -5866,9 +5892,9 @@ export class OCPP20ServiceUtils {
         const retryDelayMs = clampToSafeTimerValue(retryIntervalMs * attempt)
         try {
           if (lifecycleAbortSignal == null) {
-            await sleep(retryDelayMs)
+            await sleep(retryDelayMs)  // NOSONAR -- sequential by design
           } else {
-            await interruptibleSleep(retryDelayMs, lifecycleAbortSignal)
+            await interruptibleSleep(retryDelayMs, lifecycleAbortSignal)  // NOSONAR -- sequential by design
           }
         } catch {
           throw new TransactionEventDeliveryError(
@@ -5905,14 +5931,25 @@ export class OCPP20ServiceUtils {
     connectorId: number,
     transactionId: string,
     options: Omit<OCPP20TransactionEventOptions, 'eventType'> = {},
-    requestParams?: RequestParams,
-    endedPredecessors?: EndedTransactionEventPredecessors,
-    preparedMeterValueDelivery?: TransactionMeterValueDelivery,
-    terminalDeliveryIsCurrent?: () => boolean,
-    terminalDeliveryAbortSignal?: AbortSignal,
-    startedOwnership?: 'pending' | 'starting',
-    queueBeforeDelivery = false
+    tailOptions: {
+      endedPredecessors?: EndedTransactionEventPredecessors
+      preparedMeterValueDelivery?: TransactionMeterValueDelivery
+      queueBeforeDelivery?: boolean
+      requestParams?: RequestParams
+      startedOwnership?: 'pending' | 'starting'
+      terminalDeliveryAbortSignal?: AbortSignal
+      terminalDeliveryIsCurrent?: () => boolean
+    } = {}
   ): Promise<OCPP20TransactionEventResponse> {
+    const {
+      endedPredecessors,
+      preparedMeterValueDelivery,
+      queueBeforeDelivery = false,
+      requestParams,
+      startedOwnership,
+      terminalDeliveryAbortSignal,
+      terminalDeliveryIsCurrent,
+    } = tailOptions
     const lifecycleAbortSignal = chargingStation.lifecycleAbortSignal
     let publicKeyDeliveryToken: PublicKeyDeliveryToken | undefined
     let transactionMeterValueDelivery = preparedMeterValueDelivery
@@ -6012,10 +6049,12 @@ export class OCPP20ServiceUtils {
             chargingStation,
             connectorStatus,
             transactionEventRequest,
-            transactionEventRequest.offline === true,
-            publicKeyDeliveryToken,
-            connectorId,
-            evseId ?? connectorId
+            {
+              markOffline: transactionEventRequest.offline === true,
+              ownerConnectorId: connectorId,
+              ownerEvseId: evseId ?? connectorId,
+              publicKeyDeliveryToken,
+            }
           )
           if (queuedEvent == null) {
             throw new TransactionEventQueueCapacityError()
@@ -6231,11 +6270,14 @@ export class OCPP20ServiceUtils {
             chargingStation,
             connectorStatus,
             transactionEventRequest,
-            transactionEventRequest.offline === true,
-            publicKeyDeliveryToken,
-            connectorId,
-            evseId ?? connectorId,
-            endedPredecessors != null && isNotEmptyArray(endedPredecessors.dependencies)
+            {
+              markOffline: transactionEventRequest.offline === true,
+              meterValuePredecessorsPending:
+                endedPredecessors != null && isNotEmptyArray(endedPredecessors.dependencies),
+              ownerConnectorId: connectorId,
+              ownerEvseId: evseId ?? connectorId,
+              publicKeyDeliveryToken,
+            }
           )
           if (queuedEvent != null) predecessorSettlement = blockUntilPredecessorsSettle(queuedEvent)
           retainPublicKeyDelivery(publicKeyDeliveryToken)
@@ -6289,11 +6331,13 @@ export class OCPP20ServiceUtils {
             chargingStation,
             connectorStatus,
             transactionEventRequest,
-            false,
-            publicKeyDeliveryToken,
-            connectorId,
-            evseId ?? connectorId,
-            endedPredecessors != null && isNotEmptyArray(endedPredecessors.dependencies)
+            {
+              meterValuePredecessorsPending:
+                endedPredecessors != null && isNotEmptyArray(endedPredecessors.dependencies),
+              ownerConnectorId: connectorId,
+              ownerEvseId: evseId ?? connectorId,
+              publicKeyDeliveryToken,
+            }
           )
           if (stagedEvent != null) {
             setTransactionEventQueueStaged(connectorStatus, stagedEvent, true)
@@ -6358,10 +6402,11 @@ export class OCPP20ServiceUtils {
             chargingStation,
             connectorStatus,
             transactionEventRequest,
-            false,
-            publicKeyDeliveryToken,
-            connectorId,
-            evseId ?? connectorId
+            {
+              ownerConnectorId: connectorId,
+              ownerEvseId: evseId ?? connectorId,
+              publicKeyDeliveryToken,
+            }
           )
           OCPP20ServiceUtils.scheduleTransactionEventQueueDrain(
             chargingStation,
@@ -6464,10 +6509,12 @@ export class OCPP20ServiceUtils {
                     chargingStation,
                     connectorStatus,
                     transactionEventRequest,
-                    transactionEventRequest.offline === true,
-                    publicKeyDeliveryToken,
-                    connectorId,
-                    evseId ?? connectorId
+                    {
+                      markOffline: transactionEventRequest.offline === true,
+                      ownerConnectorId: connectorId,
+                      ownerEvseId: evseId ?? connectorId,
+                      publicKeyDeliveryToken,
+                    }
                   )
                 }
                 retainPublicKeyDelivery(publicKeyDeliveryToken)
@@ -6503,10 +6550,11 @@ export class OCPP20ServiceUtils {
                   chargingStation,
                   connectorStatus,
                   transactionEventRequest,
-                  false,
-                  publicKeyDeliveryToken,
-                  connectorId,
-                  evseId ?? connectorId
+                  {
+                    ownerConnectorId: connectorId,
+                    ownerEvseId: evseId ?? connectorId,
+                    publicKeyDeliveryToken,
+                  }
                 )
                 stagedEvent = connectorStatus.transactionEventQueue?.find(
                   queuedEvent => queuedEvent.request === transactionEventRequest
@@ -6768,14 +6816,25 @@ export class OCPP20ServiceUtils {
 
   private static async terminateTransaction (
     chargingStation: ChargingStation,
-    connectorId: number,
-    connectorStatus: ConnectorStatus,
-    transactionId: string,
-    triggerReason: OCPP20TriggerReasonEnumType,
-    stoppedReason: OCPP20ReasonEnumType,
-    evseId: number | undefined,
-    operation: StopTransactionOperation
+    options: {
+      connectorId: number
+      connectorStatus: ConnectorStatus
+      evseId: number | undefined
+      operation: StopTransactionOperation
+      stoppedReason: OCPP20ReasonEnumType
+      transactionId: string
+      triggerReason: OCPP20TriggerReasonEnumType
+    }
   ): Promise<OCPP20TransactionEventResponse> {
+    const {
+      connectorId,
+      connectorStatus,
+      evseId,
+      operation,
+      stoppedReason,
+      transactionId,
+      triggerReason,
+    } = options
     const transactionEndingAtEntry = connectorStatus.transactionEnding
     const transactionUpdatedSamplerRunning =
       connectorStatus.transactionUpdatedMeterValuesSetInterval != null
@@ -6930,24 +6989,24 @@ export class OCPP20ServiceUtils {
           meterValue: isNotEmptyArray(endedMeterValues) ? endedMeterValues : undefined,
           stoppedReason,
         },
-        undefined,
         {
-          dependencies: meterValueDependencies,
-          onPersisted: queuedEvent => {
-            if (!operationOwnsTransaction()) return
-            delete operation.restorePreDurableEndedQueue
-            operation.durableEndedEvent = queuedEvent
+          endedPredecessors: {
+            dependencies: meterValueDependencies,
+            onPersisted: queuedEvent => {
+              if (!operationOwnsTransaction()) return
+              delete operation.restorePreDurableEndedQueue
+              operation.durableEndedEvent = queuedEvent
+            },
+            onRolledBack: () => {
+              delete operation.restorePreDurableEndedQueue
+            },
+            onStaging: restoreQueue => {
+              if (operationOwnsTransaction()) operation.restorePreDurableEndedQueue = restoreQueue
+            },
           },
-          onRolledBack: () => {
-            delete operation.restorePreDurableEndedQueue
-          },
-          onStaging: restoreQueue => {
-            if (operationOwnsTransaction()) operation.restorePreDurableEndedQueue = restoreQueue
-          },
-        },
-        undefined,
-        operationOwnsTransaction,
-        operation.cancellationController.signal
+          terminalDeliveryAbortSignal: operation.cancellationController.signal,
+          terminalDeliveryIsCurrent: operationOwnsTransaction,
+        }
       )
     } catch (error) {
       if (

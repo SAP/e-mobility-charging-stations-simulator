@@ -78,11 +78,10 @@ await describe('StrategyDispatch', async () => {
     })
 
     await it('should build a MeterValue via the random/fixed path', () => {
-      const meterValue = buildMeterValue(
-        station,
-        TEST_TRANSACTION_ID,
-        TEST_METER_VALUES_INTERVAL_MS
-      )
+      const meterValue = buildMeterValue(station, {
+        interval: TEST_METER_VALUES_INTERVAL_MS,
+        transactionId: TEST_TRANSACTION_ID,
+      })
       assert.ok(meterValue.timestamp instanceof Date)
       assert.ok(Array.isArray(meterValue.sampledValue))
     })
@@ -121,11 +120,10 @@ await describe('StrategyDispatch', async () => {
         StandardParametersKey.MeterValuesSampledData,
         'Energy.Active.Import.Register'
       )
-      const meterValue = buildMeterValue(
-        station,
-        TEST_TRANSACTION_ID,
-        TEST_METER_VALUES_INTERVAL_MS
-      )
+      const meterValue = buildMeterValue(station, {
+        interval: TEST_METER_VALUES_INTERVAL_MS,
+        transactionId: TEST_TRANSACTION_ID,
+      })
       assert.ok(meterValue.sampledValue.length > 0)
     })
   })
@@ -186,11 +184,10 @@ await describe('StrategyDispatch', async () => {
 
       addConfigurationKey(station, StandardParametersKey.MeterValuesSampledData, 'SoC')
       const registerBefore = station.getConnectorStatus(1)?.energyActiveImportRegisterValue ?? -1
-      const meterValue = buildMeterValue(
-        station,
-        TEST_TRANSACTION_ID,
-        TEST_METER_VALUES_INTERVAL_MS
-      )
+      const meterValue = buildMeterValue(station, {
+        interval: TEST_METER_VALUES_INTERVAL_MS,
+        transactionId: TEST_TRANSACTION_ID,
+      })
       const registerAfter = station.getConnectorStatus(1)?.energyActiveImportRegisterValue ?? -1
 
       // Register must advance because coherent path owns updates.
@@ -281,11 +278,10 @@ await describe('StrategyDispatch', async () => {
           },
         }))
       )
-      const meterValue = buildMeterValue(
-        station,
-        TEST_TRANSACTION_ID,
-        TEST_METER_VALUES_INTERVAL_MS
-      )
+      const meterValue = buildMeterValue(station, {
+        interval: TEST_METER_VALUES_INTERVAL_MS,
+        transactionId: TEST_TRANSACTION_ID,
+      })
       const energySamples = meterValue.sampledValue.filter(
         sv =>
           (sv as { measurand?: MeterValueMeasurand }).measurand ===
@@ -338,11 +334,10 @@ await describe('StrategyDispatch', async () => {
       // Do not set the configuration key: the variable is absent, so
       // isOCPP20FlagEnabled resolves to false (default behavior).
 
-      const meterValue = buildMeterValue(
-        station,
-        TEST_TRANSACTION_ID,
-        TEST_METER_VALUES_INTERVAL_MS
-      )
+      const meterValue = buildMeterValue(station, {
+        interval: TEST_METER_VALUES_INTERVAL_MS,
+        transactionId: TEST_TRANSACTION_ID,
+      })
       const energySamples = meterValue.sampledValue.filter(
         sv =>
           (sv as { measurand?: MeterValueMeasurand }).measurand ===

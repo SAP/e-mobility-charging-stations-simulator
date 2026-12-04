@@ -1294,14 +1294,16 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
       ): number | undefined =>
         OCPP20ServiceUtils.buildTransactionMeterValue(
           mockStation,
-          1,
-          1,
-          'tx-independent-cadences',
-          60_000,
-          measurandsKey,
-          context,
-          timestamp,
-          60_000
+          {
+            connectorId: 1,
+            context,
+            energyNominalIntervalOverride: 60_000,
+            evseId: 1,
+            interval: 60_000,
+            measurandsKey,
+            timestamp,
+            transactionId: 'tx-independent-cadences'
+          }
         ).sampledValue.find(
           sample => sample.measurand === OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL
         )?.value
@@ -1403,14 +1405,16 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
 
         OCPP20ServiceUtils.buildTransactionMeterValue(
           mockStation,
-          1,
-          1,
-          transactionId,
-          30_000,
-          TX_UPDATED_MEASURANDS_KEY,
-          OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-          new Date(baselineTimestamp + 30_000),
-          60_000
+          {
+            connectorId: 1,
+            context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+            energyNominalIntervalOverride: 60_000,
+            evseId: 1,
+            interval: 30_000,
+            measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+            timestamp: new Date(baselineTimestamp + 30_000),
+            transactionId
+          }
         )
         await OCPP20ServiceUtils.emitClockAlignedMeterValues(
           mockStation,
@@ -3683,15 +3687,14 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
         110
       )
 
-      const periodicMeterValue = buildMeterValue(
-        mockStation,
+      const periodicMeterValue = buildMeterValue(mockStation, {
+        context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+        debug: false,
+        identity: { connectorId: 1, energyNominalInterval: 30_000, evseId: 1 },
+        interval: 30_000,
+        measurandsKey: TX_UPDATED_MEASURANDS_KEY,
         transactionId,
-        30_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-        false,
-        { connectorId: 1, energyNominalInterval: 30_000, evseId: 1 }
-      )
+      })
 
       assert.strictEqual(connectorStatus.transactionEnergyActiveImportRegisterValue, 120)
       assert.strictEqual(
@@ -3783,13 +3786,12 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
         30_000
       )
 
-      buildMeterValue(
-        mockStation,
+      buildMeterValue(mockStation, {
+        context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+        interval: 60_000,
+        measurandsKey: TX_UPDATED_MEASURANDS_KEY,
         transactionId,
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC
-      )
+      })
 
       const afterPeriodic = connectorStatus.transactionEnergyActiveImportRegisterValue ?? 0
       assert.ok(afterPeriodic >= afterAligned && afterPeriodic <= afterAligned + 30)
@@ -3979,12 +3981,11 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
         firstAlignedAt.getTime()
       )
       mock.timers.tick(30_000)
-      buildMeterValue(
-        mockStation,
-        '00000000-0000-4000-8000-000000000011',
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY
-      )
+      buildMeterValue(mockStation, {
+        interval: 60_000,
+        measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+        transactionId: '00000000-0000-4000-8000-000000000011',
+      })
       assert.strictEqual(connectorStatus.energyActiveImportRegisterValue, 130)
       await OCPP20ServiceUtils.emitClockAlignedMeterValues(
         mockStation,
@@ -5631,12 +5632,11 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
       connectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt = new Date(
         Date.now() - 3_600_000
       )
-      const meterValue = buildMeterValue(
-        mockStation,
-        'tx-main-energy',
-        3_600_000,
-        ALIGNED_MEASURANDS_KEY
-      )
+      const meterValue = buildMeterValue(mockStation, {
+        interval: 3_600_000,
+        measurandsKey: ALIGNED_MEASURANDS_KEY,
+        transactionId: 'tx-main-energy',
+      })
 
       assert.strictEqual(
         meterValue.sampledValue.find(
@@ -5925,14 +5925,16 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
 
       OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        1,
-        1,
-        'tx-new-owner',
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-        new Date(120_000),
-        60_000
+        {
+          connectorId: 1,
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          energyNominalIntervalOverride: 60_000,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+          timestamp: new Date(120_000),
+          transactionId: 'tx-new-owner'
+        }
       )
 
       assert.strictEqual(
@@ -5974,14 +5976,16 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
 
       OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        1,
-        1,
-        'tx-after-idle',
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-        new Date(120_000),
-        60_000
+        {
+          connectorId: 1,
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          energyNominalIntervalOverride: 60_000,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+          timestamp: new Date(120_000),
+          transactionId: 'tx-after-idle'
+        }
       )
 
       assert.strictEqual(connectorStatus.energyActiveImportRegisterValue, 130)
@@ -6029,33 +6033,39 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
 
       const firstObservation = OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        2,
-        1,
-        'tx-shared-periodic-2',
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-        timestamp
+        {
+          connectorId: 2,
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+          timestamp,
+          transactionId: 'tx-shared-periodic-2'
+        }
       )
       const matchingObservation = OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        1,
-        1,
-        'tx-shared-periodic-1',
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-        timestamp
+        {
+          connectorId: 1,
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+          timestamp,
+          transactionId: 'tx-shared-periodic-1'
+        }
       )
       const repeatedObservation = OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        2,
-        1,
-        'tx-shared-periodic-2',
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-        timestamp
+        {
+          connectorId: 2,
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+          timestamp,
+          transactionId: 'tx-shared-periodic-2'
+        }
       )
 
       assert.strictEqual(
@@ -6134,15 +6144,17 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
 
       const meterValue = OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        1,
-        1,
-        'tx-settlement',
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-        new Date(30_000),
-        60_000,
-        true
+        {
+          connectorId: 1,
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          energyNominalIntervalOverride: 60_000,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+          settlementOnly: true,
+          timestamp: new Date(30_000),
+          transactionId: 'tx-settlement'
+        }
       )
 
       assert.strictEqual(connectorStatus.transactionEnergyActiveImportRegisterValue, 30)
@@ -6155,14 +6167,16 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
 
       const deliveredMeterValue = OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        1,
-        1,
-        'tx-settlement',
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-        new Date(60_000),
-        60_000
+        {
+          connectorId: 1,
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          energyNominalIntervalOverride: 60_000,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+          timestamp: new Date(60_000),
+          transactionId: 'tx-settlement'
+        }
       )
       assert.strictEqual(
         deliveredMeterValue.sampledValue.find(
@@ -6209,14 +6223,16 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
 
       OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        1,
-        1,
-        'tx-legacy-carry',
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-        new Date(30_000),
-        60_000
+        {
+          connectorId: 1,
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          energyNominalIntervalOverride: 60_000,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+          timestamp: new Date(30_000),
+          transactionId: 'tx-legacy-carry'
+        }
       )
       assert.strictEqual(
         getPendingTransactionInterval(connectorStatus, TX_UPDATED_MEASURANDS_KEY),
@@ -6230,14 +6246,16 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
       )
       const deliveredMeterValue = OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        1,
-        1,
-        'tx-legacy-carry',
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-        new Date(60_000),
-        60_000
+        {
+          connectorId: 1,
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          energyNominalIntervalOverride: 60_000,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+          timestamp: new Date(60_000),
+          transactionId: 'tx-legacy-carry'
+        }
       )
       assert.strictEqual(
         deliveredMeterValue.sampledValue.find(
@@ -6289,14 +6307,16 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
 
       const meterValue = OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        1,
-        1,
-        'tx-interval-identities',
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-        new Date(60_000),
-        60_000
+        {
+          connectorId: 1,
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          energyNominalIntervalOverride: 60_000,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+          timestamp: new Date(60_000),
+          transactionId: 'tx-interval-identities'
+        }
       )
 
       const intervalSamples = meterValue.sampledValue.filter(
@@ -6333,14 +6353,16 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
       mockStation.__injectCoherentSession(session.transactionId, session)
       const coherentMeterValue = OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        1,
-        1,
-        session.transactionId,
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-        new Date(120_000),
-        60_000
+        {
+          connectorId: 1,
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          energyNominalIntervalOverride: 60_000,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+          timestamp: new Date(120_000),
+          transactionId: session.transactionId
+        }
       )
       assert.deepStrictEqual(
         coherentMeterValue.sampledValue
@@ -6411,14 +6433,16 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
         }
         return OCPP20ServiceUtils.buildTransactionMeterValue(
           mockStation,
-          1,
-          1,
-          transactionId,
-          60_000,
-          TX_UPDATED_MEASURANDS_KEY,
-          context,
-          new Date(60_000),
-          60_000
+          {
+            connectorId: 1,
+            context,
+            energyNominalIntervalOverride: 60_000,
+            evseId: 1,
+            interval: 60_000,
+            measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+            timestamp: new Date(60_000),
+            transactionId
+          }
         ).sampledValue.filter(
           sample => sample.measurand === OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL
         ).length
@@ -6475,15 +6499,17 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
 
       OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        1,
-        1,
-        session.transactionId,
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-        new Date(30_000),
-        60_000,
-        true
+        {
+          connectorId: 1,
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          energyNominalIntervalOverride: 60_000,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+          settlementOnly: true,
+          timestamp: new Date(30_000),
+          transactionId: session.transactionId
+        }
       )
       assert.strictEqual(
         getPendingTransactionInterval(connectorStatus, TX_UPDATED_MEASURANDS_KEY),
@@ -6492,14 +6518,16 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
 
       const deliveredMeterValue = OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        1,
-        1,
-        session.transactionId,
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-        new Date(60_000),
-        60_000
+        {
+          connectorId: 1,
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          energyNominalIntervalOverride: 60_000,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+          timestamp: new Date(60_000),
+          transactionId: session.transactionId
+        }
       )
       assert.strictEqual(
         deliveredMeterValue.sampledValue.find(
@@ -6563,14 +6591,16 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
 
       OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        1,
-        1,
-        session.transactionId,
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-        new Date(30_000),
-        60_000
+        {
+          connectorId: 1,
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          energyNominalIntervalOverride: 60_000,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+          timestamp: new Date(30_000),
+          transactionId: session.transactionId
+        }
       )
       assert.strictEqual(
         getPendingTransactionInterval(connectorStatus, TX_UPDATED_MEASURANDS_KEY),
@@ -6584,14 +6614,16 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
       )
       const deliveredMeterValue = OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        1,
-        1,
-        session.transactionId,
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-        new Date(60_000),
-        60_000
+        {
+          connectorId: 1,
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          energyNominalIntervalOverride: 60_000,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+          timestamp: new Date(60_000),
+          transactionId: session.transactionId
+        }
       )
       assert.strictEqual(
         deliveredMeterValue.sampledValue.find(
@@ -6636,14 +6668,16 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
 
       const meterValue = OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        1,
-        1,
-        'tx-phase-interval',
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-        new Date(60_000),
-        60_000
+        {
+          connectorId: 1,
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          energyNominalIntervalOverride: 60_000,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+          timestamp: new Date(60_000),
+          transactionId: 'tx-phase-interval'
+        }
       )
 
       const intervals = meterValue.sampledValue.filter(
@@ -6690,13 +6724,15 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
 
       OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        2,
-        1,
-        'tx-legacy-non-owner',
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-        new Date(60_000)
+        {
+          connectorId: 2,
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+          timestamp: new Date(60_000),
+          transactionId: 'tx-legacy-non-owner'
+        }
       )
 
       assert.strictEqual(connector1.energyActiveImportRegisterValue, 100)
@@ -6904,28 +6940,32 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
 
       OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        1,
-        1,
-        coherentSession.transactionId,
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-        new Date(60_000),
-        60_000
+        {
+          connectorId: 1,
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          energyNominalIntervalOverride: 60_000,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+          timestamp: new Date(60_000),
+          transactionId: coherentSession.transactionId
+        }
       )
 
       assert.strictEqual(peer.transactionEnergyActiveImportRegisterValue, 15)
       assert.strictEqual(getPendingTransactionInterval(peer, TX_UPDATED_MEASURANDS_KEY), 15)
       const peerMeterValue = OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        2,
-        1,
-        'tx-legacy-peer',
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-        new Date(60_000),
-        60_000
+        {
+          connectorId: 2,
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          energyNominalIntervalOverride: 60_000,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+          timestamp: new Date(60_000),
+          transactionId: 'tx-legacy-peer'
+        }
       )
       assert.strictEqual(
         peerMeterValue.sampledValue.find(
@@ -7000,14 +7040,16 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
 
       const meterValue = OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        3,
-        1,
-        'tx-mixed-legacy-target',
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.TRANSACTION_END,
-        new Date(60_000),
-        60_000
+        {
+          connectorId: 3,
+          context: OCPP20ReadingContextEnumType.TRANSACTION_END,
+          energyNominalIntervalOverride: 60_000,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+          timestamp: new Date(60_000),
+          transactionId: 'tx-mixed-legacy-target'
+        }
       )
 
       const register = meterValue.sampledValue.find(
@@ -7197,14 +7239,16 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
 
       const meterValue = OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        1,
-        1,
-        'tx-late-owner',
-        60_000,
-        ALIGNED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.SAMPLE_CLOCK,
-        new Date(60_000),
-        60_000
+        {
+          connectorId: 1,
+          context: OCPP20ReadingContextEnumType.SAMPLE_CLOCK,
+          energyNominalIntervalOverride: 60_000,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: ALIGNED_MEASURANDS_KEY,
+          timestamp: new Date(60_000),
+          transactionId: 'tx-late-owner'
+        }
       )
 
       assert.strictEqual(
@@ -7415,13 +7459,15 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
 
       OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        2,
-        1,
-        'tx-shared-ending',
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.TRANSACTION_END,
-        new Date(30_000)
+        {
+          connectorId: 2,
+          context: OCPP20ReadingContextEnumType.TRANSACTION_END,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+          timestamp: new Date(30_000),
+          transactionId: 'tx-shared-ending'
+        }
       )
       const firstSharedObservationWh = connector1.transactionEnergyActiveImportRegisterValue ?? 0
       assert.strictEqual(
@@ -7438,13 +7484,15 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
 
       OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        1,
-        1,
-        'tx-shared-owner',
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-        new Date(60_000)
+        {
+          connectorId: 1,
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+          timestamp: new Date(60_000),
+          transactionId: 'tx-shared-owner'
+        }
       )
 
       assert.strictEqual(
@@ -7721,13 +7769,15 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
 
       OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        2,
-        1,
-        session2.transactionId,
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-        new Date(60_000)
+        {
+          connectorId: 2,
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+          timestamp: new Date(60_000),
+          transactionId: session2.transactionId
+        }
       )
       assert.ok(session2.socPercent > 30)
       const sharedRegisterAfterNonOwnerTick =
@@ -7737,13 +7787,15 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
       assert.ok(sharedRegisterAfterNonOwnerTick < 670)
       const peerMeterValue = OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        1,
-        1,
-        session1.transactionId,
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-        new Date(60_000)
+        {
+          connectorId: 1,
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+          timestamp: new Date(60_000),
+          transactionId: session1.transactionId
+        }
       )
       assert.ok(
         (peerMeterValue.sampledValue.find(
@@ -7760,13 +7812,15 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
       connector2.transactionEnding = true
       OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        2,
-        1,
-        session2.transactionId,
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.TRANSACTION_END,
-        new Date(120_000)
+        {
+          connectorId: 2,
+          context: OCPP20ReadingContextEnumType.TRANSACTION_END,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+          timestamp: new Date(120_000),
+          transactionId: session2.transactionId
+        }
       )
       const sharedRegisterAfterNonOwnerEnd =
         (connector1.energyActiveImportRegisterValue ?? 0) +
@@ -7783,13 +7837,15 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
       const connector1SocBeforeOwnership = session1.socPercent
       OCPP20ServiceUtils.buildTransactionMeterValue(
         mockStation,
-        1,
-        1,
-        session1.transactionId,
-        60_000,
-        TX_UPDATED_MEASURANDS_KEY,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-        new Date(180_000)
+        {
+          connectorId: 1,
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: TX_UPDATED_MEASURANDS_KEY,
+          timestamp: new Date(180_000),
+          transactionId: session1.transactionId
+        }
       )
       assert.ok(session1.socPercent > connector1SocBeforeOwnership)
       assert.ok(
@@ -8604,13 +8660,12 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
       if (mockStation.stationInfo != null) mockStation.stationInfo.meteringPerTransaction = true
       connector1.transactionEnergyActiveImportRegisterValue = 111
       connector2.transactionEnergyActiveImportRegisterValue = 22222
-      const transactionalMeterValue = buildMeterValue(
-        mockStation,
-        'tx-evse-2',
-        60_000,
+      const transactionalMeterValue = buildMeterValue(mockStation, {
+        context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+        interval: 60_000,
         measurandsKey,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC
-      )
+        transactionId: 'tx-evse-2',
+      })
       const transactionalEnergy = transactionalMeterValue.sampledValue.find(
         sample => sample.measurand === OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_REGISTER
       )

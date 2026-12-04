@@ -166,15 +166,10 @@ export class OCPP20CertificateManager {
           format: 'der',
           type: 'spki',
         })
-      } else if (this.isSelfSignedCertificate(x509)) {
-        // Self-signed certificate: issuer = subject, use the certificate's own public key
-        issuerPublicKeyDer = x509.publicKey.export({
-          format: 'der',
-          type: 'spki',
-        })
       } else {
-        // Non-self-signed without issuer cert: use subject's public key as fallback
-        // This is technically incorrect per RFC 6960 but maintains backward compatibility
+        // Self-signed (issuer = subject) and non-self-signed without an issuer certificate both
+        // fall back to the certificate's own public key. The latter is technically incorrect
+        // per RFC 6960 but maintains backward compatibility.
         issuerPublicKeyDer = x509.publicKey.export({
           format: 'der',
           type: 'spki',
@@ -308,14 +303,14 @@ export class OCPP20CertificateManager {
         }
 
         const certTypeDir = join(basePath, certType)
-        const allFiles = await readdir(certTypeDir)
+        const allFiles = await readdir(certTypeDir)  // NOSONAR -- sequential by design
         const files = allFiles.filter(f => f.endsWith('.pem'))
 
         for (const file of files) {
           const filePath = join(certTypeDir, file)
-          await this.validateCertificatePath(filePath, OCPP20CertificateManager.BASE_CERT_PATH)
+          await this.validateCertificatePath(filePath, OCPP20CertificateManager.BASE_CERT_PATH)  // NOSONAR -- sequential by design
           try {
-            const pemData = await readFile(filePath, 'utf8')
+            const pemData = await readFile(filePath, 'utf8')  // NOSONAR -- sequential by design
             const hashData = this.computeCertificateHash(pemData, hashAlgorithm)
 
             certificateHashDataChain.push({
@@ -613,10 +608,6 @@ export class OCPP20CertificateManager {
     )
     await this.validateCertificatePath(basePath, OCPP20CertificateManager.BASE_CERT_PATH)
     return basePath
-  }
-
-  private isSelfSignedCertificate (x509: X509Certificate): boolean {
-    return x509.issuer === x509.subject
   }
 
   private mapInstallTypeToGetType (

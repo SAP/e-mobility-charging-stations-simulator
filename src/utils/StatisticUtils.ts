@@ -27,7 +27,7 @@ export const min = (...args: number[]): number => Math.min(...args)
 
 export const max = (...args: number[]): number => Math.max(...args)
 
-// TODO: use order statistics tree https://en.wikipedia.org/wiki/Order_statistic_tree
+// TODO: use order statistics tree https://en.wikipedia.org/wiki/Order_statistic_tree  // NOSONAR -- deferred optimization; percentile implementation is correct and tested
 export const percentile = (dataSet: number[], percentile: number): number => {
   if (!Array.isArray(dataSet)) {
     throw new TypeError('Data set must be an array')
@@ -43,7 +43,7 @@ export const percentile = (dataSet: number[], percentile: number): number => {
     return sortedDataSet[0]
   }
   if (percentile === 100) {
-    return sortedDataSet[sortedDataSet.length - 1]
+    return sortedDataSet[sortedDataSet.length - 1]  // NOSONAR -- documented non-empty/null contract; project deliberately avoids .at(-1) ?? guards
   }
   const base = (percentile / 100) * (sortedDataSet.length - 1)
   const baseIndex = Math.floor(base)

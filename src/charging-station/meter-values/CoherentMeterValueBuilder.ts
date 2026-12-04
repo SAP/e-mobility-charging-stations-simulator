@@ -298,11 +298,12 @@ const applyRegisterValuesWithoutPhases = (
  * @param measurand - Target measurand.
  * @param phase - Template `phase` field (may be `undefined`).
  * @param sample - Coherent sample (source of aggregate values).
- * @param numberOfPhases - Session phase count.
- * @param currentType - Session current topology.
- * @param connectorStatus - Connector status (for the energy register).
- * @param energyRegisterWhOverride - Explicit register selected by caller semantics.
- * @param energyIntervalWhOverride - Transaction interval energy selected by caller semantics.
+ * @param options - Snapshot-related knobs.
+ * @param options.numberOfPhases - Session phase count.
+ * @param options.currentType - Session current topology.
+ * @param options.connectorStatus - Connector status (for the energy register).
+ * @param options.energyRegisterWhOverride - Explicit register selected by caller semantics.
+ * @param options.energyIntervalWhOverride - Transaction interval energy selected by caller semantics.
  * @returns Value to emit, or `undefined` if the combination is unsupported.
  *
  * Supported measurands: `Current.Import`, `Energy.Active.Import.Interval`,
@@ -318,12 +319,21 @@ const resolvePhasedValue = (
   measurand: MeterValueMeasurand,
   phase: MeterValuePhase | undefined,
   sample: CoherentSample,
-  numberOfPhases: number,
-  currentType: CurrentType,
-  connectorStatus: ConnectorStatus,
-  energyRegisterWhOverride?: number,
-  energyIntervalWhOverride?: number
+  options: {
+    connectorStatus: ConnectorStatus
+    currentType: CurrentType
+    energyIntervalWhOverride?: number
+    energyRegisterWhOverride?: number
+    numberOfPhases: number
+  }
 ): number | undefined => {
+  const {
+    connectorStatus,
+    currentType,
+    energyIntervalWhOverride,
+    energyRegisterWhOverride,
+    numberOfPhases,
+  } = options
   const family = phaseFamily(phase)
   if (family === 'Unsupported') return undefined
   if (family === 'LineToNeutral') {
@@ -472,14 +482,15 @@ const projectEnergyRegisterWh = (
  * @param currentType - Physical current topology.
  * @param buildVersionedSampledValue - OCPP-version sampled-value builder.
  * @param sample - Already computed physical sample.
- * @param mvContext - Optional MeterValue reading context.
- * @param enabledMeasurands - Optional configured measurand allow-list.
- * @param registerValuesWithoutPhases - Whether phased energy-register values are suppressed.
- * @param timestamp - Shared MeterValue/signature timestamp.
- * @param connectorStatusOverride - Exact connector state when connector ids are EVSE-local.
- * @param evseIdOverride - Exact EVSE id when connector ids are EVSE-local.
- * @param energyRegisterWhOverride - Explicit register selected by caller semantics.
- * @param energyIntervalWhOverride - Transaction interval energy already committed by a peer.
+ * @param options - Projection knobs.
+ * @param options.mvContext - Optional MeterValue reading context.
+ * @param options.enabledMeasurands - Optional configured measurand allow-list.
+ * @param options.registerValuesWithoutPhases - Whether phased energy-register values are suppressed.
+ * @param options.timestamp - Shared MeterValue/signature timestamp.
+ * @param options.connectorStatusOverride - Exact connector state when connector ids are EVSE-local.
+ * @param options.evseIdOverride - Exact EVSE id when connector ids are EVSE-local.
+ * @param options.energyRegisterWhOverride - Explicit register selected by caller semantics.
+ * @param options.energyIntervalWhOverride - Transaction interval energy already committed by a peer.
  * @returns MeterValue projected in stable measurand/template order.
  */
 const serializeCoherentMeterValue = (
@@ -489,15 +500,27 @@ const serializeCoherentMeterValue = (
   currentType: CurrentType,
   buildVersionedSampledValue: BuildVersionedSampledValue,
   sample: CoherentSample,
-  mvContext?: MeterValueContext,
-  enabledMeasurands?: ReadonlySet<MeterValueMeasurand>,
-  registerValuesWithoutPhases?: boolean,
-  timestamp = new Date(),
-  connectorStatusOverride?: ConnectorStatus,
-  evseIdOverride?: number,
-  energyRegisterWhOverride?: number,
-  energyIntervalWhOverride?: number
+  options: {
+    connectorStatusOverride?: ConnectorStatus
+    enabledMeasurands?: ReadonlySet<MeterValueMeasurand>
+    energyIntervalWhOverride?: number
+    energyRegisterWhOverride?: number
+    evseIdOverride?: number
+    mvContext?: MeterValueContext
+    registerValuesWithoutPhases?: boolean
+    timestamp?: Date
+  } = {}
 ): MeterValue => {
+  const {
+    connectorStatusOverride,
+    enabledMeasurands,
+    energyIntervalWhOverride,
+    energyRegisterWhOverride,
+    evseIdOverride,
+    mvContext,
+    registerValuesWithoutPhases,
+    timestamp = new Date(),
+  } = options
   const connectorStatus = connectorStatusOverride ?? context.getConnectorStatus(connectorId)
   if (connectorStatus == null) {
     return { sampledValue: [], timestamp: new Date() }
@@ -573,16 +596,13 @@ const serializeCoherentMeterValue = (
             energyRegisterWhOverride
           )
           : undefined
-      const raw = resolvePhasedValue(
-        measurand,
-        template.phase,
-        sample,
-        numberOfPhases,
-        currentType,
+      const raw = resolvePhasedValue(measurand, template.phase, sample, {
         connectorStatus,
-        templateEnergyRegisterWh,
-        energyIntervalWhOverride
-      )
+        currentType,
+        energyIntervalWhOverride,
+        energyRegisterWhOverride: templateEnergyRegisterWh,
+        numberOfPhases,
+      })
       if (raw == null) {
         logger.warn(
           `${context.logPrefix()} ${moduleName}.serializeCoherentMeterValue: unsupported (${measurand}, phase=${String(template.phase)}) - template skipped`
@@ -637,18 +657,33 @@ export const buildCoherentMeterValue = (
   session: CoherentSession,
   buildVersionedSampledValue: BuildVersionedSampledValue,
   options: ComputeSampleOptions,
-  mvContext?: MeterValueContext,
-  enabledMeasurands?: ReadonlySet<MeterValueMeasurand>,
-  registerValuesWithoutPhases?: boolean,
-  timestamp = new Date(),
-  connectorStatusOverride?: ConnectorStatus,
-  evseIdOverride?: number,
-  useTransactionEnergyRegister = false,
-  explicitEnergyRegisterWhOverride?: number,
-  commitEnergyRegisters = true,
-  deferEnergyInterval = false,
-  intervalBaselineKey = 'default'
+  commitOptions: {
+    commitEnergyRegisters?: boolean
+    connectorStatusOverride?: ConnectorStatus
+    deferEnergyInterval?: boolean
+    enabledMeasurands?: ReadonlySet<MeterValueMeasurand>
+    evseIdOverride?: number
+    explicitEnergyRegisterWhOverride?: number
+    intervalBaselineKey?: string
+    mvContext?: MeterValueContext
+    registerValuesWithoutPhases?: boolean
+    timestamp?: Date
+    useTransactionEnergyRegister?: boolean
+  } = {}
 ): MeterValue => {
+  const {
+    commitEnergyRegisters = true,
+    connectorStatusOverride,
+    deferEnergyInterval = false,
+    enabledMeasurands,
+    evseIdOverride,
+    explicitEnergyRegisterWhOverride,
+    intervalBaselineKey = 'default',
+    mvContext,
+    registerValuesWithoutPhases,
+    timestamp = new Date(),
+    useTransactionEnergyRegister = false,
+  } = commitOptions
   const connectorStatus =
     connectorStatusOverride ?? context.getConnectorStatus(session.connectorId, session.evseId)
   if (connectorStatus == null) {
@@ -705,14 +740,16 @@ export const buildCoherentMeterValue = (
     session.currentType,
     buildVersionedSampledValue,
     sample,
-    mvContext,
-    enabledMeasurands,
-    registerValuesWithoutPhases,
-    timestamp,
-    connectorStatus,
-    evseIdOverride,
-    energyRegisterWhOverride,
-    intervalEnergyValue
+    {
+      connectorStatusOverride: connectorStatus,
+      enabledMeasurands,
+      energyIntervalWhOverride: intervalEnergyValue,
+      energyRegisterWhOverride,
+      evseIdOverride,
+      mvContext,
+      registerValuesWithoutPhases,
+      timestamp,
+    }
   )
   if (!snapshotOnly && !deferEnergyInterval) {
     const emitsIntervalEnergy = meterValue.sampledValue.some(
@@ -742,29 +779,42 @@ export const buildCoherentMeterValue = (
  * @param context - Charging-station context.
  * @param session - Active coherent session.
  * @param buildVersionedSampledValue - OCPP-version sampled-value builder.
- * @param mvContext - Optional MeterValue reading context.
- * @param enabledMeasurands - Optional configured measurand allow-list.
- * @param registerValuesWithoutPhases - Whether phased energy-register values are suppressed.
- * @param timestamp - Shared MeterValue/signature timestamp.
- * @param connectorStatusOverride - Exact connector state when connector ids are EVSE-local.
- * @param evseIdOverride - Exact EVSE id when connector ids are EVSE-local.
- * @param energyRegisterWhOverride - Explicit register selected by caller semantics.
- * @param intervalBaselineKey - Configuration-scoped interval baseline key.
+ * @param options - Snapshot projection knobs.
+ * @param options.mvContext - Optional MeterValue reading context.
+ * @param options.enabledMeasurands - Optional configured measurand allow-list.
+ * @param options.registerValuesWithoutPhases - Whether phased energy-register values are suppressed.
+ * @param options.timestamp - Shared MeterValue/signature timestamp.
+ * @param options.connectorStatusOverride - Exact connector state when connector ids are EVSE-local.
+ * @param options.evseIdOverride - Exact EVSE id when connector ids are EVSE-local.
+ * @param options.energyRegisterWhOverride - Explicit register selected by caller semantics.
+ * @param options.intervalBaselineKey - Configuration-scoped interval baseline key.
  * @returns Snapshot MeterValue.
  */
 export const buildCoherentMeterValueSnapshot = (
   context: ICoherentContext,
   session: CoherentSession,
   buildVersionedSampledValue: BuildVersionedSampledValue,
-  mvContext?: MeterValueContext,
-  enabledMeasurands?: ReadonlySet<MeterValueMeasurand>,
-  registerValuesWithoutPhases?: boolean,
-  timestamp = new Date(),
-  connectorStatusOverride?: ConnectorStatus,
-  evseIdOverride?: number,
-  energyRegisterWhOverride?: number,
-  intervalBaselineKey = 'default'
+  options: {
+    connectorStatusOverride?: ConnectorStatus
+    enabledMeasurands?: ReadonlySet<MeterValueMeasurand>
+    energyRegisterWhOverride?: number
+    evseIdOverride?: number
+    intervalBaselineKey?: string
+    mvContext?: MeterValueContext
+    registerValuesWithoutPhases?: boolean
+    timestamp?: Date
+  } = {}
 ): MeterValue => {
+  const {
+    connectorStatusOverride,
+    enabledMeasurands,
+    energyRegisterWhOverride,
+    evseIdOverride,
+    intervalBaselineKey = 'default',
+    mvContext,
+    registerValuesWithoutPhases,
+    timestamp = new Date(),
+  } = options
   const connectorStatus =
     connectorStatusOverride ?? context.getConnectorStatus(session.connectorId, session.evseId)
   if (connectorStatus == null) {
@@ -777,17 +827,19 @@ export const buildCoherentMeterValueSnapshot = (
     session.currentType,
     buildVersionedSampledValue,
     getCoherentSampleSnapshot(context, connectorStatus, session),
-    mvContext,
-    enabledMeasurands,
-    registerValuesWithoutPhases,
-    timestamp,
-    connectorStatus,
-    evseIdOverride,
-    energyRegisterWhOverride,
-    Math.max(
-      0,
-      (connectorStatus.transactionEnergyActiveImportRegisterValue ?? 0) -
-        (connectorStatus.transactionEnergyActiveImportIntervalBaselines?.[intervalBaselineKey] ?? 0)
-    ) + (connectorStatus.transactionEnergyActiveImportIntervalCarry?.[intervalBaselineKey] ?? 0)
+    {
+      connectorStatusOverride: connectorStatus,
+      enabledMeasurands,
+      energyIntervalWhOverride: Math.max(
+        0,
+        (connectorStatus.transactionEnergyActiveImportRegisterValue ?? 0) -
+          (connectorStatus.transactionEnergyActiveImportIntervalBaselines?.[intervalBaselineKey] ?? 0)
+      ) + (connectorStatus.transactionEnergyActiveImportIntervalCarry?.[intervalBaselineKey] ?? 0),
+      energyRegisterWhOverride,
+      evseIdOverride,
+      mvContext,
+      registerValuesWithoutPhases,
+      timestamp,
+    }
   )
 }

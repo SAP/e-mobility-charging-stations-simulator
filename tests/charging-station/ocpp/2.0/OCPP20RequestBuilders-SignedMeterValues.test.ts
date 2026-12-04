@@ -237,7 +237,7 @@ await describe('OCPP 2.0 Signed Meter Values', async () => {
         TEST_PUBLIC_KEY_HEX
       )
 
-      const meterValue = buildMeterValue(station, TEST_TRANSACTION_ID_STRING, 0)
+      const meterValue = buildMeterValue(station, { interval: 0, transactionId: TEST_TRANSACTION_ID_STRING })
 
       assert.ok(meterValue.sampledValue.length > 0)
       const energySampledValue = meterValue.sampledValue.find(
@@ -253,7 +253,7 @@ await describe('OCPP 2.0 Signed Meter Values', async () => {
     })
 
     await it('should not add signedMeterValue when SignReadings is not configured', () => {
-      const meterValue = buildMeterValue(station, TEST_TRANSACTION_ID_STRING, 0)
+      const meterValue = buildMeterValue(station, { interval: 0, transactionId: TEST_TRANSACTION_ID_STRING })
 
       assert.ok(meterValue.sampledValue.length > 0)
       const energySampledValue = meterValue.sampledValue.find(
@@ -270,7 +270,7 @@ await describe('OCPP 2.0 Signed Meter Values', async () => {
         'false'
       )
 
-      const meterValue = buildMeterValue(station, TEST_TRANSACTION_ID_STRING, 0)
+      const meterValue = buildMeterValue(station, { interval: 0, transactionId: TEST_TRANSACTION_ID_STRING })
 
       const energySampledValue = meterValue.sampledValue.find(
         sv => sv.measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER
@@ -299,7 +299,7 @@ await describe('OCPP 2.0 Signed Meter Values', async () => {
         'Voltage,Energy.Active.Import.Register'
       )
 
-      const meterValue = buildMeterValue(station, TEST_TRANSACTION_ID_STRING, 0)
+      const meterValue = buildMeterValue(station, { interval: 0, transactionId: TEST_TRANSACTION_ID_STRING })
 
       const voltageSampledValue = meterValue.sampledValue.find(
         sv => sv.measurand === MeterValueMeasurand.VOLTAGE
@@ -336,7 +336,7 @@ await describe('OCPP 2.0 Signed Meter Values', async () => {
       const connectorStatus = station.getConnectorStatus(1)
       assert.strictEqual(connectorStatus?.publicKeySentInTransaction ?? false, false)
 
-      buildMeterValue(station, TEST_TRANSACTION_ID_STRING, 0)
+      buildMeterValue(station, { interval: 0, transactionId: TEST_TRANSACTION_ID_STRING })
 
       assert.strictEqual(connectorStatus?.publicKeySentInTransaction, true)
     })
@@ -358,13 +358,11 @@ await describe('OCPP 2.0 Signed Meter Values', async () => {
         PublicKeyWithSignedMeterValueEnumType.Never
       )
 
-      const meterValue = buildMeterValue(
-        station,
-        TEST_TRANSACTION_ID_STRING,
-        0,
-        undefined,
-        OCPP20ReadingContextEnumType.TRANSACTION_BEGIN
-      )
+      const meterValue = buildMeterValue(station, {
+        context: OCPP20ReadingContextEnumType.TRANSACTION_BEGIN,
+        interval: 0,
+        transactionId: TEST_TRANSACTION_ID_STRING,
+      })
 
       const energySampledValue = meterValue.sampledValue.find(
         sv => sv.measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER
@@ -398,13 +396,11 @@ await describe('OCPP 2.0 Signed Meter Values', async () => {
         TEST_PUBLIC_KEY_HEX
       )
 
-      const meterValue = buildMeterValue(
-        station,
-        TEST_TRANSACTION_ID_STRING,
-        0,
-        undefined,
-        OCPP20ReadingContextEnumType.TRANSACTION_BEGIN
-      )
+      const meterValue = buildMeterValue(station, {
+        context: OCPP20ReadingContextEnumType.TRANSACTION_BEGIN,
+        interval: 0,
+        transactionId: TEST_TRANSACTION_ID_STRING,
+      })
 
       const energySampledValue = meterValue.sampledValue.find(
         sv => sv.measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER
@@ -432,13 +428,11 @@ await describe('OCPP 2.0 Signed Meter Values', async () => {
         PublicKeyWithSignedMeterValueEnumType.Never
       )
 
-      const meterValue = buildMeterValue(
-        station,
-        TEST_TRANSACTION_ID_STRING,
-        0,
-        undefined,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC
-      )
+      const meterValue = buildMeterValue(station, {
+        context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+        interval: 0,
+        transactionId: TEST_TRANSACTION_ID_STRING,
+      })
 
       const energySampledValue = meterValue.sampledValue.find(
         sv => sv.measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER
@@ -472,13 +466,11 @@ await describe('OCPP 2.0 Signed Meter Values', async () => {
         TEST_PUBLIC_KEY_HEX
       )
 
-      const meterValue = buildMeterValue(
-        station,
-        TEST_TRANSACTION_ID_STRING,
-        0,
-        undefined,
-        OCPP20ReadingContextEnumType.SAMPLE_PERIODIC
-      )
+      const meterValue = buildMeterValue(station, {
+        context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+        interval: 0,
+        transactionId: TEST_TRANSACTION_ID_STRING,
+      })
 
       const energySampledValue = meterValue.sampledValue.find(
         sv => sv.measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER
@@ -516,13 +508,11 @@ await describe('OCPP 2.0 Signed Meter Values', async () => {
         TEST_PUBLIC_KEY_HEX
       )
 
-      const meterValue = buildMeterValue(
-        station,
-        TEST_TRANSACTION_ID_STRING,
-        0,
-        undefined,
-        OCPP20ReadingContextEnumType.TRANSACTION_END
-      )
+      const meterValue = buildMeterValue(station, {
+        context: OCPP20ReadingContextEnumType.TRANSACTION_END,
+        interval: 0,
+        transactionId: TEST_TRANSACTION_ID_STRING,
+      })
 
       const energySampledValue = meterValue.sampledValue.find(
         sv => sv.measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER

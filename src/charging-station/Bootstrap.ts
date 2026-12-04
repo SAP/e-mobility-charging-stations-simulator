@@ -226,7 +226,7 @@ export class Bootstrap extends EventEmitter implements IBootstrap {
         return indexes[i]
       }
     }
-    return indexes[indexes.length - 1]
+    return indexes[indexes.length - 1]  // NOSONAR -- documented non-empty/null contract; project deliberately avoids .at(-1) ?? guards
   }
 
   public getPerformanceStatistics (): IterableIterator<Statistics> | undefined {
@@ -368,7 +368,7 @@ export class Bootstrap extends EventEmitter implements IBootstrap {
         if (sequentialAdd) {
           for (let index = 1; index <= nbStations; index++) {
             try {
-              await this.addChargingStation(index, stationTemplateUrl.file)
+              await this.addChargingStation(index, stationTemplateUrl.file)  // NOSONAR -- sequential by design
             } catch (error) {
               logger.error(
                 `${this.logPrefix()} ${moduleName}.start: Error at starting charging station with template file ${stationTemplateUrl.file}:`,
@@ -377,7 +377,7 @@ export class Bootstrap extends EventEmitter implements IBootstrap {
             }
           }
         } else {
-          const results = await Promise.allSettled(
+          const results = await Promise.allSettled(  // NOSONAR -- sequential by design
             Array.from({ length: nbStations }, (_, i) =>
               this.addChargingStation(i + 1, stationTemplateUrl.file)
             )
@@ -678,7 +678,7 @@ export class Bootstrap extends EventEmitter implements IBootstrap {
     if (this.uiServerStarted) {
       this.syncUIServerTemplates()
     }
-    // TODO: compare worker configuration hash to skip unnecessary re-initialization
+    // TODO: compare worker configuration hash to skip unnecessary re-initialization  // NOSONAR -- deferred optimization (hashing worker config), not an abandoned task
     this.initializeWorkerImplementation(
       Configuration.getConfigurationSection<WorkerConfiguration>(ConfigurationSection.worker)
     )

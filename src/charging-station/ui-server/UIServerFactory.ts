@@ -10,7 +10,7 @@ import {
   type UIServerConfiguration,
 } from '../../types/index.js'
 import { isLoopback, logger, logPrefix } from '../../utils/index.js'
-import { UIHttpServer } from './UIHttpServer.js'
+import { UIHttpServer } from './UIHttpServer.js'  // NOSONAR -- UIHttpServer is deprecated but remains selectable via configuration until removal
 import { UIMCPServer } from './UIMCPServer.js'
 import { UIWebSocketServer } from './UIWebSocketServer.js'
 
@@ -83,7 +83,7 @@ export class UIServerFactory {
           `${UIServerFactory.logPrefix(moduleName, 'getUIServerImplementation')} ${logMsg}`
         )
         // eslint-disable-next-line @typescript-eslint/no-deprecated -- UIHttpServer is @deprecated but remains selectable via configuration until removal
-        return new UIHttpServer(uiServerConfiguration, bootstrap)
+        return new UIHttpServer(uiServerConfiguration, bootstrap)  // NOSONAR -- UIHttpServer is deprecated but remains selectable via configuration until removal
       }
       case ApplicationProtocol.MCP:
         return new UIMCPServer(uiServerConfiguration, bootstrap)

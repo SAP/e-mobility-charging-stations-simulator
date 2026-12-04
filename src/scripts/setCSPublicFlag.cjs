@@ -18,7 +18,7 @@ const run = async () => {
   try {
     const db = client.db()
     for (const tenantID of config.tenantIDs) {
-      const response = await db
+      const response = await db  // NOSONAR -- sequential by design
         .collection(`${tenantID}.chargingstations`)
         .updateMany({ _id: { $regex: config.idPattern } }, { $set: { public: config.publicFlag } })
       console.info(

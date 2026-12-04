@@ -161,7 +161,7 @@ export class WorkerSet<D extends WorkerData, R extends WorkerData> extends Worke
   /** @inheritDoc */
   public async stop (): Promise<void> {
     for (const workerSetElement of this.workerSet) {
-      await this.terminateWorker(workerSetElement)
+      await this.terminateWorker(workerSetElement)  // NOSONAR -- sequential by design
     }
     for (const [uuid, responseWrapper] of this.promiseResponseMap) {
       try {

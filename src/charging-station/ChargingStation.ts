@@ -344,7 +344,7 @@ export class ChargingStation extends EventEmitter {
   private templateFileHash: string
   private templateFileWatcher?: FSWatcher
   private transactionEventQueueCommittedVersion = 0
-  private transactionEventQueueMutationVersion = 0
+  private readonly transactionEventQueueMutationVersion = 0
   private transactionEventQueueSaveDelayResolve?: () => void
   private transactionEventQueueSaveDirty = false
   private transactionEventQueueSaveImmediate = false
@@ -1670,21 +1670,20 @@ export class ChargingStation extends EventEmitter {
           continue
         }
         try {
-          OCPP20ServiceUtils.buildTransactionMeterValue(
-            this,
+          OCPP20ServiceUtils.buildTransactionMeterValue(this, {
             connectorId,
+            context: OCPP20ReadingContextEnumType.SAMPLE_CLOCK,
+            energyNominalIntervalOverride: energyNominalInterval,
             evseId,
-            connectorStatus.transactionId,
-            settlementInterval,
-            buildConfigKey(
+            interval: settlementInterval,
+            measurandsKey: buildConfigKey(
               OCPP20ComponentName.AlignedDataCtrlr,
               OCPP20RequiredVariableName.Measurands
             ),
-            OCPP20ReadingContextEnumType.SAMPLE_CLOCK,
+            settlementOnly: true,
             timestamp,
-            energyNominalInterval,
-            true
-          )
+            transactionId: connectorStatus.transactionId,
+          })
         } catch (error: unknown) {
           logger.warn(
             `${this.logPrefix()} ${moduleName}.restartAlignedMeterValues: Failed to settle connector ${connectorId.toString()}: ${getErrorMessage(error)}`
@@ -1741,25 +1740,25 @@ export class ChargingStation extends EventEmitter {
       }
       if (previousInterval != null && previousInterval > 0) {
         try {
-          OCPP20ServiceUtils.buildTransactionMeterValue(
-            this,
+          OCPP20ServiceUtils.buildTransactionMeterValue(this, {
             connectorId,
+            context:
+              kind === 'updated'
+                ? OCPP20ReadingContextEnumType.SAMPLE_PERIODIC
+                : OCPP20ReadingContextEnumType.TRANSACTION_END,
+            energyNominalIntervalOverride: previousEnergyNominalInterval,
             evseId,
-            connectorStatus.transactionId,
-            previousInterval,
-            buildConfigKey(
+            interval: previousInterval,
+            measurandsKey: buildConfigKey(
               OCPP20ComponentName.SampledDataCtrlr,
               kind === 'updated'
                 ? OCPP20RequiredVariableName.TxUpdatedMeasurands
                 : OCPP20RequiredVariableName.TxEndedMeasurands
             ),
-            kind === 'updated'
-              ? OCPP20ReadingContextEnumType.SAMPLE_PERIODIC
-              : OCPP20ReadingContextEnumType.TRANSACTION_END,
+            settlementOnly: true,
             timestamp,
-            previousEnergyNominalInterval,
-            true
-          )
+            transactionId: connectorStatus.transactionId,
+          })
         } catch (error: unknown) {
           logger.warn(
             `${this.logPrefix()} ${moduleName}.restartTransactionMeterValues: Failed to settle connector ${connectorId.toString()}: ${getErrorMessage(error)}`
@@ -1907,18 +1906,17 @@ export class ChargingStation extends EventEmitter {
         continue
       }
       try {
-        OCPP20ServiceUtils.buildTransactionMeterValue(
-          this,
+        OCPP20ServiceUtils.buildTransactionMeterValue(this, {
           connectorId,
+          context: meteringConfiguration.context,
+          energyNominalIntervalOverride: meteringConfiguration.interval,
           evseId,
-          connectorStatus.transactionId,
-          meteringConfiguration.interval,
-          meteringConfiguration.measurandsKey,
-          meteringConfiguration.context,
+          interval: meteringConfiguration.interval,
+          measurandsKey: meteringConfiguration.measurandsKey,
+          settlementOnly: true,
           timestamp,
-          meteringConfiguration.interval,
-          true
-        )
+          transactionId: connectorStatus.transactionId,
+        })
       } catch (error: unknown) {
         logger.warn(
           `${this.logPrefix()} ${moduleName}.settleTransactionEnergyMeterValues: Failed to settle connector ${connectorId.toString()}: ${getErrorMessage(error)}`
@@ -2642,7 +2640,7 @@ export class ChargingStation extends EventEmitter {
       stationInfo = this.getConfigurationFromFile()?.stationInfo
       if (stationInfo != null) {
         // eslint-disable-next-line @typescript-eslint/no-deprecated -- pruning the deprecated `infoHash` field from the persisted-configuration snapshot before use
-        delete stationInfo.infoHash
+        delete stationInfo.infoHash  // NOSONAR -- pruning the deprecated infoHash field is the point
         delete (stationInfo as ChargingStationTemplate).numberOfConnectors
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
         stationInfo.templateIndex ??= this.index
@@ -3681,7 +3679,7 @@ export class ChargingStation extends EventEmitter {
       this.flushMessageBuffer()
       if (!wasAcceptedAtOpen) {
         do {
-          await this.ocppRequestService.requestHandler<
+          await this.ocppRequestService.requestHandler<  // NOSONAR -- sequential by design
             BootNotificationRequest,
             BootNotificationResponse
           >(this, RequestCommand.BOOT_NOTIFICATION, this.bootNotificationRequest, {
@@ -3693,7 +3691,7 @@ export class ChargingStation extends EventEmitter {
           }
           if (!this.inAcceptedState()) {
             ++registrationRetryCount
-            await sleep(
+            await sleep(  // NOSONAR -- sequential by design
               computeExponentialBackOffDelay({
                 baseDelayMs:
                   this.bootNotificationResponse?.interval != null
@@ -4321,8 +4319,7 @@ export class ChargingStation extends EventEmitter {
     if (isNotEmptyArray<string>(this.messageQueue)) {
       const responseMessageIndex = this.messageQueue.findIndex(bufferedMessage => {
         try {
-          const [messageType] = JSON.parse(bufferedMessage) as
-            ErrorResponse | OutgoingRequest | Response
+          const [messageType] = JSON.parse(bufferedMessage) as MessageParsed
           return messageType !== MessageType.CALL_MESSAGE
         } catch {
           return true
@@ -4343,7 +4340,7 @@ export class ChargingStation extends EventEmitter {
       this.bufferedMessageEntries[messageIndex] = entry
       let commandName: RequestCommand | undefined
       let messageId: string | undefined
-      let parsedMessage: ErrorResponse | OutgoingRequest | Response
+      let parsedMessage: MessageParsed
       messageIdx ??= 0
       try {
         const parsedBufferedMessage: unknown = JSON.parse(message)
@@ -4542,7 +4539,7 @@ export class ChargingStation extends EventEmitter {
               const hasBufferedResponse = this.messageQueue.some(bufferedMessage => {
                 try {
                   const [bufferedMessageType] = JSON.parse(bufferedMessage) as
-                    ErrorResponse | OutgoingRequest | Response
+                    MessageParsed
                   return bufferedMessageType !== MessageType.CALL_MESSAGE
                 } catch {
                   return true
@@ -4655,7 +4652,7 @@ export class ChargingStation extends EventEmitter {
       this.startHeartbeat()
     }
     for (const { connectorId, connectorStatus, evseId } of this.iterateConnectors(true)) {
-      await sendAndSetConnectorStatus(
+      await sendAndSetConnectorStatus(  // NOSONAR -- sequential by design
         this,
         {
           connectorId,

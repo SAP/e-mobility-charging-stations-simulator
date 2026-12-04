@@ -83,7 +83,7 @@ export const selectEvProfile = (profiles: EvProfile[], random: number): EvProfil
       return profile
     }
   }
-  return profiles[profiles.length - 1]
+  return profiles[profiles.length - 1]  // NOSONAR -- documented non-empty/null contract; project deliberately avoids .at(-1) ?? guards
 }
 
 /**
@@ -118,7 +118,7 @@ export const interpolateChargingCurve = (
       }
     }
   }
-  const lastCurve = curve[curve.length - 1]
+  const lastCurve = curve[curve.length - 1]  // NOSONAR -- documented non-empty/null contract; project deliberately avoids .at(-1) ?? guards
   if (socPercent <= curve[0].socPercent) {
     return curve[0].powerFraction
   }
