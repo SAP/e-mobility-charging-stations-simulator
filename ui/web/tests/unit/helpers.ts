@@ -1,6 +1,6 @@
 /**
  * @file Shared test utilities for Vue.js web UI unit tests
- * @description MockWebSocket, withSetup composable helper, mock factories.
+ * @description MockWebSocket, withSetup composable helper, mock factories, modal scaffold.
  */
 import { ResponseStatus, WebSocketReadyState } from 'ui-common'
 import { vi } from 'vitest'
@@ -144,8 +144,7 @@ export function createMockUIClient (): MockUIClient {
   }
 }
 
-// ── withSetup ─────────────────────────────────────────────────────────────────
-// Official Vue core team pattern for testing composables with lifecycle hooks
+// ── Modal scaffold ─────────────────────────────────────────────────────────
 
 /**
  * Creates an emulated native-modal environment for jsdom. jsdom has no native modal state, so
@@ -235,9 +234,6 @@ export function createModalScaffold (): {
   }
 
   /**
-   *
-   */
-  /**
    * Clears the modal state and restores the original dialog prototype descriptors.
    */
   function restore (): void {
@@ -255,7 +251,8 @@ export function createModalScaffold (): {
   return { install, mockModalQuery, modalDialogs, openModal, restore }
 }
 
-// ── Modal scaffold ─────────────────────────────────────────────────────────
+// ── withSetup ─────────────────────────────────────────────────────────────────
+// Official Vue core team pattern for testing composables with lifecycle hooks
 
 /**
  * Composable testing helper per Vue core team pattern. Creates a minimal app to run composable with lifecycle hooks.
