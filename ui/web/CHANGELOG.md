@@ -2,49 +2,44 @@
 
 ## [5.1.0](https://github.com/SAP/e-mobility-charging-stations-simulator/compare/web@v5.0.2...web@v5.1.0) (2026-12-04)
 
-
 ### 🚀 Features
 
-* **web:** accessible dialog forms with in-dialog feedback ([#2226](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2226)) ([befcfc0](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/befcfc06bcc2ba2aa06f172b63c3b9175c38eec2))
-
+- **web:** accessible dialog forms with in-dialog feedback ([#2226](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2226)) ([befcfc0](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/befcfc06bcc2ba2aa06f172b63c3b9175c38eec2))
 
 ### 🐞 Bug Fixes
 
-* **deps:** update all non-major dependencies ([#2219](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2219)) ([cc677bd](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/cc677bdb588854dab58708b396252c646c60b8eb))
-* **deps:** update all non-major dependencies ([#2221](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2221)) ([0d8f547](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/0d8f5478aede6c95f7f5b9ae85a649ab9a3c78d4))
-* **deps:** update all non-major dependencies ([#2247](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2247)) ([f4e12d3](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/f4e12d3fe9456652cc6cb9bc18baf6875aabe887))
-* **web:** accessible borders for interactive controls ([#2237](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2237)) ([711d037](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/711d0371456d23ba0ecbc9ba83fd33c39f9e50f0))
-* **web:** align helpers.ts scaffold section layout ([3811eb0](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/3811eb08c808cce3844655acfe0463a6f001c49c))
-* **web:** align helpers.ts scaffold section layout ([513cda6](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/513cda696e3bb367a481afa0f1fd99356580d3b0))
-* **web:** connect UIClient outside the constructor ([3d0d74d](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/3d0d74d7b6aaf37cb219647e7d40ff36beda9c90))
-* **web:** connect UIClient outside the constructor ([b8541e6](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/b8541e60389ddf6d7f15a95f634df4b1549b820a))
-* **web:** defer app-level error toast until modals close ([cd2c1e0](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/cd2c1e07f7bc75d3ea2be149998cfd5835350bb8))
-* **web:** native &lt;dialog&gt; modal + production server hardening ([#2223](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2223)) ([b58011f](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/b58011f8f362900ac3f7d119bc12e56f0680ebbd))
-* **web:** resolve remaining SonarQube issues ([d6b9998](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/d6b9998b105c0d546dd36b92a0afc14f9b19170e))
-* **web:** resolve remaining SonarQube issues ([fa5e541](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/fa5e54166edae2cc87f8e62c6dd0259b51d2e874))
-* **web:** restore behavior after Web UI regressions ([#2239](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2239)) ([e8854cf](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/e8854cf2cbaff03e7ca293f321f923becb00ca0b))
-
+- **deps:** update all non-major dependencies ([#2219](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2219)) ([cc677bd](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/cc677bdb588854dab58708b396252c646c60b8eb))
+- **deps:** update all non-major dependencies ([#2221](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2221)) ([0d8f547](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/0d8f5478aede6c95f7f5b9ae85a649ab9a3c78d4))
+- **deps:** update all non-major dependencies ([#2247](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2247)) ([f4e12d3](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/f4e12d3fe9456652cc6cb9bc18baf6875aabe887))
+- **web:** accessible borders for interactive controls ([#2237](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2237)) ([711d037](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/711d0371456d23ba0ecbc9ba83fd33c39f9e50f0))
+- **web:** align helpers.ts scaffold section layout ([3811eb0](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/3811eb08c808cce3844655acfe0463a6f001c49c))
+- **web:** align helpers.ts scaffold section layout ([513cda6](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/513cda696e3bb367a481afa0f1fd99356580d3b0))
+- **web:** connect UIClient outside the constructor ([3d0d74d](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/3d0d74d7b6aaf37cb219647e7d40ff36beda9c90))
+- **web:** connect UIClient outside the constructor ([b8541e6](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/b8541e60389ddf6d7f15a95f634df4b1549b820a))
+- **web:** defer app-level error toast until modals close ([cd2c1e0](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/cd2c1e07f7bc75d3ea2be149998cfd5835350bb8))
+- **web:** native &lt;dialog&gt; modal + production server hardening ([#2223](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2223)) ([b58011f](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/b58011f8f362900ac3f7d119bc12e56f0680ebbd))
+- **web:** resolve remaining SonarQube issues ([d6b9998](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/d6b9998b105c0d546dd36b92a0afc14f9b19170e))
+- **web:** resolve remaining SonarQube issues ([fa5e541](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/fa5e54166edae2cc87f8e62c6dd0259b51d2e874))
+- **web:** restore behavior after Web UI regressions ([#2239](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2239)) ([e8854cf](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/e8854cf2cbaff03e7ca293f321f923becb00ca0b))
 
 ### ✨ Polish
 
-* address audit findings on recent commits ([#2228](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2228)) ([6a916cf](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/6a916cfffb391ab3259dd71964dfd88333ec70d3))
-* **quality:** apply SonarQube gates across core and web ([9425564](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/9425564b2bf782aef7f07e5f01cfb70e904aa6fe))
-* **quality:** fix mechanical SonarQube code smells ([#2241](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2241)) ([c5b39f5](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/c5b39f58778bed6e2c7140244795881fc3f55d62))
-* **quality:** remove dead guards and typed factory error ([7bf2025](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/7bf2025fc77721640b49720f7193c10e7676e16a))
-* **web:** remove classic skin ([#2218](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2218)) ([a35edd1](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/a35edd1e23cad668aa4c241d5cd7ec88e2f0c1fc))
-* **web:** separate station action rows ([#2240](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2240)) ([90ce0fb](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/90ce0fbe3b6b05404a4f1b7296d23be536b05454))
-* **web:** simplify a11y-sensitive markup and module ordering ([667d5a4](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/667d5a4ff9f583341e578155a8241b3e62639f82))
-
+- address audit findings on recent commits ([#2228](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2228)) ([6a916cf](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/6a916cfffb391ab3259dd71964dfd88333ec70d3))
+- **quality:** apply SonarQube gates across core and web ([9425564](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/9425564b2bf782aef7f07e5f01cfb70e904aa6fe))
+- **quality:** fix mechanical SonarQube code smells ([#2241](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2241)) ([c5b39f5](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/c5b39f58778bed6e2c7140244795881fc3f55d62))
+- **quality:** remove dead guards and typed factory error ([7bf2025](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/7bf2025fc77721640b49720f7193c10e7676e16a))
+- **web:** remove classic skin ([#2218](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2218)) ([a35edd1](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/a35edd1e23cad668aa4c241d5cd7ec88e2f0c1fc))
+- **web:** separate station action rows ([#2240](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2240)) ([90ce0fb](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/90ce0fbe3b6b05404a4f1b7296d23be536b05454))
+- **web:** simplify a11y-sensitive markup and module ordering ([667d5a4](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/667d5a4ff9f583341e578155a8241b3e62639f82))
 
 ### 🧪 Tests
 
-* **web:** factor modal scaffold and config factories into shared helpers ([36b57ad](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/36b57ad03ca767380f82604262519ebbf682933f))
-* **web:** pin UIClient connection guard behavior ([4ac0b43](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/4ac0b4304dcdc81aa95b5d3b047e57447b4c126b))
-
+- **web:** factor modal scaffold and config factories into shared helpers ([36b57ad](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/36b57ad03ca767380f82604262519ebbf682933f))
+- **web:** pin UIClient connection guard behavior ([4ac0b43](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/4ac0b4304dcdc81aa95b5d3b047e57447b4c126b))
 
 ### 📚 Documentation
 
-* **web:** align useConnectorActions JSDoc with actual deps ([dfd1ba3](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/dfd1ba32e6882c4b9e355399c7b0a8337a1ca016))
+- **web:** align useConnectorActions JSDoc with actual deps ([dfd1ba3](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/dfd1ba32e6882c4b9e355399c7b0a8337a1ca016))
 
 ## [5.0.2](https://github.com/SAP/e-mobility-charging-stations-simulator/compare/web@v5.0.1...web@v5.0.2) (2026-11-27)
 

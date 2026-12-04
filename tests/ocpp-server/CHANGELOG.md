@@ -2,10 +2,9 @@
 
 ## [5.1.0](https://github.com/SAP/e-mobility-charging-stations-simulator/compare/ocpp-server@v5.0.2...ocpp-server@v5.1.0) (2026-12-04)
 
-
 ### 🐞 Bug Fixes
 
-* **deps:** update all non-major dependencies ([#2234](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2234)) ([0dc4ca9](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/0dc4ca9fad6dd5450e0228deb8f77fa90858efd0))
+- **deps:** update all non-major dependencies ([#2234](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2234)) ([0dc4ca9](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/0dc4ca9fad6dd5450e0228deb8f77fa90858efd0))
 
 ## [5.0.2](https://github.com/SAP/e-mobility-charging-stations-simulator/compare/ocpp-server@v5.0.1...ocpp-server@v5.0.2) (2026-11-27)
 

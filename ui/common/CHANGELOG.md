@@ -2,19 +2,17 @@
 
 ## [5.1.0](https://github.com/SAP/e-mobility-charging-stations-simulator/compare/ui-common@v5.0.2...ui-common@v5.1.0) (2026-12-04)
 
-
 ### 🐞 Bug Fixes
 
-* **deps:** update all non-major dependencies ([#2221](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2221)) ([0d8f547](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/0d8f5478aede6c95f7f5b9ae85a649ab9a3c78d4))
-* **deps:** update all non-major dependencies ([#2247](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2247)) ([f4e12d3](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/f4e12d3fe9456652cc6cb9bc18baf6875aabe887))
-
+- **deps:** update all non-major dependencies ([#2221](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2221)) ([0d8f547](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/0d8f5478aede6c95f7f5b9ae85a649ab9a3c78d4))
+- **deps:** update all non-major dependencies ([#2247](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2247)) ([f4e12d3](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/f4e12d3fe9456652cc6cb9bc18baf6875aabe887))
 
 ### ✨ Polish
 
-* **quality:** fix mechanical SonarQube code smells ([#2241](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2241)) ([c5b39f5](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/c5b39f58778bed6e2c7140244795881fc3f55d62))
-* **quality:** flatten nested ternaries and options object ([91add39](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/91add39372481111ab1b651efee6650716319bd5))
-* **quality:** flatten nested ternaries and setCachedRequest options object ([49278d7](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/49278d70e9667637f38e05359336e28bc3eccace))
-* **web:** remove classic skin ([#2218](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2218)) ([a35edd1](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/a35edd1e23cad668aa4c241d5cd7ec88e2f0c1fc))
+- **quality:** fix mechanical SonarQube code smells ([#2241](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2241)) ([c5b39f5](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/c5b39f58778bed6e2c7140244795881fc3f55d62))
+- **quality:** flatten nested ternaries and options object ([91add39](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/91add39372481111ab1b651efee6650716319bd5))
+- **quality:** flatten nested ternaries and setCachedRequest options object ([49278d7](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/49278d70e9667637f38e05359336e28bc3eccace))
+- **web:** remove classic skin ([#2218](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2218)) ([a35edd1](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/a35edd1e23cad668aa4c241d5cd7ec88e2f0c1fc))
 
 ## [5.0.2](https://github.com/SAP/e-mobility-charging-stations-simulator/compare/ui-common@v5.0.1...ui-common@v5.0.2) (2026-11-27)
 

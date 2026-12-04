@@ -2,67 +2,62 @@
 
 ## [5.1.0](https://github.com/SAP/e-mobility-charging-stations-simulator/compare/simulator@v5.0.2...simulator@v5.1.0) (2026-12-04)
 
-
 ### 🚀 Features
 
-* **web:** accessible dialog forms with in-dialog feedback ([#2226](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2226)) ([befcfc0](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/befcfc06bcc2ba2aa06f172b63c3b9175c38eec2))
-
+- **web:** accessible dialog forms with in-dialog feedback ([#2226](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2226)) ([befcfc0](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/befcfc06bcc2ba2aa06f172b63c3b9175c38eec2))
 
 ### 🐞 Bug Fixes
 
-* address 4 backend SonarQube findings and 4 CLI S3776 complexity findings ([#2229](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2229)) ([9edfb62](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/9edfb6275aefa02a5b3f759b5a6e570218eec3be))
-* **deps:** update all non-major dependencies ([#2219](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2219)) ([cc677bd](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/cc677bdb588854dab58708b396252c646c60b8eb))
-* **deps:** update all non-major dependencies ([#2221](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2221)) ([0d8f547](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/0d8f5478aede6c95f7f5b9ae85a649ab9a3c78d4))
-* **deps:** update all non-major dependencies ([#2234](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2234)) ([0dc4ca9](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/0dc4ca9fad6dd5450e0228deb8f77fa90858efd0))
-* **deps:** update all non-major dependencies ([#2247](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2247)) ([f4e12d3](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/f4e12d3fe9456652cc6cb9bc18baf6875aabe887))
-* **deps:** update dependency tar to v8 [security] ([#2230](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2230)) ([3fe978a](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/3fe978a631ef4043d96f4111ddd74b27780b47b9))
-* **ocpp:** correct NOSONAR placements to suppress S9382/S7747 ([6604bda](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/6604bda6850710ae875ed3b7257415f6aa561169))
-* **ocpp:** correct sonar mechanical findings (S9382, S1135, S2933, S7747) ([3930e3d](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/3930e3dcb07ccc7e0a9301120201eca4fd3c140f))
-* **ocpp:** keep Sonar suppressions stable under formatting ([6ad8549](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/6ad8549358636c4acc1592db5b48fc17ccb7f9ae))
-* **ocpp:** place NOSONAR at the end of the flagged line ([d31f015](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/d31f015f02f34f4c3e17cc1651d872b152ac52b4))
-* **quality:** keep ESLint suppression attached to the EVSE 0 presence test ([3b12455](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/3b12455dd42735c7492bba05435894830b85dcba))
-* **quality:** restore nullish fallback, live-queue snapshot and residual ternary ([3d81d92](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/3d81d92484a2add18af4a2b05d2fb42b1028eff2))
-* **sonar:** drop redundant undefined unions and use includes ([596edd2](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/596edd23632ad56ffc7b379058acab4efeb804ab))
-* **sonar:** drop redundant undefined unions and use includes ([83702ec](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/83702ecc3618b2f6cf2df963bffa00ad1bfc0d57))
-* **sonar:** extract nested ternaries (S3358) in MeterValueUtils and renderers ([#2231](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2231)) ([b86368d](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/b86368dbbb7c095caf7e87dbd84edc5245d01c91))
-* **sonar:** repair test migration, NOSONAR comment, readonly counter ([e5f2778](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/e5f2778e0eb48ad3d96480ae22289da853929751))
-* **ui-server:** serialize Maps as objects in MCP tool responses ([#2236](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2236)) ([cbabcbe](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/cbabcbeb2b19875b967f819f0f765ddc19260dc5))
-* **web:** native &lt;dialog&gt; modal + production server hardening ([#2223](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2223)) ([b58011f](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/b58011f8f362900ac3f7d119bc12e56f0680ebbd))
-* **workerSet:** keep elementsPerWorker 'all' positive without configured stations ([#2227](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2227)) ([d33eac5](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/d33eac5e59595c327a10fa237ccfa3ce61c4633b))
-
+- address 4 backend SonarQube findings and 4 CLI S3776 complexity findings ([#2229](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2229)) ([9edfb62](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/9edfb6275aefa02a5b3f759b5a6e570218eec3be))
+- **deps:** update all non-major dependencies ([#2219](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2219)) ([cc677bd](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/cc677bdb588854dab58708b396252c646c60b8eb))
+- **deps:** update all non-major dependencies ([#2221](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2221)) ([0d8f547](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/0d8f5478aede6c95f7f5b9ae85a649ab9a3c78d4))
+- **deps:** update all non-major dependencies ([#2234](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2234)) ([0dc4ca9](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/0dc4ca9fad6dd5450e0228deb8f77fa90858efd0))
+- **deps:** update all non-major dependencies ([#2247](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2247)) ([f4e12d3](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/f4e12d3fe9456652cc6cb9bc18baf6875aabe887))
+- **deps:** update dependency tar to v8 [security] ([#2230](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2230)) ([3fe978a](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/3fe978a631ef4043d96f4111ddd74b27780b47b9))
+- **ocpp:** correct NOSONAR placements to suppress S9382/S7747 ([6604bda](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/6604bda6850710ae875ed3b7257415f6aa561169))
+- **ocpp:** correct sonar mechanical findings (S9382, S1135, S2933, S7747) ([3930e3d](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/3930e3dcb07ccc7e0a9301120201eca4fd3c140f))
+- **ocpp:** keep Sonar suppressions stable under formatting ([6ad8549](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/6ad8549358636c4acc1592db5b48fc17ccb7f9ae))
+- **ocpp:** place NOSONAR at the end of the flagged line ([d31f015](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/d31f015f02f34f4c3e17cc1651d872b152ac52b4))
+- **quality:** keep ESLint suppression attached to the EVSE 0 presence test ([3b12455](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/3b12455dd42735c7492bba05435894830b85dcba))
+- **quality:** restore nullish fallback, live-queue snapshot and residual ternary ([3d81d92](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/3d81d92484a2add18af4a2b05d2fb42b1028eff2))
+- **sonar:** drop redundant undefined unions and use includes ([596edd2](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/596edd23632ad56ffc7b379058acab4efeb804ab))
+- **sonar:** drop redundant undefined unions and use includes ([83702ec](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/83702ecc3618b2f6cf2df963bffa00ad1bfc0d57))
+- **sonar:** extract nested ternaries (S3358) in MeterValueUtils and renderers ([#2231](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2231)) ([b86368d](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/b86368dbbb7c095caf7e87dbd84edc5245d01c91))
+- **sonar:** repair test migration, NOSONAR comment, readonly counter ([e5f2778](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/e5f2778e0eb48ad3d96480ae22289da853929751))
+- **ui-server:** serialize Maps as objects in MCP tool responses ([#2236](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2236)) ([cbabcbe](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/cbabcbeb2b19875b967f819f0f765ddc19260dc5))
+- **web:** native &lt;dialog&gt; modal + production server hardening ([#2223](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2223)) ([b58011f](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/b58011f8f362900ac3f7d119bc12e56f0680ebbd))
+- **workerSet:** keep elementsPerWorker 'all' positive without configured stations ([#2227](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2227)) ([d33eac5](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/d33eac5e59595c327a10fa237ccfa3ce61c4633b))
 
 ### ✨ Polish
 
-* address audit findings on recent commits ([#2228](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2228)) ([6a916cf](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/6a916cfffb391ab3259dd71964dfd88333ec70d3))
-* **ci:** share Node checks in one matrix ([#2253](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2253)) ([cf1e4d4](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/cf1e4d49b614fd1acb1afcf0350900d6316865de))
-* **ocpp:** clarify transaction event queue snapshot name ([468c577](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/468c577de0077bc0ceca995563cd10fdb94d1fff))
-* **ocpp:** options objects for sendTransactionEvent/sendClockAlignedMeterValuesRequest ([ad846e7](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/ad846e70138e40451cdaa6df70dd7b3408871b9d))
-* **ocpp:** options objects for sendTransactionEvent/sendClockAlignedMeterValuesRequest ([e1fe76f](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/e1fe76facda0943f7b0cf2f7ee72d9a05c5eaffe))
-* **ocpp:** replace boolean blocked setter with named methods ([8c83d80](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/8c83d8080a2b0c77180cea6d390957b993df4bcb))
-* **ocpp:** replace boolean blocked setter with named methods ([a4ce7d8](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/a4ce7d8811349ead88134fb7568d185733656f5c))
-* **quality:** apply SonarQube gates across core and web ([9425564](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/9425564b2bf782aef7f07e5f01cfb70e904aa6fe))
-* **quality:** fix mechanical SonarQube code smells ([#2241](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2241)) ([c5b39f5](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/c5b39f58778bed6e2c7140244795881fc3f55d62))
-* **quality:** flatten nested ternaries and options object ([91add39](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/91add39372481111ab1b651efee6650716319bd5))
-* **quality:** flatten nested ternaries and setCachedRequest options object ([49278d7](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/49278d70e9667637f38e05359336e28bc3eccace))
-* **quality:** remove dead guards and typed factory error ([7bf2025](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/7bf2025fc77721640b49720f7193c10e7676e16a))
-* **quality:** simplify logic and types across simulator core ([b1de1c4](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/b1de1c470564d61ce0f7e7afd9d6a41b77bb3997))
-* **quality:** use params for setCachedRequest options literal ([0d75af0](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/0d75af0cafd9153141a33be0e9b3e5fb01fcd05b))
-* **sonar:** convert positional params to options objects ([502b2e6](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/502b2e6a33f91729bccc64cbfb27dbfc6c6a62f8))
-* **sonar:** convert positional params to options objects ([1d7ac53](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/1d7ac534816df9fddd0d0c2e52657a9b36daa749))
-* **web:** remove classic skin ([#2218](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2218)) ([a35edd1](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/a35edd1e23cad668aa4c241d5cd7ec88e2f0c1fc))
-
+- address audit findings on recent commits ([#2228](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2228)) ([6a916cf](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/6a916cfffb391ab3259dd71964dfd88333ec70d3))
+- **ci:** share Node checks in one matrix ([#2253](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2253)) ([cf1e4d4](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/cf1e4d49b614fd1acb1afcf0350900d6316865de))
+- **ocpp:** clarify transaction event queue snapshot name ([468c577](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/468c577de0077bc0ceca995563cd10fdb94d1fff))
+- **ocpp:** options objects for sendTransactionEvent/sendClockAlignedMeterValuesRequest ([ad846e7](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/ad846e70138e40451cdaa6df70dd7b3408871b9d))
+- **ocpp:** options objects for sendTransactionEvent/sendClockAlignedMeterValuesRequest ([e1fe76f](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/e1fe76facda0943f7b0cf2f7ee72d9a05c5eaffe))
+- **ocpp:** replace boolean blocked setter with named methods ([8c83d80](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/8c83d8080a2b0c77180cea6d390957b993df4bcb))
+- **ocpp:** replace boolean blocked setter with named methods ([a4ce7d8](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/a4ce7d8811349ead88134fb7568d185733656f5c))
+- **quality:** apply SonarQube gates across core and web ([9425564](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/9425564b2bf782aef7f07e5f01cfb70e904aa6fe))
+- **quality:** fix mechanical SonarQube code smells ([#2241](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2241)) ([c5b39f5](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/c5b39f58778bed6e2c7140244795881fc3f55d62))
+- **quality:** flatten nested ternaries and options object ([91add39](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/91add39372481111ab1b651efee6650716319bd5))
+- **quality:** flatten nested ternaries and setCachedRequest options object ([49278d7](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/49278d70e9667637f38e05359336e28bc3eccace))
+- **quality:** remove dead guards and typed factory error ([7bf2025](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/7bf2025fc77721640b49720f7193c10e7676e16a))
+- **quality:** simplify logic and types across simulator core ([b1de1c4](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/b1de1c470564d61ce0f7e7afd9d6a41b77bb3997))
+- **quality:** use params for setCachedRequest options literal ([0d75af0](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/0d75af0cafd9153141a33be0e9b3e5fb01fcd05b))
+- **sonar:** convert positional params to options objects ([502b2e6](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/502b2e6a33f91729bccc64cbfb27dbfc6c6a62f8))
+- **sonar:** convert positional params to options objects ([1d7ac53](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/1d7ac534816df9fddd0d0c2e52657a9b36daa749))
+- **web:** remove classic skin ([#2218](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2218)) ([a35edd1](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/a35edd1e23cad668aa4c241d5cd7ec88e2f0c1fc))
 
 ### 🧪 Tests
 
-* **ocpp:** rename stale Backward Compatibility spec ([6efddc4](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/6efddc4298c05035a4eedce4ef5113c0082e0c30))
-* **sonar:** add missing assertions to the 8 tests flagged by S2699 ([#2232](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2232)) ([49724c1](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/49724c1cf3f843f9c7a2c15c2c0f2c85e605130b))
-
+- **ocpp:** rename stale Backward Compatibility spec ([6efddc4](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/6efddc4298c05035a4eedce4ef5113c0082e0c30))
+- **sonar:** add missing assertions to the 8 tests flagged by S2699 ([#2232](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2232)) ([49724c1](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/49724c1cf3f843f9c7a2c15c2c0f2c85e605130b))
 
 ### 📚 Documentation
 
-* **sonar:** align computeCertificateHash JSDoc with merged branches ([9fc8ece](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/9fc8ece905d18171e57968e3f2facbf8ff629f10))
-* **sonar:** document options objects of converted helpers ([9df2201](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/9df22011064f2a6538c3d6fd8a172e44673b2fec))
-* **sonar:** make new JSDoc descriptions match the code ([4c6d0fd](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/4c6d0fd75901d252df41775bd70843f71eed844f))
+- **sonar:** align computeCertificateHash JSDoc with merged branches ([9fc8ece](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/9fc8ece905d18171e57968e3f2facbf8ff629f10))
+- **sonar:** document options objects of converted helpers ([9df2201](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/9df22011064f2a6538c3d6fd8a172e44673b2fec))
+- **sonar:** make new JSDoc descriptions match the code ([4c6d0fd](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/4c6d0fd75901d252df41775bd70843f71eed844f))
 
 ## [5.0.2](https://github.com/SAP/e-mobility-charging-stations-simulator/compare/simulator@v5.0.1...simulator@v5.0.2) (2026-11-27)
 
