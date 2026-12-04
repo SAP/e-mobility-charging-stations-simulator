@@ -853,6 +853,9 @@ export function createMockChargingStation (
 
     templateFile,
 
+    transactionEventQueueCommittedVersion: 0,
+    transactionEventQueueMutationVersion: 0,
+
     unlockConnector (connectorId: number): void {
       if (connectorId === 0) {
         return
