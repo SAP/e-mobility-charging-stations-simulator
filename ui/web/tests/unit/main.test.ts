@@ -362,7 +362,7 @@ describe('main bootstrap', () => {
       )
     })
 
-    it('should deliver the notification when the modal is removed before close', async () => {
+    it('should deliver the notification once when the modal is removed before the close event', async () => {
       delete mocks.app.config.errorHandler
       stubFetch({ uiServer: createUIServerConfig() })
       await bootstrapApp()
