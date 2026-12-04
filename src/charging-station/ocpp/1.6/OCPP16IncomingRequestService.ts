@@ -2432,7 +2432,8 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     try {
       for (const { connectorId, connectorStatus } of chargingStation.iterateConnectors(true)) {
         if (connectorStatus.transactionStarted === false) {
-          await sendAndSetConnectorStatus(chargingStation, { // NOSONAR -- sequential by design
+          await sendAndSetConnectorStatus(chargingStation, {
+            // NOSONAR -- sequential by design
             connectorId,
             status: OCPP16ChargePointStatus.Unavailable,
           })
@@ -2489,7 +2490,8 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
         } else {
           for (const { connectorId, connectorStatus } of chargingStation.iterateConnectors(true)) {
             if (connectorStatus.status !== OCPP16ChargePointStatus.Unavailable) {
-              await sendAndSetConnectorStatus(chargingStation, { // NOSONAR -- sequential by design
+              await sendAndSetConnectorStatus(chargingStation, {
+                // NOSONAR -- sequential by design
                 connectorId,
                 status: OCPP16ChargePointStatus.Unavailable,
               })

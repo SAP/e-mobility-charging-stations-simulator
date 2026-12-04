@@ -3675,7 +3675,8 @@ export class ChargingStation extends EventEmitter {
       this.flushMessageBuffer()
       if (!wasAcceptedAtOpen) {
         do {
-          await this.ocppRequestService.requestHandler< // NOSONAR -- sequential by design
+          await this.ocppRequestService.requestHandler<
+            // NOSONAR -- sequential by design
             BootNotificationRequest,
             BootNotificationResponse
           >(this, RequestCommand.BOOT_NOTIFICATION, this.bootNotificationRequest, {
@@ -3687,7 +3688,8 @@ export class ChargingStation extends EventEmitter {
           }
           if (!this.inAcceptedState()) {
             ++registrationRetryCount
-            await sleep( // NOSONAR -- sequential by design
+            await sleep(
+              // NOSONAR -- sequential by design
               computeExponentialBackOffDelay({
                 baseDelayMs:
                   this.bootNotificationResponse?.interval != null
@@ -4647,7 +4649,8 @@ export class ChargingStation extends EventEmitter {
       this.startHeartbeat()
     }
     for (const { connectorId, connectorStatus, evseId } of this.iterateConnectors(true)) {
-      await sendAndSetConnectorStatus( // NOSONAR -- sequential by design
+      await sendAndSetConnectorStatus(
+        // NOSONAR -- sequential by design
         this,
         {
           connectorId,

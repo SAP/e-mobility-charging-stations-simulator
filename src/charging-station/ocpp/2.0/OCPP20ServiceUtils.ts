@@ -5823,7 +5823,8 @@ export class OCPP20ServiceUtils {
         transportErrorReported: false,
       }
       try {
-        return await chargingStation.ocppRequestService.requestHandler< // NOSONAR -- sequential by design
+        return await chargingStation.ocppRequestService.requestHandler<
+          // NOSONAR -- sequential by design
           OCPP20TransactionEventRequest,
           OCPP20TransactionEventResponse
         >(chargingStation, OCPP20RequestCommand.TRANSACTION_EVENT, request, {
