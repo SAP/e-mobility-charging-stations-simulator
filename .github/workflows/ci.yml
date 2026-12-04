@@ -6,13 +6,19 @@ on:
     types: [opened, synchronize, reopened]
   merge_group:
     branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
   pull-requests: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check-secrets:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       sonar-token-exists: ${{ steps.sonar-token.outputs.defined }}
     steps:
@@ -34,6 +40,7 @@ jobs:
         python: ['3.13', '3.14']
     name: Build OCPP mock server with Python ${{ matrix.python }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: tests/ocpp-server
@@ -70,6 +77,7 @@ jobs:
         node: ['22.x', '24.x', 'latest']
     name: Build simulator with Node ${{ matrix.node }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -122,6 +130,7 @@ jobs:
         node: ['24.x']
     name: Build UI common library with Node ${{ matrix.node }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: ui/common
@@ -165,6 +174,7 @@ jobs:
         node: ['22.x', '24.x', 'latest']
     name: Build CLI with Node ${{ matrix.node }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: ui/cli
@@ -222,6 +232,7 @@ jobs:
         node: ['22.x', '24.x', 'latest']
     name: Build dashboard with Node ${{ matrix.node }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: ui/web
@@ -273,6 +284,7 @@ jobs:
   build-simulator-docker-image:
     name: Build simulator docker image
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: docker
@@ -286,6 +298,7 @@ jobs:
   build-dashboard-docker-image:
     name: Build dashboard docker image
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: ui/web/docker
