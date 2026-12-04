@@ -369,25 +369,49 @@ const buildSocMeasurandValue = (
   }
 }
 
+/**
+ * Logs an error for out-of-range measurand values (also for in-range values when `debug` is set).
+ * @param chargingStation - Target charging station (for log prefix and connector status).
+ * @param options - Validation knobs.
+ * @param options.connectorId - Connector identifier for logging.
+ * @param options.connectorStatus - Optional connector status to skip the lookup.
+ * @param options.debug - Log even when the value is in range.
+ * @param options.interval - Optional sampling interval in milliseconds, appended to the log line.
+ * @param options.maxValue - Maximum allowed value (inclusive).
+ * @param options.measurand - Optional measurand name for the log line.
+ * @param options.minValue - Minimum allowed value (inclusive).
+ * @param options.phase - Optional measurand phase, appended to the log line.
+ * @param options.value - Numeric value to validate.
+ */
 const validateMeasurandValue = (
   chargingStation: ChargingStation,
-  connectorId: number,
-  value: number,
-  minValue: number,
-  maxValue: number,
-  measurand: MeterValueMeasurand | undefined,
-  debug: boolean,
-  options?: {
+  options: {
+    connectorId: number
     connectorStatus?: ConnectorStatus
+    debug: boolean
     interval?: number
+    maxValue: number
+    measurand?: MeterValueMeasurand
+    minValue: number
     phase?: MeterValuePhase
+    value: number
   }
 ): void => {
+  const {
+    connectorId,
+    connectorStatus,
+    debug,
+    interval,
+    maxValue,
+    measurand,
+    minValue,
+    phase,
+    value,
+  } = options
   if (value > maxValue || value < minValue || debug) {
-    const connStatus = options?.connectorStatus ?? chargingStation.getConnectorStatus(connectorId)
-    const phaseStr = options?.phase != null ? `, phase ${options.phase as string}` : ''
-    const intervalStr =
-      options?.interval != null ? `, duration: ${options.interval.toString()}ms` : ''
+    const connStatus = connectorStatus ?? chargingStation.getConnectorStatus(connectorId)
+    const phaseStr = phase != null ? `, phase ${phase as string}` : ''
+    const intervalStr = interval != null ? `, duration: ${interval.toString()}ms` : ''
     logger.error(
       `${chargingStation.logPrefix()} ${moduleName}.validateMeasurandValue: MeterValues measurand ${
         measurand ?? MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER
@@ -459,25 +483,64 @@ const addMainVoltageToMeterValue = <TSampledValue extends SampledValue>(
   }
 }
 
+/**
+ * Appends a phase-voltage SampledValue to a MeterValue. An entry is always
+ * pushed: it uses the phase-specific template when present (with its
+ * measurand value) falling back to `mainVoltageData.template` and a value
+ * from `phaseMeasurandValue ?? noTemplateFallback ?? nominalVoltage`.
+ * @param chargingStation - Target charging station.
+ * @param options - Append knobs.
+ * @param options.buildVersionedSampledValue - OCPP-version sampled-value builder.
+ * @param options.connectorId - Connector whose templates drive the append.
+ * @param options.connectorLocalFallback - Use the local connector as fallback lookup key.
+ * @param options.context - Optional MeterValue reading context.
+ * @param options.evseId - Optional EVSE identifier for the template lookup.
+ * @param options.mainVoltageData - Fallback template for the append.
+ * @param options.mainVoltageData.template - Template used when no phase-specific voltage template exists.
+ * @param options.mainVoltageData.value - Value carried by the fallback main-voltage data (not read by this helper).
+ * @param options.measurandsKey - Optional per-measurand configuration key.
+ * @param options.meterValue - MeterValue being mutated in place.
+ * @param options.meterValue.sampledValue - SampledValues array appended in place.
+ * @param options.nominalVoltage - Nominal voltage in volts matching `phaseLabel` (phase-to-neutral or phase-to-phase).
+ * @param options.noTemplateFallback - Value to use when no phase-specific voltage template exists.
+ * @param options.phaseLabel - Phase carried by the appended SampledValue.
+ *
+ * Mutates `options.meterValue` in place (returns no value).
+ */
 const addPhaseVoltageToMeterValue = <TSampledValue extends SampledValue>(
   chargingStation: ChargingStation,
-  connectorId: number,
-  meterValue: { sampledValue: TSampledValue[] },
-  mainVoltageData: { template: SampledValueTemplate; value: number },
-  phaseLabel: MeterValuePhase,
-  nominalVoltage: number,
-  buildVersionedSampledValue: (
-    sampledValueTemplate: SampledValueTemplate,
-    value: number,
-    context?: MeterValueContext,
-    phase?: MeterValuePhase
-  ) => TSampledValue,
-  measurandsKey?: ConfigurationKeyType,
-  context?: MeterValueContext,
-  noTemplateFallback?: number,
-  evseId?: number,
-  connectorLocalFallback = false
+  options: {
+    buildVersionedSampledValue: (
+      sampledValueTemplate: SampledValueTemplate,
+      value: number,
+      context?: MeterValueContext,
+      phase?: MeterValuePhase
+    ) => TSampledValue
+    connectorId: number
+    connectorLocalFallback?: boolean
+    context?: MeterValueContext
+    evseId?: number
+    mainVoltageData: { template: SampledValueTemplate; value: number }
+    measurandsKey?: ConfigurationKeyType
+    meterValue: { sampledValue: TSampledValue[] }
+    nominalVoltage: number
+    noTemplateFallback?: number
+    phaseLabel: MeterValuePhase
+  }
 ): void => {
+  const {
+    buildVersionedSampledValue,
+    connectorId,
+    connectorLocalFallback = false,
+    context,
+    evseId,
+    mainVoltageData,
+    measurandsKey,
+    meterValue,
+    nominalVoltage,
+    noTemplateFallback,
+    phaseLabel,
+  } = options
   const phaseSampledValueTemplate = getSampledValueTemplate(
     chargingStation,
     connectorId,
@@ -509,15 +572,27 @@ const addPhaseVoltageToMeterValue = <TSampledValue extends SampledValue>(
 
 const buildEnergyMeasurandValue = (
   chargingStation: ChargingStation,
-  connectorId: number,
-  interval: number,
-  evseId?: number,
-  measurandsKey?: ConfigurationKeyType,
-  snapshotOnly = false,
-  connectorLocalFallback = false,
-  timeScale = 1,
-  allowPhaseFallback = true
+  options: {
+    allowPhaseFallback?: boolean
+    connectorId: number
+    connectorLocalFallback?: boolean
+    evseId?: number
+    interval: number
+    measurandsKey?: ConfigurationKeyType
+    snapshotOnly?: boolean
+    timeScale?: number
+  }
 ): null | SingleValueMeasurandData => {
+  const {
+    allowPhaseFallback = true,
+    connectorId,
+    connectorLocalFallback = false,
+    evseId,
+    interval,
+    measurandsKey,
+    snapshotOnly = false,
+    timeScale = 1,
+  } = options
   const enabledMeasurands = resolveEnabledMeasurands(chargingStation, measurandsKey)
   let energyMeasurand: MeterValueMeasurand | undefined
   if (enabledMeasurands?.has(MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER) !== false) {
@@ -1517,16 +1592,40 @@ const resolveSnapshotPhaseFamily = (
   }
 }
 
+/**
+ * Builds the SampledValues for a per-phase / aggregate energy-interval emission.
+ * @param chargingStation - Target charging station.
+ * @param options - Builder knobs.
+ * @param options.buildVersionedSampledValue - OCPP-version sampled-value builder.
+ * @param options.connectorId - Connector whose templates the values resolve against.
+ * @param options.context - Optional MeterValue reading context.
+ * @param options.energyWh - Total energy in Wh for the family; it is split across the phase templates by the helper.
+ * @param options.evseId - Optional EVSE identifier for the lookup context.
+ * @param options.projectDcForLocation - Project DC output values for the sample location.
+ * @param options.templates - Templates to build SampledValues for.
+ * @returns SampledValues in template order.
+ */
 const buildEnergyIntervalSampledValues = (
   chargingStation: ChargingStation,
-  connectorId: number,
-  evseId: number | undefined,
-  templates: readonly SampledValueTemplate[],
-  energyWh: number,
-  buildVersionedSampledValue: BuildVersionedSampledValue,
-  context?: MeterValueContext,
-  projectDcForLocation = true
+  options: {
+    buildVersionedSampledValue: BuildVersionedSampledValue
+    connectorId: number
+    context?: MeterValueContext
+    energyWh: number
+    evseId: number | undefined
+    projectDcForLocation?: boolean
+    templates: readonly SampledValueTemplate[]
+  }
 ): SampledValue[] => {
+  const {
+    buildVersionedSampledValue,
+    connectorId,
+    context,
+    energyWh,
+    evseId,
+    projectDcForLocation = true,
+    templates,
+  } = options
   const sampledValues: SampledValue[] = []
   const numberOfPhases = chargingStation.getNumberOfPhases()
   for (const template of templates) {
@@ -1619,21 +1718,61 @@ const applySnapshotRegisterValuesWithoutPhases = (
   return result
 }
 
+const resolveSourceBaselineRawValue = (
+  source: OCPP20SampledValue,
+  measurand: MeterValueMeasurand,
+  phaseFamily: 'Aggregate' | 'Line' | 'LineToLine' | 'Neutral' | 'Unsupported',
+  numberOfPhases: number
+): number => {
+  const rawValue =
+    source.value *
+    resolveMeterValueUnitScale(
+      measurand,
+      source.unitOfMeasure?.unit,
+      source.unitOfMeasure?.multiplier
+    )
+  if (
+    (measurand === MeterValueMeasurand.POWER_ACTIVE_IMPORT ||
+      measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL) &&
+    source.phase == null &&
+    phaseFamily === 'Line'
+  ) {
+    return rawValue / numberOfPhases
+  }
+  return rawValue
+}
+
 const expandClockAlignedSnapshotSamples = (
   chargingStation: ChargingStation,
-  connectorId: number,
-  evseId: number | undefined,
-  baseline: OCPP20SampledValue[],
-  buildVersionedSampledValue: BuildVersionedSampledValue,
-  measurandsKey: ConfigurationKeyType | undefined,
-  context: MeterValueContext | undefined,
-  registerValuesWithoutPhases: boolean,
-  idle: boolean,
-  transactional: boolean,
-  energyRegisterWhOverride?: number,
-  preferBaseline = false,
-  sampledValueTemplates?: SampledValueTemplate[]
+  options: {
+    baseline: OCPP20SampledValue[]
+    buildVersionedSampledValue: BuildVersionedSampledValue
+    connectorId: number
+    context: MeterValueContext | undefined
+    energyRegisterWhOverride?: number
+    evseId: number | undefined
+    idle: boolean
+    measurandsKey: ConfigurationKeyType | undefined
+    preferBaseline?: boolean
+    registerValuesWithoutPhases: boolean
+    sampledValueTemplates?: SampledValueTemplate[]
+    transactional: boolean
+  }
 ): SampledValue[] => {
+  const {
+    baseline,
+    buildVersionedSampledValue,
+    connectorId,
+    context,
+    energyRegisterWhOverride,
+    evseId,
+    idle,
+    measurandsKey,
+    preferBaseline = false,
+    registerValuesWithoutPhases,
+    sampledValueTemplates,
+    transactional,
+  } = options
   const enabledMeasurands = resolveEnabledMeasurands(chargingStation, measurandsKey)
   const connectorStatus = chargingStation.getConnectorStatus(connectorId, evseId)
   const energyRegister = Math.max(
@@ -1834,21 +1973,7 @@ const expandClockAlignedSnapshotSamples = (
     ) {
       continue
     } else if (source != null && preferBaseline) {
-      rawValue =
-        source.value *
-        resolveMeterValueUnitScale(
-          measurand,
-          source.unitOfMeasure?.unit,
-          source.unitOfMeasure?.multiplier
-        )
-      if (
-        (measurand === MeterValueMeasurand.POWER_ACTIVE_IMPORT ||
-          measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL) &&
-        source.phase == null &&
-        phaseFamily === 'Line'
-      ) {
-        rawValue /= numberOfPhases
-      }
+      rawValue = resolveSourceBaselineRawValue(source, measurand, phaseFamily, numberOfPhases)
     } else if (phasedPower != null) {
       rawValue = phasedPower
     } else if (measurand === MeterValueMeasurand.VOLTAGE && isNotEmptyString(template.value)) {
@@ -1917,21 +2042,7 @@ const expandClockAlignedSnapshotSamples = (
     ) {
       rawValue = randomInt(template.minimumValue ?? 0, Constants.SOC_MAXIMUM_PERCENT + 1)
     } else if (source != null) {
-      rawValue =
-        source.value *
-        resolveMeterValueUnitScale(
-          measurand,
-          source.unitOfMeasure?.unit,
-          source.unitOfMeasure?.multiplier
-        )
-      if (
-        (measurand === MeterValueMeasurand.POWER_ACTIVE_IMPORT ||
-          measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL) &&
-        source.phase == null &&
-        phaseFamily === 'Line'
-      ) {
-        rawValue /= numberOfPhases
-      }
+      rawValue = resolveSourceBaselineRawValue(source, measurand, phaseFamily, numberOfPhases)
     } else if (isNotEmptyString(template.value)) {
       rawValue =
         getRandomFloatFluctuatedRounded(
@@ -2070,37 +2181,41 @@ const applyClockAlignedVoltageControls = (
 /**
  * Builds a complete MeterValue with all configured measurands for a transaction.
  * @param chargingStation - Target charging station
- * @param transactionId - Active transaction identifier
- * @param interval - Meter value sampling interval in milliseconds
- * @param measurandsKey - Configuration key for the sampled measurands list
- * @param context - Meter value reading context
- * @param debug - Enable debug logging for measurand validation
- * @param identity - Optional direct connector/EVSE identity for EVSE-local connector ids
+ * @param options - Build configuration.
+ * @param options.transactionId - Active transaction identifier
+ * @param options.interval - Meter value sampling interval in milliseconds
+ * @param options.measurandsKey - Configuration key for the sampled measurands list
+ * @param options.context - Meter value reading context
+ * @param options.debug - Enable debug logging for measurand validation
+ * @param options.identity - Optional direct connector/EVSE identity for EVSE-local connector ids
  * @returns Populated MeterValue object
  */
 export const buildMeterValue = (
   chargingStation: ChargingStation,
-  transactionId: number | string | undefined,
-  interval: number,
-  measurandsKey?: ConfigurationKeyType,
-  context?: MeterValueContext,
-  debug = false,
-  identity?: Pick<
-    ResolvedMeterValueIdentity,
-    | 'advanceEnergy'
-    | 'connectorId'
-    | 'deferEnergyInterval'
-    | 'energyElapsedInterval'
-    | 'energyIntervalWhOverride'
-    | 'energyNominalInterval'
-    | 'energyRegisterWhOverride'
-    | 'evseId'
-    | 'projectDcForLocation'
-    | 'snapshot'
-    | 'suppressSigning'
-    | 'timestamp'
-  >
+  options: {
+    context?: MeterValueContext
+    debug?: boolean
+    identity?: Pick<
+      ResolvedMeterValueIdentity,
+      | 'advanceEnergy'
+      | 'connectorId'
+      | 'deferEnergyInterval'
+      | 'energyElapsedInterval'
+      | 'energyIntervalWhOverride'
+      | 'energyNominalInterval'
+      | 'energyRegisterWhOverride'
+      | 'evseId'
+      | 'projectDcForLocation'
+      | 'snapshot'
+      | 'suppressSigning'
+      | 'timestamp'
+    >
+    interval: number
+    measurandsKey?: ConfigurationKeyType
+    transactionId?: number | string
+  }
 ): MeterValue => {
+  const { context, debug = false, identity, interval, measurandsKey, transactionId } = options
   if (transactionId == null && identity?.connectorId == null) {
     return buildEmptyMeterValue()
   }
@@ -2234,21 +2349,20 @@ const buildIdentifiedMeterValue = (
   if (snapshot && identity.sampledValueBaseline != null) {
     const timestamp = identity.timestamp ?? new Date()
     if (signingConfig != null) signingConfig.timestamp = timestamp
-    const sampledValue = expandClockAlignedSnapshotSamples(
-      chargingStation,
+    const sampledValue = expandClockAlignedSnapshotSamples(chargingStation, {
+      baseline: identity.sampledValueBaseline,
+      buildVersionedSampledValue: buildSignedVersionedSampledValue,
       connectorId,
-      evseId,
-      identity.sampledValueBaseline,
-      buildSignedVersionedSampledValue,
-      measurandsKey,
       context,
+      energyRegisterWhOverride: identity.energyRegisterWhOverride,
+      evseId,
+      idle: identity.idle ?? true,
+      measurandsKey,
+      preferBaseline: true,
       registerValuesWithoutPhases,
-      identity.idle ?? true,
-      identity.transactionId != null,
-      identity.energyRegisterWhOverride,
-      true,
-      identity.sampledValueTemplates
-    )
+      sampledValueTemplates: identity.sampledValueTemplates,
+      transactional: identity.transactionId != null,
+    })
     if (isOCPP20x(chargingStation.stationInfo?.ocppVersion)) {
       if (!sampledValue.every(isOCPP20SampledValue)) {
         throw new BaseError('Clock-aligned snapshot contains OCPP 1.6 SampledValues for OCPP 2.0.x')
@@ -2283,31 +2397,36 @@ const buildIdentifiedMeterValue = (
           nowMs: identity.timestamp?.getTime() ?? Date.now(),
           rootSeed: resolveRootSeed(chargingStation.stationInfo),
         },
-        context,
-        enabledMeasurands,
-        registerValuesWithoutPhases,
-        timestamp,
-        connectorStatus,
-        evseId,
-        identity.transactionId != null &&
-            chargingStation.stationInfo?.meteringPerTransaction === true,
-        identity.energyRegisterWhOverride,
-        advanceEnergy,
-        identity.deferEnergyInterval === true,
-        intervalBaselineKey
+        {
+          commitEnergyRegisters: advanceEnergy,
+          connectorStatusOverride: connectorStatus,
+          context,
+          deferEnergyInterval: identity.deferEnergyInterval === true,
+          enabledMeasurands,
+          evseIdOverride: evseId,
+          explicitEnergyRegisterWhOverride: identity.energyRegisterWhOverride,
+          intervalBaselineKey,
+          registerValuesWithoutPhases,
+          timestamp,
+          useTransactionEnergyRegister:
+              identity.transactionId != null &&
+              chargingStation.stationInfo?.meteringPerTransaction === true,
+        }
       )
       : buildCoherentMeterValueSnapshot(
         chargingStation,
         coherentSession,
         buildSignedVersionedSampledValue,
-        context,
-        enabledMeasurands,
-        registerValuesWithoutPhases,
-        timestamp,
-        connectorStatus,
-        evseId,
-        identity.energyRegisterWhOverride,
-        intervalBaselineKey
+        {
+          connectorStatusOverride: connectorStatus,
+          context,
+          enabledMeasurands,
+          energyRegisterWhOverride: identity.energyRegisterWhOverride,
+          evseIdOverride: evseId,
+          intervalBaselineKey,
+          registerValuesWithoutPhases,
+          timestamp,
+        }
       )
     if (commitState && transactionBegin && connectorStatus != null) {
       connectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt =
@@ -2372,15 +2491,14 @@ const buildIdentifiedMeterValue = (
         context
       )
       meterValue.sampledValue.push(socSampledValue)
-      validateMeasurandValue(
-        chargingStation,
+      validateMeasurandValue(chargingStation, {
         connectorId,
-        convertToInt(socSampledValue.value),
-        socMeasurand.template.minimumValue ?? 0,
-        Constants.SOC_MAXIMUM_PERCENT,
-        socSampledValue.measurand,
-        debug
-      )
+        debug,
+        maxValue: Constants.SOC_MAXIMUM_PERCENT,
+        measurand: socSampledValue.measurand,
+        minValue: socMeasurand.template.minimumValue ?? 0,
+        value: convertToInt(socSampledValue.value),
+      })
     }
   }
   // Voltage measurand
@@ -2404,20 +2522,19 @@ const buildIdentifiedMeterValue = (
       chargingStation.getNumberOfPhases() === 3 && phase <= chargingStation.getNumberOfPhases();
       phase++
     ) {
-      addPhaseVoltageToMeterValue(
-        chargingStation,
-        connectorId,
-        meterValue,
-        voltageMeasurand,
-        LINE_TO_NEUTRAL_PHASES[phase - 1],
-        chargingStation.getVoltageOut(),
+      addPhaseVoltageToMeterValue(chargingStation, {
         buildVersionedSampledValue,
-        measurandsKey,
+        connectorId,
+        connectorLocalFallback: snapshot,
         context,
-        voltageMeasurand.value,
         evseId,
-        snapshot
-      )
+        mainVoltageData: voltageMeasurand,
+        measurandsKey,
+        meterValue,
+        nominalVoltage: chargingStation.getVoltageOut(),
+        noTemplateFallback: voltageMeasurand.value,
+        phaseLabel: LINE_TO_NEUTRAL_PHASES[phase - 1],
+      })
       if (chargingStation.stationInfo?.phaseLineToLineVoltageMeterValues === true) {
         const lineToLineLabel = LINE_TO_LINE_PHASES[phase - 1]
         // `V_LL = sqrt(3) * V_LN` in a balanced 3-phase Y system; the
@@ -2426,20 +2543,19 @@ const buildIdentifiedMeterValue = (
         // sense only for `numberOfPhases === 3`; single-phase has no L-L
         // pair, and `numberOfPhases === 2` is unsupported by contract.
         const lineToLineNominalVoltage = roundTo(Math.sqrt(3) * chargingStation.getVoltageOut(), 2)
-        addPhaseVoltageToMeterValue(
-          chargingStation,
-          connectorId,
-          meterValue,
-          voltageMeasurand,
-          lineToLineLabel,
-          lineToLineNominalVoltage,
+        addPhaseVoltageToMeterValue(chargingStation, {
           buildVersionedSampledValue,
-          measurandsKey,
+          connectorId,
+          connectorLocalFallback: snapshot,
           context,
-          undefined,
           evseId,
-          snapshot
-        )
+          mainVoltageData: voltageMeasurand,
+          measurandsKey,
+          meterValue,
+          nominalVoltage: lineToLineNominalVoltage,
+          noTemplateFallback: undefined,
+          phaseLabel: lineToLineLabel,
+        })
       }
     }
   }
@@ -2467,16 +2583,15 @@ const buildIdentifiedMeterValue = (
       buildVersionedSampledValue(powerMeasurand.template, powerMeasurand.values.allPhases, context)
     )
     const sampledValuesIndex = meterValue.sampledValue.length - 1
-    validateMeasurandValue(
-      chargingStation,
+    validateMeasurandValue(chargingStation, {
       connectorId,
-      convertToFloat(meterValue.sampledValue[sampledValuesIndex].value),
-      connectorMinimumPower / unitDivider,
-      connectorMaximumPower / unitDivider,
-      meterValue.sampledValue[sampledValuesIndex].measurand,
+      connectorStatus,
       debug,
-      { connectorStatus }
-    )
+      maxValue: connectorMaximumPower / unitDivider,
+      measurand: meterValue.sampledValue[sampledValuesIndex].measurand,
+      minValue: connectorMinimumPower / unitDivider,
+      value: convertToFloat(meterValue.sampledValue[sampledValuesIndex].value),
+    })
     if (chargingStation.getNumberOfPhases() === 3) {
       const connectorMaximumPowerPerPhase = Math.round(
         connectorMaximumAvailablePower / chargingStation.getNumberOfPhases()
@@ -2497,16 +2612,15 @@ const buildIdentifiedMeterValue = (
             buildVersionedSampledValue(phaseTemplate, phasePowerValue, context, phaseValue)
           )
           const sampledValuesPerPhaseIndex = meterValue.sampledValue.length - 1
-          validateMeasurandValue(
-            chargingStation,
+          validateMeasurandValue(chargingStation, {
             connectorId,
-            convertToFloat(meterValue.sampledValue[sampledValuesPerPhaseIndex].value),
-            connectorMinimumPowerPerPhase / unitDivider,
-            connectorMaximumPowerPerPhase / unitDivider,
-            meterValue.sampledValue[sampledValuesPerPhaseIndex].measurand,
+            connectorStatus,
             debug,
-            { connectorStatus }
-          )
+            maxValue: connectorMaximumPowerPerPhase / unitDivider,
+            measurand: meterValue.sampledValue[sampledValuesPerPhaseIndex].measurand,
+            minValue: connectorMinimumPowerPerPhase / unitDivider,
+            value: convertToFloat(meterValue.sampledValue[sampledValuesPerPhaseIndex].value),
+          })
         }
       }
     }
@@ -2543,16 +2657,15 @@ const buildIdentifiedMeterValue = (
       )
     )
     const sampledValuesIndex = meterValue.sampledValue.length - 1
-    validateMeasurandValue(
-      chargingStation,
+    validateMeasurandValue(chargingStation, {
       connectorId,
-      convertToFloat(meterValue.sampledValue[sampledValuesIndex].value),
-      connectorMinimumAmperage,
-      connectorMaximumAmperage,
-      meterValue.sampledValue[sampledValuesIndex].measurand,
+      connectorStatus,
       debug,
-      { connectorStatus }
-    )
+      maxValue: connectorMaximumAmperage,
+      measurand: meterValue.sampledValue[sampledValuesIndex].measurand,
+      minValue: connectorMinimumAmperage,
+      value: convertToFloat(meterValue.sampledValue[sampledValuesIndex].value),
+    })
     for (
       let phase = 1;
       chargingStation.getNumberOfPhases() === 3 && phase <= chargingStation.getNumberOfPhases();
@@ -2570,16 +2683,16 @@ const buildIdentifiedMeterValue = (
         )
       )
       const sampledValuesPerPhaseIndex = meterValue.sampledValue.length - 1
-      validateMeasurandValue(
-        chargingStation,
+      validateMeasurandValue(chargingStation, {
         connectorId,
-        convertToFloat(meterValue.sampledValue[sampledValuesPerPhaseIndex].value),
-        connectorMinimumAmperage,
-        connectorMaximumAmperage,
-        meterValue.sampledValue[sampledValuesPerPhaseIndex].measurand,
+        connectorStatus,
         debug,
-        { connectorStatus, phase: meterValue.sampledValue[sampledValuesPerPhaseIndex].phase }
-      )
+        maxValue: connectorMaximumAmperage,
+        measurand: meterValue.sampledValue[sampledValuesPerPhaseIndex].measurand,
+        minValue: connectorMinimumAmperage,
+        phase: meterValue.sampledValue[sampledValuesPerPhaseIndex].phase,
+        value: convertToFloat(meterValue.sampledValue[sampledValuesPerPhaseIndex].value),
+      })
     }
   }
   // Energy.Active.Import.Register measurand (default)
@@ -2616,17 +2729,16 @@ const buildIdentifiedMeterValue = (
     energyNominalInterval != null && energyNominalInterval > 0
       ? energyInterval / energyNominalInterval
       : 1
-  const energyMeasurand = buildEnergyMeasurandValue(
-    chargingStation,
+  const energyMeasurand = buildEnergyMeasurandValue(chargingStation, {
+    allowPhaseFallback: true,
     connectorId,
-    energyInterval,
+    connectorLocalFallback: snapshot,
     evseId,
+    interval: energyInterval,
     measurandsKey,
-    transactionBegin || (snapshot && identity.advanceEnergy == null),
-    snapshot,
-    energyValueTimeScale,
-    true
-  )
+    snapshotOnly: transactionBegin || (snapshot && identity.advanceEnergy == null),
+    timeScale: energyValueTimeScale,
+  })
   let emittedIntervalEnergyWh: number | undefined
   if (energyMeasurand != null) {
     const transactionEnergyBeforeBuild =
@@ -2700,16 +2812,17 @@ const buildIdentifiedMeterValue = (
         evseId,
         context
       )
-      const intervalSampledValues = buildEnergyIntervalSampledValues(
-        chargingStation,
-        connectorId,
-        evseId,
-        isNotEmptyArray(intervalTemplates) ? intervalTemplates : [energyMeasurand.template],
-        intervalEnergyValue,
+      const intervalSampledValues = buildEnergyIntervalSampledValues(chargingStation, {
         buildVersionedSampledValue,
+        connectorId,
         context,
-        !snapshot
-      )
+        energyWh: intervalEnergyValue,
+        evseId,
+        projectDcForLocation: !snapshot,
+        templates: isNotEmptyArray(intervalTemplates)
+          ? intervalTemplates
+          : [energyMeasurand.template],
+      })
       meterValue.sampledValue.push(...intervalSampledValues)
     } else {
       const registerEnergyWh = Math.max(
@@ -2752,16 +2865,15 @@ const buildIdentifiedMeterValue = (
           context
         )
         meterValue.sampledValue.push(
-          ...buildEnergyIntervalSampledValues(
-            chargingStation,
-            connectorId,
-            evseId,
-            intervalEnergyTemplates,
-            intervalEnergyValue,
+          ...buildEnergyIntervalSampledValues(chargingStation, {
             buildVersionedSampledValue,
+            connectorId,
             context,
-            !snapshot
-          )
+            energyWh: intervalEnergyValue,
+            evseId,
+            projectDcForLocation: !snapshot,
+            templates: intervalEnergyTemplates,
+          })
         )
       }
     }
@@ -2786,16 +2898,16 @@ const buildIdentifiedMeterValue = (
       (energyMeasurand.template.minimumValue ?? 0) * unitDivider * validationTimeScale,
       2
     )
-    validateMeasurandValue(
-      chargingStation,
+    validateMeasurandValue(chargingStation, {
       connectorId,
-      intervalEnergyValue,
-      connectorMinimumEnergyRounded,
-      connectorMaximumEnergyRounded,
-      energyMeasurand.template.measurand ?? MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER,
       debug,
-      { interval: energyInterval }
-    )
+      interval: energyInterval,
+      maxValue: connectorMaximumEnergyRounded,
+      measurand:
+        energyMeasurand.template.measurand ?? MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER,
+      minValue: connectorMinimumEnergyRounded,
+      value: intervalEnergyValue,
+    })
   }
   // Snapshot builds re-project the full configured template identity set
   // (location/unit/context/format families, fixed-value measurands,
@@ -2803,19 +2915,18 @@ const buildIdentifiedMeterValue = (
   // as the value source. The second pass is intentional (per-identity/phase
   // coherence), not redundant computation.
   if (snapshot) {
-    meterValue.sampledValue = expandClockAlignedSnapshotSamples(
-      chargingStation,
+    meterValue.sampledValue = expandClockAlignedSnapshotSamples(chargingStation, {
+      baseline: meterValue.sampledValue.map(toSnapshotBaselineSample),
+      buildVersionedSampledValue: buildSignedVersionedSampledValue,
       connectorId,
-      evseId,
-      meterValue.sampledValue.map(toSnapshotBaselineSample),
-      buildSignedVersionedSampledValue,
-      measurandsKey,
       context,
-      registerValuesWithoutPhases,
+      energyRegisterWhOverride: snapshotEnergyRegisterWhOverride,
+      evseId,
       idle,
-      identity.transactionId != null,
-      snapshotEnergyRegisterWhOverride
-    )
+      measurandsKey,
+      registerValuesWithoutPhases,
+      transactional: identity.transactionId != null,
+    })
   }
   if (
     connectorStatus != null &&

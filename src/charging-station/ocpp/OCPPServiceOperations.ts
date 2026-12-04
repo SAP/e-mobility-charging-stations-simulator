@@ -209,6 +209,7 @@ export const flushQueuedTransactionMessages = async (
       for (const { connectorId, connectorStatus, evseId } of chargingStation.iterateConnectors()) {
         if ((connectorStatus.transactionEventQueue?.length ?? 0) > 0) {
           await OCPP20ServiceUtils.sendQueuedTransactionEvents(
+            // NOSONAR -- sequential by design
             chargingStation,
             connectorId,
             evseId

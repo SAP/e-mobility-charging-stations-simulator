@@ -1144,7 +1144,7 @@ export class OCPP16ServiceUtils {
         const elapsedInterval = Math.max(elapsedIntervalCarry, sampleAt - lastSampleAt)
         const intervalState = captureTransactionIntervalState(connectorStatus)
         const meterValue = requireOCPP16MeterValue(
-          buildMeterValue(chargingStation, transactionId, elapsedInterval)
+          buildMeterValue(chargingStation, { interval: elapsedInterval, transactionId })
         )
         lastSampleAt = sampleAt
         elapsedIntervalCarry = 0
@@ -2011,13 +2011,12 @@ export class OCPP16ServiceUtils {
         ? startTxnSampledDataKey
         : undefined
     return requireOCPP16MeterValue(
-      buildMeterValue(
-        chargingStation,
-        transactionId,
-        0,
+      buildMeterValue(chargingStation, {
+        context: OCPP16MeterValueContext.TRANSACTION_BEGIN,
+        interval: 0,
         measurandsKey,
-        OCPP16MeterValueContext.TRANSACTION_BEGIN
-      )
+        transactionId,
+      })
     )
   }
 
@@ -2073,14 +2072,10 @@ export class OCPP16ServiceUtils {
         ?.default ?? 0
     if (intervalEnergyWh <= 0) return
     const intervalMeterValue = requireOCPP16MeterValue(
-      buildMeterValue(
-        chargingStation,
-        transactionId,
-        0,
-        OCPP16StandardParametersKey.StopTxnSampledData,
-        OCPP16MeterValueContext.TRANSACTION_END,
-        false,
-        {
+      buildMeterValue(chargingStation, {
+        context: OCPP16MeterValueContext.TRANSACTION_END,
+        debug: false,
+        identity: {
           advanceEnergy: false,
           connectorId,
           energyIntervalWhOverride: intervalEnergyWh,
@@ -2088,8 +2083,11 @@ export class OCPP16ServiceUtils {
           projectDcForLocation: true,
           snapshot: true,
           timestamp: meterValue.timestamp,
-        }
-      )
+        },
+        interval: 0,
+        measurandsKey: OCPP16StandardParametersKey.StopTxnSampledData,
+        transactionId,
+      })
     )
     const intervalSamples = intervalMeterValue.sampledValue.filter(
       sampledValue =>

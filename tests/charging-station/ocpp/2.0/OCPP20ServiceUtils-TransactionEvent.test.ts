@@ -828,17 +828,16 @@ await describe('OCPP20 TransactionEvent ServiceUtils', async () => {
           connectorStatus.transactionEventQueue[0].request.meterValue?.[0].sampledValue[0].value,
           10
         )
-        const successorMeterValue = OCPP20ServiceUtils.buildTransactionMeterValue(
-          station,
+        const successorMeterValue = OCPP20ServiceUtils.buildTransactionMeterValue(station, {
           connectorId,
-          1,
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          energyNominalIntervalOverride: 60_000,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: intervalBaselineKey,
+          timestamp: new Date(0),
           transactionId,
-          60_000,
-          intervalBaselineKey,
-          OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-          new Date(0),
-          60_000
-        )
+        })
         await OCPP20ServiceUtils.sendQueuedTransactionEvents(station, connectorId)
         assert.strictEqual(deliveredPayloads.length, 1)
         await OCPP20ServiceUtils.sendTransactionEvent(
@@ -5744,17 +5743,16 @@ await describe('OCPP20 TransactionEvent ServiceUtils', async () => {
         )
         assert.strictEqual(nextSignedSample.publicKeyIncluded, false)
         assert.strictEqual(nextSignedSample.sampledValue.signedMeterValue?.publicKey, '')
-        const successorMeterValue = OCPP20ServiceUtils.buildTransactionMeterValue(
-          station,
+        const successorMeterValue = OCPP20ServiceUtils.buildTransactionMeterValue(station, {
           connectorId,
-          1,
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          energyNominalIntervalOverride: 60_000,
+          evseId: 1,
+          interval: 60_000,
+          measurandsKey: intervalBaselineKey,
+          timestamp: new Date(0),
           transactionId,
-          60_000,
-          intervalBaselineKey,
-          OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-          new Date(0),
-          60_000
-        )
+        })
         await OCPP20ServiceUtils.sendTransactionEvent(
           station,
           OCPP20TransactionEventEnumType.Updated,
@@ -7263,8 +7261,8 @@ await describe('OCPP20 TransactionEvent ServiceUtils', async () => {
         mock.method(
           OCPP20ServiceUtils,
           'buildTransactionMeterValue',
-          (...args: Parameters<typeof OCPP20ServiceUtils.buildTransactionMeterValue>) => {
-            observedIntervals.push(args[4])
+          (_station: ChargingStation, options: { interval: number }) => {
+            observedIntervals.push(options.interval)
             return {
               sampledValue: [{ value: 1 }],
               timestamp: new Date(),
@@ -7327,17 +7325,16 @@ await describe('OCPP20 TransactionEvent ServiceUtils', async () => {
         )
 
         // Act
-        const meterValue = OCPP20ServiceUtils.buildTransactionMeterValue(
-          mockStation,
-          1,
-          1,
-          transactionId,
-          1000,
-          buildConfigKey(
+        const meterValue = OCPP20ServiceUtils.buildTransactionMeterValue(mockStation, {
+          connectorId: 1,
+          evseId: 1,
+          interval: 1000,
+          measurandsKey: buildConfigKey(
             OCPP20ComponentName.SampledDataCtrlr,
             OCPP20RequiredVariableName.TxUpdatedMeasurands
-          )
-        )
+          ),
+          transactionId,
+        })
         assert.deepStrictEqual(meterValue.sampledValue, [])
 
         OCPP20ServiceUtils.startUpdatedMeterValues(mockStation, 1, 1000, 1)
@@ -11386,13 +11383,12 @@ await describe('OCPP20 TransactionEvent ServiceUtils', async () => {
           undefined,
           { save: false }
         )
-        const meterValue = buildMeterValue(
-          station,
+        const meterValue = buildMeterValue(station, {
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          interval: 60_000,
+          measurandsKey: txUpdatedMeasurandsKey,
           transactionId,
-          60_000,
-          txUpdatedMeasurandsKey,
-          OCPP20ReadingContextEnumType.SAMPLE_PERIODIC
-        )
+        })
         assert.ok(isOCPP20MeterValue(meterValue))
         const expectedEnergyDelta = Number(
           (

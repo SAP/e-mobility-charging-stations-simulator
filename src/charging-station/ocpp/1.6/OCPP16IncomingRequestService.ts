@@ -2204,15 +2204,18 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
               target.transactionId != null
                 ? captureTransactionIntervalState(target.connectorStatus)
                 : undefined
-            const builtMeterValue = buildMeterValue(
-              chargingStation,
-              target.transactionId,
-              0,
-              OCPP16StandardParametersKey.MeterValuesSampledData,
-              OCPP16MeterValueContext.TRIGGER,
-              false,
-              { advanceEnergy: true, connectorId: target.connectorId, snapshot: true }
-            )
+            const builtMeterValue = buildMeterValue(chargingStation, {
+              context: OCPP16MeterValueContext.TRIGGER,
+              debug: false,
+              identity: {
+                advanceEnergy: true,
+                connectorId: target.connectorId,
+                snapshot: true,
+              },
+              interval: 0,
+              measurandsKey: OCPP16StandardParametersKey.MeterValuesSampledData,
+              transactionId: target.transactionId,
+            })
             assertMeterValueBuilderResult(builtMeterValue, OCPPVersion.VERSION_16)
             const meterValue = builtMeterValue
             if (!isNotEmptyArray(meterValue.sampledValue)) {
@@ -2430,6 +2433,7 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
       for (const { connectorId, connectorStatus } of chargingStation.iterateConnectors(true)) {
         if (connectorStatus.transactionStarted === false) {
           await sendAndSetConnectorStatus(chargingStation, {
+            // NOSONAR -- sequential by design
             connectorId,
             status: OCPP16ChargePointStatus.Unavailable,
           })
@@ -2480,13 +2484,14 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
               waitTime
             )} before continuing firmware update simulation`
           )
-          await sleep(waitTime)
+          await sleep(waitTime) // NOSONAR -- sequential by design
           transactionsStarted = true
           wasTransactionsStarted = true
         } else {
           for (const { connectorId, connectorStatus } of chargingStation.iterateConnectors(true)) {
             if (connectorStatus.status !== OCPP16ChargePointStatus.Unavailable) {
               await sendAndSetConnectorStatus(chargingStation, {
+                // NOSONAR -- sequential by design
                 connectorId,
                 status: OCPP16ChargePointStatus.Unavailable,
               })

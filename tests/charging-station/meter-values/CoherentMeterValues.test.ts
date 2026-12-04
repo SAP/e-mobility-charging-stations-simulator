@@ -584,12 +584,14 @@ await describe('CoherentMeterValues', async () => {
           rootSeed: 42,
           voltageNoise: false,
         },
-        undefined,
-        undefined,
-        undefined,
-        new Date(3_600_000),
-        connectorStatus,
-        1
+        {
+          connectorStatusOverride: connectorStatus,
+          context: undefined,
+          enabledMeasurands: undefined,
+          evseIdOverride: 1,
+          registerValuesWithoutPhases: undefined,
+          timestamp: new Date(3_600_000),
+        }
       )
       const values = meterValue.sampledValue.map(sample => [
         sample.measurand,
@@ -645,12 +647,14 @@ await describe('CoherentMeterValues', async () => {
           rootSeed: 42,
           voltageNoise: false,
         },
-        undefined,
-        undefined,
-        undefined,
-        new Date(1000),
-        connectorStatus,
-        1
+        {
+          connectorStatusOverride: connectorStatus,
+          context: undefined,
+          enabledMeasurands: undefined,
+          evseIdOverride: 1,
+          registerValuesWithoutPhases: undefined,
+          timestamp: new Date(1000),
+        }
       )
 
       for (const measurand of [MeterValueMeasurand.VOLTAGE, MeterValueMeasurand.CURRENT_IMPORT]) {
@@ -741,7 +745,9 @@ await describe('CoherentMeterValues', async () => {
         session,
         passThroughBuilder,
         { intervalMs: 0, nowMs: TEST_METER_VALUES_INTERVAL_MS, rootSeed: 42 },
-        MeterValueContext.TRANSACTION_BEGIN
+        {
+          context: MeterValueContext.TRANSACTION_BEGIN,
+        }
       )
 
       assert.strictEqual(
@@ -791,7 +797,9 @@ await describe('CoherentMeterValues', async () => {
         session,
         passThroughBuilder,
         { intervalMs: 0, nowMs: TEST_METER_VALUES_INTERVAL_MS, rootSeed: 42 },
-        MeterValueContext.TRANSACTION_END
+        {
+          context: MeterValueContext.TRANSACTION_END,
+        }
       )
 
       assert.ok(
@@ -833,12 +841,14 @@ await describe('CoherentMeterValues', async () => {
           rootSeed: 42,
           voltageNoise: false,
         },
-        undefined,
-        undefined,
-        undefined,
-        new Date(0),
-        connectorStatus,
-        2
+        {
+          connectorStatusOverride: connectorStatus,
+          context: undefined,
+          enabledMeasurands: undefined,
+          evseIdOverride: 2,
+          registerValuesWithoutPhases: undefined,
+          timestamp: new Date(0),
+        }
       )
 
       assert.deepStrictEqual(requestedIdentity, [1, 2])
@@ -880,13 +890,9 @@ await describe('CoherentMeterValues', async () => {
         MeterValueMeasurand.POWER_FACTOR,
       ])
 
-      const snapshot = buildCoherentMeterValueSnapshot(
-        context,
-        session,
-        passThroughBuilder,
-        undefined,
-        enabledMeasurands
-      )
+      const snapshot = buildCoherentMeterValueSnapshot(context, session, passThroughBuilder, {
+        enabledMeasurands,
+      })
 
       assert.strictEqual(
         snapshot.sampledValue.find(value => value.measurand === MeterValueMeasurand.FREQUENCY)
@@ -1552,9 +1558,11 @@ await describe('CoherentMeterValues', async () => {
         session,
         passThroughBuilder,
         { intervalMs: 3_600_000, nowMs: 3_600_000, rootSeed: 42, voltageNoise: false },
-        undefined,
-        undefined,
-        true
+        {
+          context: undefined,
+          enabledMeasurands: undefined,
+          registerValuesWithoutPhases: true,
+        }
       )
       const energySamples = mv.sampledValue.filter(
         sv =>
@@ -1669,9 +1677,11 @@ await describe('CoherentMeterValues', async () => {
           rootSeed: 42,
           voltageNoise: false,
         },
-        undefined,
-        undefined,
-        true
+        {
+          context: undefined,
+          enabledMeasurands: undefined,
+          registerValuesWithoutPhases: true,
+        }
       )
       const powerSamples = mv.sampledValue.filter(
         sv =>
@@ -1730,9 +1740,11 @@ await describe('CoherentMeterValues', async () => {
           rootSeed: 42,
           voltageNoise: false,
         },
-        undefined,
-        undefined,
-        true
+        {
+          context: undefined,
+          enabledMeasurands: undefined,
+          registerValuesWithoutPhases: true,
+        }
       )
       const energySamples = mv.sampledValue.filter(
         sv =>
@@ -1822,9 +1834,11 @@ await describe('CoherentMeterValues', async () => {
           rootSeed: 42,
           voltageNoise: false,
         },
-        undefined,
-        undefined,
-        true
+        {
+          context: undefined,
+          enabledMeasurands: undefined,
+          registerValuesWithoutPhases: true,
+        }
       )
       const energySamples = mv.sampledValue.filter(
         sv =>
@@ -1886,9 +1900,11 @@ await describe('CoherentMeterValues', async () => {
         session,
         passThroughBuilder,
         { intervalMs: 3_600_000, nowMs: 3_600_000, rootSeed: 42, voltageNoise: false },
-        undefined,
-        undefined,
-        true
+        {
+          context: undefined,
+          enabledMeasurands: undefined,
+          registerValuesWithoutPhases: true,
+        }
       )
       const energySamples = meterValue.sampledValue.filter(
         sample => sample.measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER
@@ -1935,9 +1951,11 @@ await describe('CoherentMeterValues', async () => {
         (template, value, sampleContext, phase) =>
           buildOCPP20SampledValue(template, value, sampleContext, phase).sampledValue,
         { intervalMs: 3_600_000, nowMs: 3_600_000, rootSeed: 42, voltageNoise: false },
-        MeterValueContext.SAMPLE_CLOCK,
-        undefined,
-        true
+        {
+          context: MeterValueContext.SAMPLE_CLOCK,
+          enabledMeasurands: undefined,
+          registerValuesWithoutPhases: true,
+        }
       )
       const energySamples = meterValue.sampledValue.filter(
         (sample): sample is OCPP20SampledValue =>

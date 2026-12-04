@@ -519,8 +519,9 @@ export class OCPPAuthServiceImpl implements OCPPAuthService {
 
     this.authCache.set(identifier, result, effectiveTtl)
 
+    const ttlSuffix = effectiveTtl != null ? `, ttl=${effectiveTtl.toString()}s` : ''
     logger.debug(
-      `${this.chargingStation.logPrefix()} ${moduleName}.updateCacheEntry: Updated cache for '${truncateId(identifier)}' status=${status}${effectiveTtl != null ? `, ttl=${effectiveTtl.toString()}s` : ''}`
+      `${this.chargingStation.logPrefix()} ${moduleName}.updateCacheEntry: Updated cache for '${truncateId(identifier)}' status=${status}${ttlSuffix}`
     )
   }
 
