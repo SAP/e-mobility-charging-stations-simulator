@@ -1,6 +1,7 @@
 name: autofix.ci
 on:
   push:
+    branches: [main]
   pull_request:
     branches: [main]
 permissions:
@@ -15,7 +16,7 @@ jobs:
       - run: pipx install poetry
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: 3.15
+          python-version: '3.14'
           cache: poetry
 
       - working-directory: tests/ocpp-server
@@ -28,7 +29,7 @@ jobs:
         with:
           cache: 'pnpm'
 
-      - run: pnpm install --ignore-scripts
+      - run: pnpm install --ignore-scripts --frozen-lockfile
 
       - run: pnpm format
 
@@ -41,4 +42,4 @@ jobs:
       - working-directory: ui/web
         run: pnpm format
 
-      - uses: autofix-ci/action@7a166d7532b277f34e16238930461bf77f9d7ed8
+      - uses: autofix-ci/action@7a166d7532b277f34e16238930461bf77f9d7ed8 # v1.3.3
