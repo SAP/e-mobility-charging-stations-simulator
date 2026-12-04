@@ -370,7 +370,7 @@ const buildSocMeasurandValue = (
 }
 
 /**
- * Logs a debug warning for out-of-range measurand values.
+ * Logs an error for out-of-range measurand values (also for in-range values when `debug` is set).
  * @param chargingStation - Target charging station (for log prefix and connector status).
  * @param options - Validation knobs.
  * @param options.connectorId - Connector identifier for logging.
@@ -484,7 +484,10 @@ const addMainVoltageToMeterValue = <TSampledValue extends SampledValue>(
 }
 
 /**
- * Appends a phase voltage entry to a MeterValue when the template exists.
+ * Appends a phase-voltage SampledValue to a MeterValue. An entry is always
+ * pushed: it uses the phase-specific template when present (with its
+ * measurand value) falling back to `mainVoltageData.template` and a value
+ * from `phaseMeasurandValue ?? noTemplateFallback ?? nominalVoltage`.
  * @param chargingStation - Target charging station.
  * @param options - Append knobs.
  * @param options.buildVersionedSampledValue - OCPP-version sampled-value builder.
@@ -492,14 +495,14 @@ const addMainVoltageToMeterValue = <TSampledValue extends SampledValue>(
  * @param options.connectorLocalFallback - Use the local connector as fallback lookup key.
  * @param options.context - Optional MeterValue reading context.
  * @param options.evseId - Optional EVSE identifier for the template lookup.
- * @param options.mainVoltageData - Main voltage data: template and resolved value.
- * @param options.mainVoltageData.template - Voltage template to copy the sampled value from.
- * @param options.mainVoltageData.value - Resolved main-voltage value to append.
+ * @param options.mainVoltageData - Fallback template for the append.
+ * @param options.mainVoltageData.template - Template used when no phase-specific voltage template exists.
+ * @param options.mainVoltageData.value - Value carried by the fallback main-voltage data (not read by this helper).
  * @param options.measurandsKey - Optional per-measurand configuration key.
  * @param options.meterValue - MeterValue being mutated in place.
  * @param options.meterValue.sampledValue - SampledValues array appended in place.
- * @param options.nominalVoltage - Nominal phase-to-neutral voltage in volts.
- * @param options.noTemplateFallback - Value to keep when no phase-voltage template exists.
+ * @param options.nominalVoltage - Nominal voltage in volts matching `phaseLabel` (phase-to-neutral or phase-to-phase).
+ * @param options.noTemplateFallback - Value to use when no phase-specific voltage template exists.
  * @param options.phaseLabel - Phase carried by the appended SampledValue.
  *
  * Mutates `options.meterValue` in place (returns no value).
@@ -1596,7 +1599,7 @@ const resolveSnapshotPhaseFamily = (
  * @param options.buildVersionedSampledValue - OCPP-version sampled-value builder.
  * @param options.connectorId - Connector whose templates the values resolve against.
  * @param options.context - Optional MeterValue reading context.
- * @param options.energyWh - Energy to emit (already scaled for the phase family).
+ * @param options.energyWh - Total energy in Wh for the family; it is split across the phase templates by the helper.
  * @param options.evseId - Optional EVSE identifier for the lookup context.
  * @param options.projectDcForLocation - Project DC output values for the sample location.
  * @param options.templates - Templates to build SampledValues for.

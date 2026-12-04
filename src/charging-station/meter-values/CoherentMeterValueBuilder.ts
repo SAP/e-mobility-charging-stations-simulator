@@ -655,17 +655,17 @@ const serializeCoherentMeterValue = (
  * @param buildVersionedSampledValue - OCPP-version sampled-value builder.
  * @param options - Sample-computation knobs (see {@link ComputeSampleOptions}).
  * @param commitOptions - Accrual/projection knobs.
- * @param commitOptions.commitEnergyRegisters - Commit the energy registers after emission.
+ * @param commitOptions.commitEnergyRegisters - Accrue the connector/station energy registers with the already-committed shared energy before serialization (otherwise record pending shared energy).
  * @param commitOptions.connectorStatusOverride - Exact connector state when connector ids are EVSE-local.
  * @param commitOptions.context - Optional MeterValue reading context.
- * @param commitOptions.deferEnergyInterval - Defer the transaction-interval accrual to the caller.
+ * @param commitOptions.deferEnergyInterval - Skip the interval-emission record and leave the baseline for a later emission; does not defer the transaction-register accrual.
  * @param commitOptions.enabledMeasurands - Optional configured measurand allow-list.
  * @param commitOptions.evseIdOverride - Exact EVSE id when connector ids are EVSE-local.
- * @param commitOptions.explicitEnergyRegisterWhOverride - Standalone register value, skipping accrual.
+ * @param commitOptions.explicitEnergyRegisterWhOverride - Base value for the emitted register; it is advanced by the committed shared energy.
  * @param commitOptions.intervalBaselineKey - Configuration-scoped interval baseline key.
  * @param commitOptions.registerValuesWithoutPhases - Suppress phased energy-register values.
  * @param commitOptions.timestamp - Shared MeterValue/signature timestamp.
- * @param commitOptions.useTransactionEnergyRegister - Accrue into the transaction register instead of the connector/station register.
+ * @param commitOptions.useTransactionEnergyRegister - Select the transaction energy register value for the projection (does not change the accrual branch).
  * @returns MeterValue projected in stable measurand/template order.
  */
 export const buildCoherentMeterValue = (

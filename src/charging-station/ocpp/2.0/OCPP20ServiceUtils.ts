@@ -6852,7 +6852,7 @@ export class OCPP20ServiceUtils {
    * @param options - Termination knobs.
    * @param options.connectorId - Connector to terminate on.
    * @param options.connectorStatus - Connector status snapshot to terminate.
-   * @param options.evseId - Optional EVSE identifier (undefined uses the connector's local id).
+   * @param options.evseId - EVSE identifier; `undefined` means no explicit EVSE (the connector is located locally by id).
    * @param options.operation - Stop-transaction operation being performed.
    * @param options.stoppedReason - Reason the transaction was stopped.
    * @param options.transactionId - Transaction identifier being terminated.
