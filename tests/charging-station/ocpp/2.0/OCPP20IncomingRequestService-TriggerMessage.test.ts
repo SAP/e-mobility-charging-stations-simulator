@@ -1281,20 +1281,23 @@ await describe('F06 - TriggerMessage', async () => {
         }
         return {}
       })
-      const firstDelivery = OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, 1, {
+      const firstDelivery = OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, {
         evseId: 1,
-        meterValue: [
-          {
-            sampledValue: [
-              {
-                context: OCPP20ReadingContextEnumType.SAMPLE_CLOCK,
-                measurand: OCPP20MeasurandEnumType.POWER_ACTIVE_IMPORT,
-                value: 1,
-              },
-            ],
-            timestamp: new Date(),
-          },
-        ],
+        request: {
+          evseId: 1,
+          meterValue: [
+            {
+              sampledValue: [
+                {
+                  context: OCPP20ReadingContextEnumType.SAMPLE_CLOCK,
+                  measurand: OCPP20MeasurandEnumType.POWER_ACTIVE_IMPORT,
+                  value: 1,
+                },
+              ],
+              timestamp: new Date(),
+            },
+          ],
+        },
       })
       await firstMeterValuesStarted.promise
       const request: OCPP20TriggerMessageRequest = {
@@ -2260,14 +2263,13 @@ await describe('F06 - TriggerMessage', async () => {
       const transactionId = 'txn-restored-ended'
       seedActiveTransaction(1, transactionId)
       mock.method(mockStation, 'isWebSocketConnectionOpened', () => false)
-      await OCPP20ServiceUtils.sendTransactionEvent(
-        mockStation,
-        OCPP20TransactionEventEnumType.Ended,
-        OCPP20TriggerReasonEnumType.StopAuthorized,
-        1,
+      await OCPP20ServiceUtils.sendTransactionEvent(mockStation, {
+        connectorId: 1,
+        eventOptions: { evseId: 1 },
+        eventType: OCPP20TransactionEventEnumType.Ended,
         transactionId,
-        { evseId: 1 }
-      )
+        triggerReason: OCPP20TriggerReasonEnumType.StopAuthorized,
+      })
       const connectorStatus = mockStation.getConnectorStatus(1, 1)
       assert.ok(connectorStatus != null)
       assert.notStrictEqual(connectorStatus.transactionEnding, true)

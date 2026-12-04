@@ -2267,13 +2267,15 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
         meterValue: [{ sampledValue: [], timestamp: new Date(timestamp) }],
       })
 
-      const first = OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(
-        mockStation,
-        1,
-        request(60_000)
-      )
+      const first = OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, {
+        evseId: 1,
+        request: request(60_000),
+      })
       const second = firstDelivery.promise.then(() =>
-        OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, 1, request(120_000))
+        OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, {
+          evseId: 1,
+          request: request(120_000),
+        })
       )
       firstDelivery.resolve({})
 
@@ -2300,11 +2302,10 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
         evseId: 1,
         meterValue: [{ sampledValue: [], timestamp: new Date(timestamp) }],
       })
-      const inFlight = OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(
-        mockStation,
-        1,
-        request(60_000)
-      )
+      const inFlight = OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, {
+        evseId: 1,
+        request: request(60_000),
+      })
       assert.strictEqual(
         OCPP20ServiceUtils.reserveTriggeredMeterValuesRequests(mockStation, [1]),
         true
@@ -2316,19 +2317,17 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
       assert.ok(delivery != null)
       let restoreCount = 0
       const settlements: boolean[] = []
-      await OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(
-        mockStation,
-        1,
-        request(120_000),
-        undefined,
-        [{ key: connectorStatus, restore: () => restoreCount++ }],
-        true,
-        [],
-        definitivelyRejected => {
+      await OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, {
+        evseId: 1,
+        onSettled: definitivelyRejected => {
           settlements.push(definitivelyRejected)
           delivery.settle(definitivelyRejected)
-        }
-      )
+        },
+        publicKeyDeliveryTokens: [],
+        request: request(120_000),
+        restoreIntervalBaselines: [{ key: connectorStatus, restore: () => restoreCount++ }],
+        triggerMessage: true,
+      })
 
       OCPP20ServiceUtils.cancelClockAlignedMeterValuesRequests(mockStation)
       OCPP20ServiceUtils.cancelClockAlignedMeterValuesRequests(mockStation)
@@ -2367,15 +2366,15 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
         OCPP20ServiceUtils.reserveTriggeredMeterValuesRequests(mockStation, [1]),
         true
       )
-      await OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(
-        mockStation,
-        1,
-        request(60_000),
-        undefined,
-        [],
-        true
-      )
-      await OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, 1, request(120_000))
+      await OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, {
+        evseId: 1,
+        request: request(60_000),
+        triggerMessage: true,
+      })
+      await OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, {
+        evseId: 1,
+        request: request(120_000),
+      })
 
       assert.strictEqual(requestHandlerMock.mock.callCount(), 1)
       const requestParams = requestHandlerMock.mock.calls[0].arguments[3] as RequestParams
@@ -2396,31 +2395,27 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
         evseId: 1,
         meterValue: [{ sampledValue: [], timestamp: new Date(timestamp) }],
       })
-      const first = OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(
-        mockStation,
-        1,
-        request(60_000)
-      )
+      const first = OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, {
+        evseId: 1,
+        request: request(60_000),
+      })
       assert.strictEqual(
         OCPP20ServiceUtils.reserveTriggeredMeterValuesRequests(mockStation, [1]),
         true
       )
-      await OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(
-        mockStation,
-        1,
-        request(120_000),
-        undefined,
-        [],
-        true
-      )
+      await OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, {
+        evseId: 1,
+        request: request(120_000),
+        triggerMessage: true,
+      })
       let restored = 0
-      await OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(
-        mockStation,
-        1,
-        request(180_000),
-        undefined,
-        [{ consumed: 7, key: {}, restore: consumed => (restored += consumed) }]
-      )
+      await OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, {
+        evseId: 1,
+        request: request(180_000),
+        restoreIntervalBaselines: [
+          { consumed: 7, key: {}, restore: consumed => (restored += consumed) },
+        ],
+      })
 
       assert.strictEqual(restored, 7)
       releaseFirst.resolve(undefined)
@@ -2449,12 +2444,14 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
         evseId: 1,
         meterValue: [{ sampledValue: [], timestamp: new Date(timestamp) }],
       })
-      const first = OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(
-        mockStation,
-        1,
-        request(60_000)
-      )
-      await OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, 1, request(120_000))
+      const first = OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, {
+        evseId: 1,
+        request: request(60_000),
+      })
+      await OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, {
+        evseId: 1,
+        request: request(120_000),
+      })
 
       assert.strictEqual(
         OCPP20ServiceUtils.reserveTriggeredMeterValuesRequests(mockStation, [1]),
@@ -2491,22 +2488,19 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
         OCPP20ServiceUtils.reserveTriggeredMeterValuesRequests(mockStation, [1]),
         true
       )
-      const first = OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(
-        mockStation,
-        1,
-        request(60_000),
-        undefined,
-        [],
-        true
-      )
+      const first = OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, {
+        evseId: 1,
+        request: request(60_000),
+        triggerMessage: true,
+      })
       let restored = 0
-      await OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(
-        mockStation,
-        1,
-        request(120_000),
-        undefined,
-        [{ consumed: 7, key: {}, restore: consumed => (restored += consumed) }]
-      )
+      await OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, {
+        evseId: 1,
+        request: request(120_000),
+        restoreIntervalBaselines: [
+          { consumed: 7, key: {}, restore: consumed => (restored += consumed) },
+        ],
+      })
       releaseFailure.resolve(undefined)
       await first
 
@@ -2552,24 +2546,22 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
         ],
       })
 
-      const first = OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(
-        mockStation,
-        1,
-        request(60_000, 'first')
-      )
-      await OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(
-        mockStation,
-        1,
-        request(120_000, 'preserved')
-      )
+      const first = OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, {
+        evseId: 1,
+        request: request(60_000, 'first'),
+      })
+      await OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, {
+        evseId: 1,
+        request: request(120_000, 'preserved'),
+      })
       let restored = 0
-      await OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(
-        mockStation,
-        1,
-        request(180_000, 'latest'),
-        undefined,
-        [{ consumed: 7, key: {}, restore: consumed => (restored += consumed) }]
-      )
+      await OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, {
+        evseId: 1,
+        request: request(180_000, 'latest'),
+        restoreIntervalBaselines: [
+          { consumed: 7, key: {}, restore: consumed => (restored += consumed) },
+        ],
+      })
       assert.strictEqual(restored, 7)
       releaseFirst.resolve(undefined)
       await first
@@ -2629,14 +2621,11 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
             true
           )
         }
-        const firstDrain = OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(
-          mockStation,
-          1,
+        const firstDrain = OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, {
+          evseId: 1,
           request,
-          undefined,
-          [],
-          exactKind === 'trigger'
-        )
+          triggerMessage: exactKind === 'trigger',
+        })
         await flushPendingPromises()
         assert.strictEqual(requestHandlerMock.mock.callCount(), 1)
 
@@ -2665,27 +2654,24 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
         meterValue: [{ sampledValue: [], timestamp: new Date(timestamp) }],
       })
       let restored = 0
-      const firstDrain = OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(
-        mockStation,
-        1,
-        request(60_000),
-        undefined,
-        [{ consumed: 7, key: {}, restore: consumed => (restored += consumed) }]
-      )
+      const firstDrain = OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, {
+        evseId: 1,
+        request: request(60_000),
+        restoreIntervalBaselines: [
+          { consumed: 7, key: {}, restore: consumed => (restored += consumed) },
+        ],
+      })
       await flushPendingPromises()
       assert.strictEqual(requestHandlerMock.mock.callCount(), 1)
       assert.strictEqual(
         OCPP20ServiceUtils.reserveTriggeredMeterValuesRequests(mockStation, [1]),
         true
       )
-      await OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(
-        mockStation,
-        1,
-        request(120_000),
-        undefined,
-        [],
-        true
-      )
+      await OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(mockStation, {
+        evseId: 1,
+        request: request(120_000),
+        triggerMessage: true,
+      })
 
       releaseFailure.resolve(undefined)
       await firstDrain
@@ -3468,14 +3454,13 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
         10
       )
       await assert.rejects(
-        OCPP20ServiceUtils.sendTransactionEvent(
-          mockStation,
-          OCPP20TransactionEventEnumType.Updated,
-          OCPP20TriggerReasonEnumType.MeterValuePeriodic,
-          1,
+        OCPP20ServiceUtils.sendTransactionEvent(mockStation, {
+          connectorId: 1,
+          eventOptions: { evseId: 1, meterValue: [meterValue] },
+          eventType: OCPP20TransactionEventEnumType.Updated,
           transactionId,
-          { evseId: 1, meterValue: [meterValue] }
-        ),
+          triggerReason: OCPP20TriggerReasonEnumType.MeterValuePeriodic,
+        }),
         /delivery failed/
       )
 
@@ -8585,14 +8570,13 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
       assert.strictEqual(connector1.energyActiveImportRegisterValue, 11111)
       mock.method(mockStation, 'isWebSocketConnectionOpened', () => false)
       requestHandlerMock.mock.resetCalls()
-      await OCPP20ServiceUtils.sendTransactionEvent(
-        mockStation,
-        OCPP20TransactionEventEnumType.Updated,
-        OCPP20TriggerReasonEnumType.MeterValueClock,
-        1,
-        'tx-evse-2',
-        { evseId: 2, meterValue: [meterValue] }
-      )
+      await OCPP20ServiceUtils.sendTransactionEvent(mockStation, {
+        connectorId: 1,
+        eventOptions: { evseId: 2, meterValue: [meterValue] },
+        eventType: OCPP20TransactionEventEnumType.Updated,
+        transactionId: 'tx-evse-2',
+        triggerReason: OCPP20TriggerReasonEnumType.MeterValueClock,
+      })
       assert.strictEqual(connector1.transactionEventQueue?.length ?? 0, 0)
       assert.strictEqual(connector2.transactionEventQueue?.length, 1)
 

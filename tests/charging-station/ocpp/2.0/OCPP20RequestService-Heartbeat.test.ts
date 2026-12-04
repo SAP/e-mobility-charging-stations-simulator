@@ -1598,15 +1598,14 @@ await describe('G02 - Heartbeat and outgoing CALL serialization', async () => {
     const activeRejected = assert.rejects(active, /Timeout .* reached/)
     await flushMicrotasks()
     assert.ok(activeSendCallback != null)
-    const transactionEvent = OCPP20ServiceUtils.sendTransactionEvent(
-      context.station,
-      OCPP20TransactionEventEnumType.Updated,
-      OCPP20TriggerReasonEnumType.MeterValuePeriodic,
-      1,
+    const transactionEvent = OCPP20ServiceUtils.sendTransactionEvent(context.station, {
+      connectorId: 1,
+      eventOptions: {},
+      eventType: OCPP20TransactionEventEnumType.Updated,
+      requestParams: { skipBufferingOnError: true, throwError: true },
       transactionId,
-      {},
-      { skipBufferingOnError: true, throwError: true }
-    )
+      triggerReason: OCPP20TriggerReasonEnumType.MeterValuePeriodic,
+    })
     await flushMicrotasks()
 
     t.mock.timers.tick(30_000)
@@ -1653,15 +1652,14 @@ await describe('G02 - Heartbeat and outgoing CALL serialization', async () => {
       { responseTimeoutMs: 3_600_000, skipBufferingOnError: true, throwError: true }
     )
     await flushMicrotasks()
-    const ended = OCPP20ServiceUtils.sendTransactionEvent(
-      context.station,
-      OCPP20TransactionEventEnumType.Ended,
-      OCPP20TriggerReasonEnumType.StopAuthorized,
-      1,
+    const ended = OCPP20ServiceUtils.sendTransactionEvent(context.station, {
+      connectorId: 1,
+      eventOptions: {},
+      eventType: OCPP20TransactionEventEnumType.Ended,
+      requestParams: { throwError: true },
       transactionId,
-      {},
-      { throwError: true }
-    )
+      triggerReason: OCPP20TriggerReasonEnumType.StopAuthorized,
+    })
     await flushMicrotasks()
 
     assert.strictEqual(wireMessages.length, 1)
@@ -1716,21 +1714,20 @@ await describe('G02 - Heartbeat and outgoing CALL serialization', async () => {
     await context.requestService.acquireOutgoingCall(context.station, activeMessageId, 1)
     const transportAmbiguities: boolean[] = []
 
-    const transactionEvent = OCPP20ServiceUtils.sendTransactionEvent(
-      context.station,
-      OCPP20TransactionEventEnumType.Updated,
-      OCPP20TriggerReasonEnumType.MeterValuePeriodic,
-      1,
-      transactionId,
-      {},
-      {
+    const transactionEvent = OCPP20ServiceUtils.sendTransactionEvent(context.station, {
+      connectorId: 1,
+      eventOptions: {},
+      eventType: OCPP20TransactionEventEnumType.Updated,
+      requestParams: {
         onTransportError: (_error, deliveryAmbiguous) => {
           transportAmbiguities.push(deliveryAmbiguous)
         },
         responseTimeoutMs: 1,
         throwError: true,
-      }
-    )
+      },
+      transactionId,
+      triggerReason: OCPP20TriggerReasonEnumType.MeterValuePeriodic,
+    })
     await flushMicrotasks()
 
     t.mock.timers.tick(OCPPConstants.OCPP_WEBSOCKET_TIMEOUT_MS + 2)
@@ -2041,13 +2038,12 @@ await describe('G02 - Heartbeat and outgoing CALL serialization', async () => {
       wireMessages.push(String(data))
     })
 
-    const delivery = OCPP20ServiceUtils.sendTransactionEvent(
-      context.station,
-      OCPP20TransactionEventEnumType.Updated,
-      OCPP20TriggerReasonEnumType.MeterValuePeriodic,
-      1,
-      transactionId
-    )
+    const delivery = OCPP20ServiceUtils.sendTransactionEvent(context.station, {
+      connectorId: 1,
+      eventType: OCPP20TransactionEventEnumType.Updated,
+      transactionId,
+      triggerReason: OCPP20TriggerReasonEnumType.MeterValuePeriodic,
+    })
     await flushMicrotasks()
     assert.strictEqual(wireMessages.length, 1)
 

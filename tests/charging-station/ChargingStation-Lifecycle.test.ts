@@ -2006,14 +2006,13 @@ await describe('ChargingStation Lifecycle', async () => {
         activeStation.inAcceptedState = () => true
         activeStation.recordRequestStatistic = () => undefined
         setupConnectorWithTransaction(activeStation, 1, { transactionId })
-        const predecessor = OCPP20ServiceUtils.sendTransactionEvent(
-          activeStation,
-          OCPP20TransactionEventEnumType.Updated,
-          OCPP20TriggerReasonEnumType.MeterValuePeriodic,
-          1,
+        const predecessor = OCPP20ServiceUtils.sendTransactionEvent(activeStation, {
+          connectorId: 1,
+          eventOptions: { evseId: 1 },
+          eventType: OCPP20TransactionEventEnumType.Updated,
           transactionId,
-          { evseId: 1 }
-        )
+          triggerReason: OCPP20TriggerReasonEnumType.MeterValuePeriodic,
+        })
         await predecessorStarted.promise
         const incomingResponse = incomingRequestService.incomingRequestHandler(
           activeStation,
