@@ -27,6 +27,8 @@ jobs:
           manifest-file: .github/release-please/manifest.json
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: ${{ steps.release.outputs.release_created }}
+        with:
+          ref: ${{ steps.release.outputs.sha || github.sha }}
       - name: Create tags for major and minor versions
         if: ${{ steps.release.outputs.release_created }}
         run: |
