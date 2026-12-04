@@ -1063,31 +1063,29 @@ await describe('OCPP20 TransactionEvent ServiceUtils', async () => {
       })
     })
 
-    await describe('Backward Compatibility', async () => {
-      await it('should maintain compatibility with existing buildTransactionEvent calls', () => {
+    await describe('buildTransactionEvent and sendTransactionEvent options', async () => {
+      await it('should build a Started transaction event from an options object', () => {
         const connectorId = 1
         const transactionId = generateUUID()
 
         OCPP20ServiceUtils.resetTransactionSequenceNumber(mockStation, connectorId)
 
-        // Old method call should still work
-        const oldEvent = buildTransactionEvent(mockStation, {
+        const builtEvent = buildTransactionEvent(mockStation, {
           connectorId,
           eventType: OCPP20TransactionEventEnumType.Started,
           transactionId,
           triggerReason: OCPP20TriggerReasonEnumType.Authorized,
         })
 
-        assert.strictEqual(oldEvent.eventType, OCPP20TransactionEventEnumType.Started)
-        assert.strictEqual(oldEvent.triggerReason, OCPP20TriggerReasonEnumType.Authorized)
-        assert.strictEqual(oldEvent.seqNo, 0)
+        assert.strictEqual(builtEvent.eventType, OCPP20TransactionEventEnumType.Started)
+        assert.strictEqual(builtEvent.triggerReason, OCPP20TriggerReasonEnumType.Authorized)
+        assert.strictEqual(builtEvent.seqNo, 0)
       })
 
-      await it('should maintain compatibility with existing sendTransactionEvent calls', async () => {
+      await it('should send a TransactionEvent from an options object', async () => {
         const connectorId = 1
         const transactionId = generateUUID()
 
-        // Old method call should still work
         const response = await OCPP20ServiceUtils.sendTransactionEvent(mockStation, {
           connectorId,
           eventType: OCPP20TransactionEventEnumType.Started,
