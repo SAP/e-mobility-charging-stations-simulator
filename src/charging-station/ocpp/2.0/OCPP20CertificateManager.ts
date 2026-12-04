@@ -130,9 +130,7 @@ export class OCPP20CertificateManager {
    * @param pemData - PEM-encoded certificate data
    * @param hashAlgorithm - Hash algorithm to use (default: SHA256)
    * @param issuerCertPem - Optional PEM-encoded issuer certificate for issuerKeyHash computation.
-   *   If not provided, attempts to detect self-signed certificates (issuer = subject)
-   *   and uses the subject certificate's public key. For non-self-signed certificates
-   *   without an issuer cert, uses the subject's public key as fallback.
+   *   If not provided, falls back to the subject certificate's own public key.
    * @returns Certificate hash data including issuerNameHash, issuerKeyHash, serialNumber
    * @throws {Error} If PEM format is invalid or certificate cannot be parsed
    */
