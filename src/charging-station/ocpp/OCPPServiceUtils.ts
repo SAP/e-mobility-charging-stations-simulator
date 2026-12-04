@@ -2349,12 +2349,12 @@ const buildIdentifiedMeterValue = (
         {
           commitEnergyRegisters: advanceEnergy,
           connectorStatusOverride: connectorStatus,
+          context,
           deferEnergyInterval: identity.deferEnergyInterval === true,
           enabledMeasurands,
           evseIdOverride: evseId,
           explicitEnergyRegisterWhOverride: identity.energyRegisterWhOverride,
           intervalBaselineKey,
-          mvContext: context,
           registerValuesWithoutPhases,
           timestamp,
           useTransactionEnergyRegister:
@@ -2368,11 +2368,11 @@ const buildIdentifiedMeterValue = (
         buildSignedVersionedSampledValue,
         {
           connectorStatusOverride: connectorStatus,
+          context,
           enabledMeasurands,
           energyRegisterWhOverride: identity.energyRegisterWhOverride,
           evseIdOverride: evseId,
           intervalBaselineKey,
-          mvContext: context,
           registerValuesWithoutPhases,
           timestamp,
         }

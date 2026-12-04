@@ -4414,7 +4414,7 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
           station: MockChargingStation,
           status: ConnectorStatus,
           request: OCPP20TransactionEventRequest,
-          markOffline: boolean
+          options: { markOffline?: boolean }
         ) => void
       }
 
@@ -4428,7 +4428,7 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
           transactionInfo: { transactionId },
           triggerReason: OCPP20TriggerReasonEnumType.MeterValuePeriodic,
         },
-        true
+        { markOffline: true }
       )
       assert.strictEqual(
         connectorStatus.transactionEventQueue.some(
@@ -4453,7 +4453,7 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
             transactionInfo: { transactionId },
             triggerReason: OCPP20TriggerReasonEnumType.MeterValuePeriodic,
           },
-          true
+          { markOffline: true }
         )
       }
       assert.ok(stringifySpy.mock.callCount() <= 100)
@@ -4475,9 +4475,10 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
           transactionInfo: { transactionId },
           triggerReason: OCPP20TriggerReasonEnumType.StopAuthorized,
         },
-        true
+        { markOffline: true }
       )
 
+      assert.strictEqual(connectorStatus.transactionEventQueue.at(-1)?.request.offline, true)
       assert.strictEqual(
         connectorStatus.transactionEventQueue.at(-1)?.request.eventType,
         OCPP20TransactionEventEnumType.Ended

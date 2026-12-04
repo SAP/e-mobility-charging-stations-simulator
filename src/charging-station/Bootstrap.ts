@@ -378,7 +378,6 @@ export class Bootstrap extends EventEmitter implements IBootstrap {
           }
         } else {
           const results = await Promise.allSettled(
-            // NOSONAR -- sequential by design
             Array.from({ length: nbStations }, (_, i) =>
               this.addChargingStation(i + 1, stationTemplateUrl.file)
             )

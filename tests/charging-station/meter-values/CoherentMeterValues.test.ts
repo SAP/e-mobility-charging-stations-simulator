@@ -586,9 +586,9 @@ await describe('CoherentMeterValues', async () => {
         },
         {
           connectorStatusOverride: connectorStatus,
+          context: undefined,
           enabledMeasurands: undefined,
           evseIdOverride: 1,
-          mvContext: undefined,
           registerValuesWithoutPhases: undefined,
           timestamp: new Date(3_600_000),
         }
@@ -649,9 +649,9 @@ await describe('CoherentMeterValues', async () => {
         },
         {
           connectorStatusOverride: connectorStatus,
+          context: undefined,
           enabledMeasurands: undefined,
           evseIdOverride: 1,
-          mvContext: undefined,
           registerValuesWithoutPhases: undefined,
           timestamp: new Date(1000),
         }
@@ -746,7 +746,7 @@ await describe('CoherentMeterValues', async () => {
         passThroughBuilder,
         { intervalMs: 0, nowMs: TEST_METER_VALUES_INTERVAL_MS, rootSeed: 42 },
         {
-          mvContext: MeterValueContext.TRANSACTION_BEGIN,
+          context: MeterValueContext.TRANSACTION_BEGIN,
         }
       )
 
@@ -798,7 +798,7 @@ await describe('CoherentMeterValues', async () => {
         passThroughBuilder,
         { intervalMs: 0, nowMs: TEST_METER_VALUES_INTERVAL_MS, rootSeed: 42 },
         {
-          mvContext: MeterValueContext.TRANSACTION_END,
+          context: MeterValueContext.TRANSACTION_END,
         }
       )
 
@@ -843,9 +843,9 @@ await describe('CoherentMeterValues', async () => {
         },
         {
           connectorStatusOverride: connectorStatus,
+          context: undefined,
           enabledMeasurands: undefined,
           evseIdOverride: 2,
-          mvContext: undefined,
           registerValuesWithoutPhases: undefined,
           timestamp: new Date(0),
         }
@@ -1559,8 +1559,8 @@ await describe('CoherentMeterValues', async () => {
         passThroughBuilder,
         { intervalMs: 3_600_000, nowMs: 3_600_000, rootSeed: 42, voltageNoise: false },
         {
+          context: undefined,
           enabledMeasurands: undefined,
-          mvContext: undefined,
           registerValuesWithoutPhases: true,
         }
       )
@@ -1678,8 +1678,8 @@ await describe('CoherentMeterValues', async () => {
           voltageNoise: false,
         },
         {
+          context: undefined,
           enabledMeasurands: undefined,
-          mvContext: undefined,
           registerValuesWithoutPhases: true,
         }
       )
@@ -1741,8 +1741,8 @@ await describe('CoherentMeterValues', async () => {
           voltageNoise: false,
         },
         {
+          context: undefined,
           enabledMeasurands: undefined,
-          mvContext: undefined,
           registerValuesWithoutPhases: true,
         }
       )
@@ -1835,8 +1835,8 @@ await describe('CoherentMeterValues', async () => {
           voltageNoise: false,
         },
         {
+          context: undefined,
           enabledMeasurands: undefined,
-          mvContext: undefined,
           registerValuesWithoutPhases: true,
         }
       )
@@ -1901,8 +1901,8 @@ await describe('CoherentMeterValues', async () => {
         passThroughBuilder,
         { intervalMs: 3_600_000, nowMs: 3_600_000, rootSeed: 42, voltageNoise: false },
         {
+          context: undefined,
           enabledMeasurands: undefined,
-          mvContext: undefined,
           registerValuesWithoutPhases: true,
         }
       )
@@ -1952,8 +1952,8 @@ await describe('CoherentMeterValues', async () => {
           buildOCPP20SampledValue(template, value, sampleContext, phase).sampledValue,
         { intervalMs: 3_600_000, nowMs: 3_600_000, rootSeed: 42, voltageNoise: false },
         {
+          context: MeterValueContext.SAMPLE_CLOCK,
           enabledMeasurands: undefined,
-          mvContext: MeterValueContext.SAMPLE_CLOCK,
           registerValuesWithoutPhases: true,
         }
       )
