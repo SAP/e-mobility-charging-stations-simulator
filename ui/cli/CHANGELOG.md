@@ -1,5 +1,20 @@
 # Changelog
 
+## [5.1.0](https://github.com/SAP/e-mobility-charging-stations-simulator/compare/cli@v5.0.2...cli@v5.1.0) (2026-12-04)
+
+### 🐞 Bug Fixes
+
+- address 4 backend SonarQube findings and 4 CLI S3776 complexity findings ([#2229](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2229)) ([9edfb62](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/9edfb6275aefa02a5b3f759b5a6e570218eec3be))
+- **deps:** update all non-major dependencies ([#2221](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2221)) ([0d8f547](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/0d8f5478aede6c95f7f5b9ae85a649ab9a3c78d4))
+- **deps:** update all non-major dependencies ([#2247](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2247)) ([f4e12d3](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/f4e12d3fe9456652cc6cb9bc18baf6875aabe887))
+- **sonar:** extract nested ternaries (S3358) in MeterValueUtils and renderers ([#2231](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2231)) ([b86368d](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/b86368dbbb7c095caf7e87dbd84edc5245d01c91))
+
+### ✨ Polish
+
+- **quality:** fix mechanical SonarQube code smells ([#2241](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2241)) ([c5b39f5](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/c5b39f58778bed6e2c7140244795881fc3f55d62))
+- **quality:** flatten nested ternaries and options object ([91add39](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/91add39372481111ab1b651efee6650716319bd5))
+- **quality:** flatten nested ternaries and setCachedRequest options object ([49278d7](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/49278d70e9667637f38e05359336e28bc3eccace))
+
 ## [5.0.2](https://github.com/SAP/e-mobility-charging-stations-simulator/compare/cli@v5.0.1...cli@v5.0.2) (2026-11-27)
 
 ### 🐞 Bug Fixes
