@@ -28,27 +28,41 @@ jobs:
       - name: Reconcile floating release tags
         shell: bash
         run: |
-          # Recover on reruns even when Release Please creates no new release.
-          release_ref=$(git ls-remote --refs --tags --sort=-version:refname origin 'refs/tags/simulator@v*' |
-            awk '$2 ~ /^refs\/tags\/simulator@v[0-9]+\.[0-9]+\.[0-9]+$/ && !found { print $2; found = 1 }')
-          if [[ -z "$release_ref" ]]; then
-            echo 'No stable simulator release tag to reconcile'
+          # Keep the first stable release in descending version order for each alias.
+          updates=$(git ls-remote --tags --sort=-version:refname origin 'refs/tags/simulator@v*' 'refs/tags/v[0-9]*' |
+            awk '
+              function remember(alias, ref) {
+                if (!(alias in releases)) releases[alias] = ref
+              }
+              { oid[$2] = $1 }
+              $2 ~ /^refs\/tags\/simulator@v[0-9]+\.[0-9]+\.[0-9]+$/ {
+                version = $2
+                sub(/^refs\/tags\/simulator@/, "", version)
+                split(version, parts, /\./)
+                remember(parts[1], $2)
+                remember(parts[1] "." parts[2], $2)
+              }
+              END {
+                for (alias in releases) {
+                  ref = releases[alias]
+                  sha = (ref "^{}" in oid) ? oid[ref "^{}"] : oid[ref]
+                  if (oid["refs/tags/" alias "^{}"] != sha) print alias, ref, sha
+                }
+              }')
+          if [[ -z "$updates" ]]; then
             exit 0
           fi
 
-          git fetch --no-tags --depth=1 origin "$release_ref"
-          release_sha=$(git rev-parse 'FETCH_HEAD^{commit}')
-          version=${release_ref#refs/tags/simulator@}
-          major=${version%%.*}
-          minor=${version%.*}
-          aliases=$(git ls-remote --tags origin "refs/tags/${major}^{}" "refs/tags/${minor}^{}")
-          if grep -Fxq "$release_sha"$'\t'"refs/tags/${major}^{}" <<< "$aliases" &&
-            grep -Fxq "$release_sha"$'\t'"refs/tags/${minor}^{}" <<< "$aliases"; then
-            exit 0
-          fi
-
+          declare -A release_refs=()
+          refspecs=()
+          while read -r alias release_ref _; do
+            release_refs["$release_ref"]=1
+            refspecs+=("+refs/tags/$alias")
+          done <<< "$updates"
+          git fetch --no-tags --depth=1 origin "${!release_refs[@]}"
           git config user.name github-actions[bot]
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
-          git tag -fa "$major" -m "Release $major" "$release_sha"
-          git tag -fa "$minor" -m "Release $minor" "$release_sha"
-          git push --atomic origin "+refs/tags/$major" "+refs/tags/$minor"
+          while read -r alias _ release_sha; do
+            git tag -fa "$alias" -m "Release $alias" "$release_sha^{commit}"
+          done <<< "$updates"
+          git push --atomic origin "${refspecs[@]}"
