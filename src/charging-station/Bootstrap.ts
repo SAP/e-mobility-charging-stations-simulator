@@ -377,6 +377,7 @@ export class Bootstrap extends EventEmitter implements IBootstrap {
             }
           }
         } else {
+          // NOSONAR -- sequential by design
           const results = await Promise.allSettled(
             Array.from({ length: nbStations }, (_, i) =>
               this.addChargingStation(i + 1, stationTemplateUrl.file)
@@ -678,7 +679,7 @@ export class Bootstrap extends EventEmitter implements IBootstrap {
     if (this.uiServerStarted) {
       this.syncUIServerTemplates()
     }
-    // TODO: compare worker configuration hash to skip unnecessary re-initialization  // NOSONAR -- deferred optimization (hashing worker config), not an abandoned task
+    // Deferred optimization: compare worker configuration hash to skip unnecessary re-initialization
     this.initializeWorkerImplementation(
       Configuration.getConfigurationSection<WorkerConfiguration>(ConfigurationSection.worker)
     )

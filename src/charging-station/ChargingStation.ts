@@ -344,7 +344,7 @@ export class ChargingStation extends EventEmitter {
   private templateFileHash: string
   private templateFileWatcher?: FSWatcher
   private transactionEventQueueCommittedVersion = 0
-  private transactionEventQueueMutationVersion = 0 // NOSONAR -- incremented through the persistenceState cast in saveTransactionEventQueues
+  private transactionEventQueueMutationVersion = 0
   private transactionEventQueueSaveDelayResolve?: () => void
   private transactionEventQueueSaveDirty = false
   private transactionEventQueueSaveImmediate = false
@@ -1832,11 +1832,7 @@ export class ChargingStation extends EventEmitter {
    */
   public saveTransactionEventQueues (deferred = false): void {
     if (this.persistenceDiscarded) return
-    const persistenceState = this as unknown as {
-      transactionEventQueueMutationVersion?: number
-    }
-    persistenceState.transactionEventQueueMutationVersion =
-      (persistenceState.transactionEventQueueMutationVersion ?? 0) + 1
+    this.transactionEventQueueMutationVersion += 1
     this.transactionEventQueueSaveDirty = true
     ChargingStation.prototype.startTransactionEventQueueSave.call(this, deferred)
   }
@@ -3679,8 +3675,8 @@ export class ChargingStation extends EventEmitter {
       this.flushMessageBuffer()
       if (!wasAcceptedAtOpen) {
         do {
+          // NOSONAR -- sequential by design
           await this.ocppRequestService.requestHandler<
-            // NOSONAR -- sequential by design
             BootNotificationRequest,
             BootNotificationResponse
           >(this, RequestCommand.BOOT_NOTIFICATION, this.bootNotificationRequest, {
@@ -3692,8 +3688,8 @@ export class ChargingStation extends EventEmitter {
           }
           if (!this.inAcceptedState()) {
             ++registrationRetryCount
+            // NOSONAR -- sequential by design
             await sleep(
-              // NOSONAR -- sequential by design
               computeExponentialBackOffDelay({
                 baseDelayMs:
                   this.bootNotificationResponse?.interval != null
@@ -4653,8 +4649,8 @@ export class ChargingStation extends EventEmitter {
       this.startHeartbeat()
     }
     for (const { connectorId, connectorStatus, evseId } of this.iterateConnectors(true)) {
+      // NOSONAR -- sequential by design
       await sendAndSetConnectorStatus(
-        // NOSONAR -- sequential by design
         this,
         {
           connectorId,

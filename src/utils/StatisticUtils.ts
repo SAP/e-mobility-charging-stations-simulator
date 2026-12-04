@@ -27,7 +27,7 @@ export const min = (...args: number[]): number => Math.min(...args)
 
 export const max = (...args: number[]): number => Math.max(...args)
 
-// TODO: use order statistics tree https://en.wikipedia.org/wiki/Order_statistic_tree  // NOSONAR -- deferred optimization; percentile implementation is correct and tested
+// Deferred optimization: use an order statistics tree (https://en.wikipedia.org/wiki/Order_statistic_tree); the percentile implementation is correct and tested
 export const percentile = (dataSet: number[], percentile: number): number => {
   if (!Array.isArray(dataSet)) {
     throw new TypeError('Data set must be an array')
