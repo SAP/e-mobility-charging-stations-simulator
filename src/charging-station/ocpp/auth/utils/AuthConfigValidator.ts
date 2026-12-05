@@ -125,9 +125,16 @@ function validatePositiveIntegerConfig (
     maxWarning?: string
     min?: number
     minWarning?: string
+    required?: boolean
   }
 ): void {
   if (value === undefined) {
+    if (options?.required) {
+      throw new AuthenticationError(
+        `${name} is required`,
+        AuthErrorCode.CONFIGURATION_ERROR
+      )
+    }
     return
   }
 
@@ -161,6 +168,7 @@ function validateTimeout (config: AuthConfiguration): void {
     maxWarning: `${moduleName}: authorizationTimeout is very long (${String(config.authorizationTimeout)}s). Users may experience long waits.`,
     min: AUTH_TIMEOUT_MIN_SECONDS,
     minWarning: `${moduleName}: authorizationTimeout is very short (${String(config.authorizationTimeout)}s). This may cause premature timeouts.`,
+    required: true,
   })
 }
 

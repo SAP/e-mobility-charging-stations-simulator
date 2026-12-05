@@ -229,6 +229,27 @@ await describe('AuthConfigValidator', async () => {
       }, AuthenticationError)
     })
 
+    await it('should reject missing authorizationTimeout', () => {
+      const config: AuthConfiguration = {
+        allowOfflineTxForUnknownId: false,
+        authKeyManagementEnabled: false,
+        authorizationCacheEnabled: true,
+        authorizationCacheLifetime: 3600,
+        authorizationTimeout: undefined as unknown as number,
+        certificateAuthEnabled: false,
+        certificateValidationStrict: false,
+        localAuthListEnabled: true,
+        localPreAuthorize: false,
+        maxCacheEntries: 1000,
+        offlineAuthorizationEnabled: true,
+        unknownIdAuthorization: AuthResultStatus.INVALID,
+      }
+
+      assert.throws(() => {
+        AuthConfigValidator.validate(config)
+      }, AuthenticationError)
+    })
+
     await it('should accept configuration with cache disabled', () => {
       const config: AuthConfiguration = {
         allowOfflineTxForUnknownId: false,
