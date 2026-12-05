@@ -859,7 +859,7 @@ export abstract class AbstractUIServer {
     defineGauge(registry, {
       collect (this: Gauge<'version'>) {
         this.reset()
-        this.labels({ version: bootstrap.getState().version }).set(1)
+        this.labels({ version: stringLabel(bootstrap.getState().version) }).set(1)
         accountSamples(1)
       },
       help: 'Simulator process information.',
@@ -945,7 +945,7 @@ export abstract class AbstractUIServer {
         collect (this: Gauge<'template'>) {
           this.reset()
           for (const [templateName, t] of bootstrap.getState().templateStatistics) {
-            this.labels({ template: templateName }).set(t[key])
+            this.labels({ template: stringLabel(templateName) }).set(t[key])
             accountSamples(1)
           }
         },
@@ -1441,9 +1441,8 @@ export abstract class AbstractUIServer {
  * to a string-literal union via `as const`. The returned reference is owned
  * by `registry` (lifecycle managed by `Registry.clear()`); callers may ignore
  * it because each gauge's `collect()` callback receives the gauge as its
- * `this` binding. The `L = never` default (stricter than `@prometheus-io/client`'s own
- * `Gauge<T extends string = string>`) forbids passing `labelNames` for
- * unlabeled gauges, catching mismatches at compile time.
+ * `this` binding. The `L = never` default forbids passing `labelNames`
+ * for unlabeled gauges, catching mismatches at compile time.
  * @param registry Destination registry; auto-injected into `registers`.
  * @param config Gauge configuration WITHOUT `registers`.
  * @returns The constructed `Gauge<L>`.
@@ -1453,7 +1452,8 @@ const defineGauge = <L extends string = never>(
   config: Omit<GaugeConfiguration<L>, 'registers'>
 ): Gauge<L> => new Gauge<L>({ ...config, registers: [registry] })
 
-const stringLabel = (value: string | undefined): string => value ?? ''
+const stringLabel = (value: string | undefined): string =>
+  (value ?? '').replaceAll('|', '_')
 
 const addPerStationNumeric = (
   registry: Registry,
@@ -1516,7 +1516,7 @@ const addPerStationStatusInfo = (
       for (const data of server.listChargingStationData()) {
         const v = pick(data)
         if (typeof v === 'string') {
-          this.labels({ hash_id: data.stationInfo.hashId, status: v }).set(1)
+          this.labels({ hash_id: data.stationInfo.hashId, status: stringLabel(v) }).set(1)
           account(1)
         }
       }
@@ -1587,7 +1587,7 @@ const addConnectorOneHot = (
             > = {}
             labels.hash_id = data.stationInfo.hashId
             labels.connector_id = entry.connectorId.toString()
-            labels[labelName] = v
+            labels[labelName] = stringLabel(v)
             this.labels(labels).set(1)
             account(1)
           }

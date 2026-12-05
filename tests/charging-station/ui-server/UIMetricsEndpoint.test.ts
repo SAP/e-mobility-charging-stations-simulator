@@ -479,6 +479,60 @@ await describe('UIHttpServer /metrics endpoint (issue #851)', async () => {
     )
   })
 
+  await it('should emit distinct series for label values containing the pipe delimiter', async t => {
+    const server = new TestableUIHttpServer(createMetricsConfig())
+    enrichBootstrap(server)
+    server.addStation(
+      buildStationData('hA', {
+        stationInfo: {
+          baseName: 'test',
+          chargePointModel: 'M',
+          chargePointVendor: 'TestVendor',
+          chargingStationId: 'hA',
+          firmwareVersion: 'v1|hB',
+          hashId: 'hA',
+          ocppVersion: OCPPVersion.VERSION_16,
+          templateIndex: 0,
+          templateName: 'test-template',
+        },
+      })
+    )
+    server.addStation(
+      buildStationData('hB', {
+        stationInfo: {
+          baseName: 'test',
+          chargePointModel: 'hA|M',
+          chargePointVendor: 'TestVendor',
+          chargingStationId: 'hB',
+          firmwareVersion: 'v1',
+          hashId: 'hB',
+          ocppVersion: OCPPVersion.VERSION_16,
+          templateIndex: 0,
+          templateName: 'test-template',
+        },
+      })
+    )
+    server.mockListen(t)
+
+    server.start()
+    const res = new MockServerResponse()
+    server.emitRequest(buildMetricsRequest(), res)
+    await awaitFinish(res)
+    const body = res.body ?? ''
+    assert.ok(
+      body.includes('hash_id="hA"'),
+      'station hA series must appear in exposition body'
+    )
+    assert.ok(
+      body.includes('hash_id="hB"'),
+      'station hB series must appear in exposition body'
+    )
+    assert.ok(
+      body.includes('v1_hB'),
+      'pipe inside firmware_version must be sanitized (irreversible delimiter collision)'
+    )
+  })
+
   await it('should not register a UUID in responseHandlers', t => {
     server.mockListen(t)
 
