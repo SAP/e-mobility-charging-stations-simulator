@@ -91,9 +91,7 @@ export const selectEvProfile = (profiles: EvProfile[], random: number): EvProfil
  * Throws {@link BaseError} on the first out-of-order pair.
  * @param curve - Curve to validate.
  */
-const validateSortedCurve = (
-  curve: { powerFraction: number; socPercent: number }[]
-): void => {
+const validateSortedCurve = (curve: { powerFraction: number; socPercent: number }[]): void => {
   for (let i = 1; i < curve.length; i++) {
     if (curve[i].socPercent < curve[i - 1].socPercent) {
       throw new BaseError(
