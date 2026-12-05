@@ -1008,6 +1008,47 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     }
   }
 
+  private collectAllConfigurationKeys (
+    chargingStation: ChargingStation
+  ): GetConfigurationResponse {
+    const configurationKey: OCPPConfigurationKey[] = []
+    for (const configKey of chargingStation.ocppConfiguration?.configurationKey ?? []) {
+      if (!OCPP16ServiceUtils.isConfigurationKeyVisible(configKey)) {
+        continue
+      }
+      configurationKey.push({
+        key: configKey.key,
+        readonly: configKey.readonly,
+        value: configKey.value,
+      })
+    }
+    return { configurationKey, unknownKey: [] }
+  }
+
+  private collectSpecificConfigurationKeys (
+    chargingStation: ChargingStation,
+    keys: string[]
+  ): GetConfigurationResponse {
+    const configurationKey: OCPPConfigurationKey[] = []
+    const unknownKey: string[] = []
+    for (const k of keys) {
+      const keyFound = getConfigurationKey(chargingStation, k, true)
+      if (keyFound != null) {
+        if (!OCPP16ServiceUtils.isConfigurationKeyVisible(keyFound)) {
+          continue
+        }
+        configurationKey.push({
+          key: keyFound.key,
+          readonly: keyFound.readonly,
+          value: keyFound.value,
+        })
+      } else {
+        unknownKey.push(k)
+      }
+    }
+    return { configurationKey, unknownKey }
+  }
+
   private composeCompositeSchedule (
     chargingStation: ChargingStation,
     chargingProfiles: OCPP16ChargingProfile[],
@@ -1455,40 +1496,13 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     commandPayload: GetConfigurationRequest
   ): GetConfigurationResponse {
     const { key } = commandPayload
-    const configurationKey: OCPPConfigurationKey[] = []
-    const unknownKey: string[] = []
     if (key == null || isEmpty(key)) {
-      for (const configKey of chargingStation.ocppConfiguration?.configurationKey ?? []) {
-        if (!OCPP16ServiceUtils.isConfigurationKeyVisible(configKey)) {
-          continue
-        }
-        configurationKey.push({
-          key: configKey.key,
-          readonly: configKey.readonly,
-          value: configKey.value,
-        })
-      }
-    } else if (isNotEmptyArray(key)) {
-      for (const k of key) {
-        const keyFound = getConfigurationKey(chargingStation, k, true)
-        if (keyFound != null) {
-          if (!OCPP16ServiceUtils.isConfigurationKeyVisible(keyFound)) {
-            continue
-          }
-          configurationKey.push({
-            key: keyFound.key,
-            readonly: keyFound.readonly,
-            value: keyFound.value,
-          })
-        } else {
-          unknownKey.push(k)
-        }
-      }
+      return this.collectAllConfigurationKeys(chargingStation)
     }
-    return {
-      configurationKey,
-      unknownKey,
+    if (isNotEmptyArray(key)) {
+      return this.collectSpecificConfigurationKeys(chargingStation, key)
     }
+    return { configurationKey: [], unknownKey: [] }
   }
 
   private async handleRequestGetDiagnostics (
