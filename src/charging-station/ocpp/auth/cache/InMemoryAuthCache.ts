@@ -301,18 +301,7 @@ export class InMemoryAuthCache implements AuthCache {
           this.cache.delete(key)
           this.lruOrder.delete(key)
         } else {
-          // First expiration — transition to EXPIRED status (consistent with get() C10.FR.08 semantics)
-          entry.result = { ...entry.result, status: AuthResultStatus.EXPIRED }
-          if (!entry.hasExplicitTtl) {
-            const absoluteDeadline = entry.createdAt + this.maxAbsoluteLifetimeMs
-            if (absoluteDeadline > now) {
-              entry.expiresAt = Math.min(
-                now + secondsToMilliseconds(this.defaultTtl),
-                absoluteDeadline
-              )
-            }
-          }
-          this.stats.expired++
+          this.transitionToExpired(key, entry, now)
         }
       }
     }
@@ -466,5 +455,23 @@ export class InMemoryAuthCache implements AuthCache {
       this.stats.evictions++
       logger.debug(`${moduleName}: Evicted LRU entry: '${truncateId(candidateIdentifier)}'`)
     }
+  }
+
+  /**
+   * Transition an expired entry to EXPIRED status and update its expiration if needed.
+   * @param key - Cache key
+   * @param entry - Cache entry to transition
+   * @param now - Current timestamp
+   */
+  private transitionToExpired (key: string, entry: CacheEntry, now: number): void {
+    // First expiration — transition to EXPIRED status (consistent with get() C10.FR.08 semantics)
+    entry.result = { ...entry.result, status: AuthResultStatus.EXPIRED }
+    if (!entry.hasExplicitTtl) {
+      const absoluteDeadline = entry.createdAt + this.maxAbsoluteLifetimeMs
+      if (absoluteDeadline > now) {
+        entry.expiresAt = Math.min(now + secondsToMilliseconds(this.defaultTtl), absoluteDeadline)
+      }
+    }
+    this.stats.expired++
   }
 }
