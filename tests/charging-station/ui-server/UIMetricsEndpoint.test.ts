@@ -140,10 +140,7 @@ const enrichBootstrap = (server: TestableUIHttpServer, version = '4.9.0'): void 
   }))
 }
 
-const findStationInfoSeries = (
-  body: string,
-  hashId: string
-): string | undefined =>
+const findStationInfoSeries = (body: string, hashId: string): string | undefined =>
   body
     .match(/^simulator_station_info\{[^}]+\}/gm)
     ?.find(line => line.includes(`hash_id="${hashId}"`))
