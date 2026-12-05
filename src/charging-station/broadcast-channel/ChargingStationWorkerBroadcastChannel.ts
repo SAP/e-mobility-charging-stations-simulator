@@ -306,6 +306,30 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
     this.onmessageerror = this.messageErrorHandler.bind(this) as (message: unknown) => void
   }
 
+  private authorizeResponseStatus (commandResponse: CommandResponse): ResponseStatus {
+    switch (this.chargingStation.stationInfo?.ocppVersion) {
+      case OCPPVersion.VERSION_16:
+        if (
+          (commandResponse as OCPP16AuthorizeResponse).idTagInfo.status ===
+          AuthorizationStatus.ACCEPTED
+        ) {
+          return ResponseStatus.SUCCESS
+        }
+        return ResponseStatus.FAILURE
+      case OCPPVersion.VERSION_20:
+      case OCPPVersion.VERSION_201:
+        if (
+          (commandResponse as OCPP20AuthorizeResponse).idTokenInfo.status ===
+          AuthorizationStatus.Accepted
+        ) {
+          return ResponseStatus.SUCCESS
+        }
+        return ResponseStatus.FAILURE
+      default:
+        return ResponseStatus.FAILURE
+    }
+  }
+
   private cleanRequestPayload (
     command: BroadcastChannelProcedureName,
     requestPayload: BroadcastChannelRequestPayload
@@ -376,27 +400,9 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
     }
     switch (command) {
       case BroadcastChannelProcedureName.AUTHORIZE:
-        switch (this.chargingStation.stationInfo?.ocppVersion) {
-          case OCPPVersion.VERSION_16:
-            if (
-              (commandResponse as OCPP16AuthorizeResponse).idTagInfo.status ===
-              AuthorizationStatus.ACCEPTED
-            ) {
-              return ResponseStatus.SUCCESS
-            }
-            return ResponseStatus.FAILURE
-          case OCPPVersion.VERSION_20:
-          case OCPPVersion.VERSION_201:
-            if (
-              (commandResponse as OCPP20AuthorizeResponse).idTokenInfo.status ===
-              AuthorizationStatus.Accepted
-            ) {
-              return ResponseStatus.SUCCESS
-            }
-            return ResponseStatus.FAILURE
-          default:
-            return ResponseStatus.FAILURE
-        }
+        return this.authorizeResponseStatus(commandResponse)
+      case BroadcastChannelProcedureName.HEARTBEAT:
+        return 'currentTime' in commandResponse ? ResponseStatus.SUCCESS : ResponseStatus.FAILURE
       case BroadcastChannelProcedureName.START_TRANSACTION:
       case BroadcastChannelProcedureName.STOP_TRANSACTION:
         if (
@@ -408,8 +414,6 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
           return ResponseStatus.SUCCESS
         }
         return ResponseStatus.FAILURE
-      case BroadcastChannelProcedureName.HEARTBEAT:
-        return 'currentTime' in commandResponse ? ResponseStatus.SUCCESS : ResponseStatus.FAILURE
       case BroadcastChannelProcedureName.TRANSACTION_EVENT:
         if (
           isEmpty(commandResponse) ||
