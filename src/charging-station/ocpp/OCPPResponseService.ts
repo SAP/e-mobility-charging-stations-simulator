@@ -53,13 +53,7 @@ export abstract class OCPPResponseService {
     payload: ResType,
     requestPayload: ReqType
   ): Promise<void> {
-    if (
-      chargingStation.inAcceptedState() ||
-      ((chargingStation.inUnknownState() || chargingStation.inPendingState()) &&
-        commandName === this.bootNotificationRequestCommand) ||
-      (chargingStation.stationInfo?.ocppStrictCompliance === false &&
-        (chargingStation.inUnknownState() || chargingStation.inPendingState()))
-    ) {
+    if (this.isResponseAllowedInState(chargingStation, commandName)) {
       if (
         this.responseHandlers.has(commandName) &&
         this.isRequestCommandSupported(chargingStation, commandName)
@@ -153,6 +147,19 @@ export abstract class OCPPResponseService {
       payload,
       this.payloadValidatorFunctions.get(commandName),
       'response'
+    )
+  }
+
+  private isResponseAllowedInState (
+    chargingStation: ChargingStation,
+    commandName: RequestCommand
+  ): boolean {
+    return (
+      chargingStation.inAcceptedState() ||
+      ((chargingStation.inUnknownState() || chargingStation.inPendingState()) &&
+        commandName === this.bootNotificationRequestCommand) ||
+      (chargingStation.stationInfo?.ocppStrictCompliance === false &&
+        (chargingStation.inUnknownState() || chargingStation.inPendingState()))
     )
   }
 }
