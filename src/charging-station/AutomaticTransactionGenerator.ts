@@ -484,25 +484,13 @@ export class AutomaticTransactionGenerator {
         connectorId
       )} ${moduleName}.startTransaction: Start transaction with an idTag '${idTag}'`
       if (this.getRequireAuthorize()) {
-        const connectorStatus = this.connectorsStatus.get(connectorId)
-        if (connectorStatus != null) {
-          ++connectorStatus.authorizeRequests
-        }
-        if (await isIdTagAuthorized(this.chargingStation, connectorId, idTag)) {
-          if (connectorStatus != null) {
-            ++connectorStatus.acceptedAuthorizeRequests
-          }
-          logger.info(startTransactionLogMsg)
-          result = await startTransactionOnConnector(this.chargingStation, connectorId, idTag)
-          this.handleStartTransactionResult(connectorId, result)
-          PerformanceStatistics.endMeasure(measureId, beginId)
-          return result
-        }
-        if (connectorStatus != null) {
-          ++connectorStatus.rejectedAuthorizeRequests
-        }
-        PerformanceStatistics.endMeasure(measureId, beginId)
-        return result
+        return this.startTransactionWithAuthorization(
+          connectorId,
+          idTag,
+          startTransactionLogMsg,
+          measureId,
+          beginId
+        )
       }
       logger.info(startTransactionLogMsg)
       result = await startTransactionOnConnector(this.chargingStation, connectorId, idTag)
@@ -517,6 +505,34 @@ export class AutomaticTransactionGenerator {
     this.handleStartTransactionResult(connectorId, result)
     PerformanceStatistics.endMeasure(measureId, beginId)
     return result
+  }
+
+  private async startTransactionWithAuthorization (
+    connectorId: number,
+    idTag: string,
+    startTransactionLogMsg: string,
+    measureId: string,
+    beginId: string
+  ): Promise<StartTransactionResult | undefined> {
+    const connectorStatus = this.connectorsStatus.get(connectorId)
+    if (connectorStatus != null) {
+      ++connectorStatus.authorizeRequests
+    }
+    if (await isIdTagAuthorized(this.chargingStation, connectorId, idTag)) {
+      if (connectorStatus != null) {
+        ++connectorStatus.acceptedAuthorizeRequests
+      }
+      logger.info(startTransactionLogMsg)
+      const result = await startTransactionOnConnector(this.chargingStation, connectorId, idTag)
+      this.handleStartTransactionResult(connectorId, result)
+      PerformanceStatistics.endMeasure(measureId, beginId)
+      return result
+    }
+    if (connectorStatus != null) {
+      ++connectorStatus.rejectedAuthorizeRequests
+    }
+    PerformanceStatistics.endMeasure(measureId, beginId)
+    return undefined
   }
 
   private stopConnectors (): void {
