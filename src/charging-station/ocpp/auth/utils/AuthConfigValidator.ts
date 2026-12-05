@@ -116,6 +116,7 @@ function validateOfflineConfig (config: AuthConfiguration): void {
  * @param options.max
  * @param options.minWarning
  * @param options.maxWarning
+ * @param options.required
  */
 function validatePositiveIntegerConfig (
   value: number | undefined,
@@ -130,10 +131,7 @@ function validatePositiveIntegerConfig (
 ): void {
   if (value === undefined) {
     if (options?.required) {
-      throw new AuthenticationError(
-        `${name} is required`,
-        AuthErrorCode.CONFIGURATION_ERROR
-      )
+      throw new AuthenticationError(`${name} is required`, AuthErrorCode.CONFIGURATION_ERROR)
     }
     return
   }
