@@ -133,6 +133,22 @@ export const resolveUIServerAccess = (
   return decision
 }
 
+const checkTlsRequirement = (
+  clientAddress: string,
+  requireTlsForNonLoopback: boolean,
+  forwardedHeadersPresent: boolean,
+  remoteAddressIsLoopback: boolean,
+  secureForwardedProtocol: boolean
+): null | UIServerAccessDecision => {
+  if (requireTlsForNonLoopback && forwardedHeadersPresent && !secureForwardedProtocol) {
+    return deny(clientAddress, UIServerAccessDenialReason.ProxyTlsRequired)
+  }
+  if (requireTlsForNonLoopback && !remoteAddressIsLoopback && !secureForwardedProtocol) {
+    return deny(clientAddress, UIServerAccessDenialReason.TlsRequired)
+  }
+  return null
+}
+
 const evaluateUIServerAccess = (
   req: IncomingMessage,
   uiServerConfiguration: UIServerConfiguration,
@@ -188,11 +204,15 @@ const evaluateUIServerAccess = (
   const forwardedProtocolValue =
     forwardedProtocol.kind === 'ok' ? forwardedProtocol.value : undefined
   const secureForwardedProtocol = isSecureForwardedProtocol(forwardedProtocolValue)
-  if (requireTlsForNonLoopback && forwardedHeadersPresent && !secureForwardedProtocol) {
-    return deny(clientAddress, UIServerAccessDenialReason.ProxyTlsRequired)
-  }
-  if (requireTlsForNonLoopback && !remoteAddressIsLoopback && !secureForwardedProtocol) {
-    return deny(clientAddress, UIServerAccessDenialReason.TlsRequired)
+  const tlsDenial = checkTlsRequirement(
+    clientAddress,
+    requireTlsForNonLoopback,
+    forwardedHeadersPresent,
+    remoteAddressIsLoopback,
+    secureForwardedProtocol
+  )
+  if (tlsDenial) {
+    return tlsDenial
   }
 
   return { allowed: true, clientAddress }
