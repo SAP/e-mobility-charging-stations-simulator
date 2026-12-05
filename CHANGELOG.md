@@ -2,24 +2,22 @@
 
 ## [5.2.0](https://github.com/SAP/e-mobility-charging-stations-simulator/compare/simulator@v5.1.0...simulator@v5.2.0) (2026-12-05)
 
-
 ### 🐞 Bug Fixes
 
-* **deps:** update all non-major dependencies ([#2261](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2261)) ([1cd0976](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/1cd09765e4a1ebc00648a2e90ea7091744553dd4))
-
+- **deps:** update all non-major dependencies ([#2261](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2261)) ([1cd0976](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/1cd09765e4a1ebc00648a2e90ea7091744553dd4))
 
 ### ✨ Polish
 
-* **atg:** extract startTransactionWithAuthorization to reduce complexity ([#2267](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2267)) ([a1e7f99](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/a1e7f99674131f5756fc0da4abda43a3bbffb6d4))
-* **auth:** reduce cognitive complexity in config validators ([#2263](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2263)) ([c5daad4](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/c5daad4a6991f132158bc43b49b954cf8c83027b))
-* **auth:** reduce cognitive complexity in runCleanup ([#2264](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2264)) ([5c14eb9](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/5c14eb9e539e8b88a9bfee92a2b6c1652a6e95bf))
-* **meter-values:** reduce cognitive complexity in interpolateChargingCurve ([#2262](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2262)) ([d5ba0ac](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/d5ba0ac0782c2e19a0be992028dd085d6285e048))
-* **ocpp:** extract public key replacement helpers to reduce complexity ([#2270](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2270)) ([bd45146](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/bd45146de4ee8a996d14585def2c50a4e7d994db))
-* **ocpp:** extract validateCertificateValidity to reduce complexity ([#2266](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2266)) ([7de0846](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/7de08465057bbe7910bcb4fba458279ebbef68a1))
-* **ocpp:** reduce cognitive complexity in OCPP16IncomingRequestService ([#2268](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2268)) ([438227c](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/438227c7dadc330e992c231793ae7bd4a949ef62))
-* **ocpp:** reduce cognitive complexity in OCPP16IncomingRequestService ([#2269](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2269)) ([0df8904](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/0df8904f1711996fdd26cef479a7e178725ba977))
-* **ui-server:** extract checkTlsRequirement to reduce cognitive complexity ([#2265](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2265)) ([4317881](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/43178819a1fb8120f11c8d553c57b8dcaa33e27f))
-* **ui-server:** replace prom-client with @prometheus-io/client ([#2260](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2260)) ([6ae2002](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/6ae2002b78d1f92c572ea40d17d9fc1263d576c6))
+- **atg:** extract startTransactionWithAuthorization to reduce complexity ([#2267](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2267)) ([a1e7f99](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/a1e7f99674131f5756fc0da4abda43a3bbffb6d4))
+- **auth:** reduce cognitive complexity in config validators ([#2263](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2263)) ([c5daad4](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/c5daad4a6991f132158bc43b49b954cf8c83027b))
+- **auth:** reduce cognitive complexity in runCleanup ([#2264](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2264)) ([5c14eb9](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/5c14eb9e539e8b88a9bfee92a2b6c1652a6e95bf))
+- **meter-values:** reduce cognitive complexity in interpolateChargingCurve ([#2262](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2262)) ([d5ba0ac](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/d5ba0ac0782c2e19a0be992028dd085d6285e048))
+- **ocpp:** extract public key replacement helpers to reduce complexity ([#2270](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2270)) ([bd45146](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/bd45146de4ee8a996d14585def2c50a4e7d994db))
+- **ocpp:** extract validateCertificateValidity to reduce complexity ([#2266](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2266)) ([7de0846](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/7de08465057bbe7910bcb4fba458279ebbef68a1))
+- **ocpp:** reduce cognitive complexity in OCPP16IncomingRequestService ([#2268](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2268)) ([438227c](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/438227c7dadc330e992c231793ae7bd4a949ef62))
+- **ocpp:** reduce cognitive complexity in OCPP16IncomingRequestService ([#2269](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2269)) ([0df8904](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/0df8904f1711996fdd26cef479a7e178725ba977))
+- **ui-server:** extract checkTlsRequirement to reduce cognitive complexity ([#2265](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2265)) ([4317881](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/43178819a1fb8120f11c8d553c57b8dcaa33e27f))
+- **ui-server:** replace prom-client with @prometheus-io/client ([#2260](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2260)) ([6ae2002](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/6ae2002b78d1f92c572ea40d17d9fc1263d576c6))
 
 ## [5.1.0](https://github.com/SAP/e-mobility-charging-stations-simulator/compare/simulator@v5.0.2...simulator@v5.1.0) (2026-12-04)
 
