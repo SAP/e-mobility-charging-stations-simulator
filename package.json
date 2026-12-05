@@ -13,7 +13,7 @@
       "onFail": "ignore"
     }
   },
-  "packageManager": "pnpm@12.25.1",
+  "packageManager": "pnpm@12.26.0",
   "repository": {
     "type": "git",
     "url": "https://github.com/sap/e-mobility-charging-stations-simulator.git"
@@ -91,7 +91,7 @@
     "mnemonist": "0.40.8",
     "mongodb": "^7.9.1",
     "poolifier": "^6.1.1",
-    "tar": "^8.0.4",
+    "tar": "^8.0.5",
     "winston": "^3.19.0",
     "winston-daily-rotate-file": "^5.0.0",
     "ws": "^8.23.1",
@@ -104,7 +104,7 @@
   "devDependencies": {
     "@commitlint/cli": "21.3.0",
     "@commitlint/config-conventional": "21.3.0",
-    "@cspell/eslint-plugin": "10.6.0",
+    "@cspell/eslint-plugin": "10.7.0",
     "@eslint/js": "10.0.1",
     "@mikro-orm/cli": "6.6.20",
     "@types/node": "24.19.4",
