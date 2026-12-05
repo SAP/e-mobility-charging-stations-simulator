@@ -761,6 +761,64 @@ const normalizeClockAlignedAdditiveSample = (
   }
 }
 
+const canPromoteOutletToInlet = (
+  sampledValue: OCPP20SampledValue,
+  currentType: CurrentType | undefined,
+  dcProjectionDirection: 'export' | 'import' | undefined
+): boolean =>
+  sampledValue.location === OCPP20LocationEnumType.Outlet &&
+  (currentType === CurrentType.DC
+    ? dcProjectionDirection != null
+    : sampledValue.measurand?.startsWith('Power.') === true ||
+      sampledValue.measurand?.startsWith('Energy.') === true)
+
+const projectSampleForStationAggregation = (
+  sampledValue: OCPP20SampledValue,
+  additiveUnitFamily: MeterValueUnitFamily,
+  currentType: CurrentType | undefined,
+  conversionEfficiency: number
+): undefined | { explicitInlet: boolean; key: string; sampledValue: OCPP20SampledValue } => {
+  const isOutlet = sampledValue.location === OCPP20LocationEnumType.Outlet
+  const dcProjectionDirection =
+    sampledValue.measurand == null
+      ? undefined
+      : DC_STATION_AGGREGATION_DIRECTION.get(sampledValue.measurand)
+  const canPromote = canPromoteOutletToInlet(sampledValue, currentType, dcProjectionDirection)
+  if (isOutlet && !canPromote) {
+    return undefined
+  }
+  let projectedValue = sampledValue.value
+  if (currentType === CurrentType.DC && canPromote) {
+    projectedValue =
+      dcProjectionDirection === 'import'
+        ? sampledValue.value / conversionEfficiency
+        : sampledValue.value * conversionEfficiency
+  }
+  const normalizedSample = canPromote
+    ? {
+        ...sampledValue,
+        location: OCPP20LocationEnumType.Inlet,
+        value: projectedValue,
+      }
+    : sampledValue
+  const unitNormalizedSample = normalizeClockAlignedAdditiveSample(
+    normalizedSample,
+    additiveUnitFamily
+  )
+  const key = JSON.stringify([
+    unitNormalizedSample.measurand,
+    unitNormalizedSample.context,
+    unitNormalizedSample.location,
+    unitNormalizedSample.phase,
+    canonicalizeCustomData(unitNormalizedSample.customData),
+  ])
+  return {
+    explicitInlet: sampledValue.location === OCPP20LocationEnumType.Inlet,
+    key,
+    sampledValue: normalizedSample,
+  }
+}
+
 const normalizePhysicalMeterValueForStationAggregation = (
   meterValue: OCPP20MeterValue,
   currentType: CurrentType | undefined,
@@ -780,50 +838,20 @@ const normalizePhysicalMeterValueForStationAggregation = (
       passthroughSamples.push(sampledValue)
       continue
     }
-    const isOutlet = sampledValue.location === OCPP20LocationEnumType.Outlet
-    const dcProjectionDirection =
-      sampledValue.measurand == null
-        ? undefined
-        : DC_STATION_AGGREGATION_DIRECTION.get(sampledValue.measurand)
-    const canPromoteOutletToInlet =
-      isOutlet &&
-      (currentType === CurrentType.DC
-        ? dcProjectionDirection != null
-        : sampledValue.measurand?.startsWith('Power.') === true ||
-          sampledValue.measurand?.startsWith('Energy.') === true)
-    if (isOutlet && !canPromoteOutletToInlet) {
+    const projectedSample = projectSampleForStationAggregation(
+      sampledValue,
+      additiveUnitFamily,
+      currentType,
+      conversionEfficiency
+    )
+    if (projectedSample == null) {
       passthroughSamples.push(sampledValue)
       continue
     }
-    let projectedValue = sampledValue.value
-    if (currentType === CurrentType.DC && canPromoteOutletToInlet) {
-      projectedValue =
-        dcProjectionDirection === 'import'
-          ? sampledValue.value / conversionEfficiency
-          : sampledValue.value * conversionEfficiency
-    }
-    const normalizedSample = canPromoteOutletToInlet
-      ? {
-          ...sampledValue,
-          location: OCPP20LocationEnumType.Inlet,
-          value: projectedValue,
-        }
-      : sampledValue
-    const unitNormalizedSample = normalizeClockAlignedAdditiveSample(
-      normalizedSample,
-      additiveUnitFamily
-    )
-    const key = JSON.stringify([
-      unitNormalizedSample.measurand,
-      unitNormalizedSample.context,
-      unitNormalizedSample.location,
-      unitNormalizedSample.phase,
-      canonicalizeCustomData(unitNormalizedSample.customData),
-    ])
-    const explicitInlet = sampledValue.location === OCPP20LocationEnumType.Inlet
+    const { explicitInlet, key } = projectedSample
     const existing = selectedSamples.get(key)
     if (existing == null || (!existing.explicitInlet && explicitInlet)) {
-      selectedSamples.set(key, { explicitInlet, sampledValue: normalizedSample })
+      selectedSamples.set(key, { explicitInlet, sampledValue: projectedSample.sampledValue })
     }
   }
   return {
