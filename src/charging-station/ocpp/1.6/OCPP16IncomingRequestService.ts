@@ -183,6 +183,41 @@ const resolveTriggeredStatusNotificationStatus = (
   return requireOCPP16ChargePointStatus(resolved)
 }
 
+const resolveDiagnosticsTriggerStatus = (
+  chargingStation: ChargingStation,
+  stationState: OCPP16StationState | undefined
+): OCPP16DiagnosticsStatus => {
+  // §4.4 + §7.24: Idle when not busy uploading diagnostics.
+  // Cross-check the per-station lifecycle flag so a stale
+  // stationInfo.diagnosticsStatus (e.g. left at 'Uploading'
+  // after an exception unwind of the FTP path) does not
+  // leak to the CSMS.
+  const diagnosticsInProgress = stationState?.diagnosticsUploadInProgress === true
+  const diagnosticsStatus = chargingStation.stationInfo?.diagnosticsStatus
+  return diagnosticsInProgress && diagnosticsStatus === OCPP16DiagnosticsStatus.Uploading
+    ? OCPP16DiagnosticsStatus.Uploading
+    : OCPP16DiagnosticsStatus.Idle
+}
+
+const resolveFirmwareTriggerStatus = (
+  chargingStation: ChargingStation,
+  stationState: OCPP16StationState | undefined
+): OCPP16FirmwareStatus => {
+  // §4.5 + §7.25: Idle when not busy downloading/installing
+  // firmware. Cross-check the per-station lifecycle flag so
+  // a stale stationInfo.firmwareStatus (e.g. left at
+  // 'Downloading' after an exception unwind of
+  // updateFirmwareSimulation) does not leak to the CSMS.
+  const firmwareInProgress = stationState?.firmwareUpdateInProgress === true
+  const firmwareStatus = chargingStation.stationInfo?.firmwareStatus
+  return firmwareInProgress &&
+    (firmwareStatus === OCPP16FirmwareStatus.Downloading ||
+      firmwareStatus === OCPP16FirmwareStatus.Downloaded ||
+      firmwareStatus === OCPP16FirmwareStatus.Installing)
+    ? firmwareStatus
+    : OCPP16FirmwareStatus.Idle
+}
+
 const requireOCPP16ChargingProfiles = (
   chargingProfiles: ConnectorStatus['chargingProfiles']
 ): OCPP16ChargingProfile[] => {
@@ -589,18 +624,6 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
               .catch(errorHandler)
             break
           case OCPP16MessageTrigger.DiagnosticsStatusNotification: {
-            // §4.4 + §7.24: Idle when not busy uploading diagnostics.
-            // Cross-check the per-station lifecycle flag so a stale
-            // stationInfo.diagnosticsStatus (e.g. left at 'Uploading'
-            // after an exception unwind of the FTP path) does not
-            // leak to the CSMS.
-            const diagnosticsInProgress =
-              this.getStationState(chargingStation)?.diagnosticsUploadInProgress === true
-            const diagnosticsStatus = chargingStation.stationInfo?.diagnosticsStatus
-            const diagnosticsTriggerStatus =
-              diagnosticsInProgress && diagnosticsStatus === OCPP16DiagnosticsStatus.Uploading
-                ? OCPP16DiagnosticsStatus.Uploading
-                : OCPP16DiagnosticsStatus.Idle
             chargingStation.ocppRequestService
               .requestHandler<
                 OCPP16DiagnosticsStatusNotificationRequest,
@@ -608,28 +631,13 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
               >(
                 chargingStation,
                 OCPP16RequestCommand.DIAGNOSTICS_STATUS_NOTIFICATION,
-                { status: diagnosticsTriggerStatus },
+                { status: resolveDiagnosticsTriggerStatus(chargingStation, this.getStationState(chargingStation)) },
                 { triggerMessage: true }
               )
               .catch(errorHandler)
             break
           }
           case OCPP16MessageTrigger.FirmwareStatusNotification: {
-            // §4.5 + §7.25: Idle when not busy downloading/installing
-            // firmware. Cross-check the per-station lifecycle flag so
-            // a stale stationInfo.firmwareStatus (e.g. left at
-            // 'Downloading' after an exception unwind of
-            // updateFirmwareSimulation) does not leak to the CSMS.
-            const firmwareInProgress =
-              this.getStationState(chargingStation)?.firmwareUpdateInProgress === true
-            const firmwareStatus = chargingStation.stationInfo?.firmwareStatus
-            const firmwareTriggerStatus =
-              firmwareInProgress &&
-              (firmwareStatus === OCPP16FirmwareStatus.Downloading ||
-                firmwareStatus === OCPP16FirmwareStatus.Downloaded ||
-                firmwareStatus === OCPP16FirmwareStatus.Installing)
-                ? firmwareStatus
-                : OCPP16FirmwareStatus.Idle
             chargingStation.ocppRequestService
               .requestHandler<
                 OCPP16FirmwareStatusNotificationRequest,
@@ -637,7 +645,7 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
               >(
                 chargingStation,
                 OCPP16RequestCommand.FIRMWARE_STATUS_NOTIFICATION,
-                { status: firmwareTriggerStatus },
+                { status: resolveFirmwareTriggerStatus(chargingStation, this.getStationState(chargingStation)) },
                 { triggerMessage: true }
               )
               .catch(errorHandler)
