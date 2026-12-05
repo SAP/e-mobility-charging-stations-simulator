@@ -64,25 +64,17 @@ function validate (config: AuthConfiguration): void {
  * @param config - Authentication configuration with cache settings
  */
 function validateCacheConfig (config: AuthConfiguration): void {
-  validatePositiveIntegerConfig(
-    config.authorizationCacheLifetime,
-    'authorizationCacheLifetime',
-    {
-      max: AUTH_CACHE_TTL_MAX_SECONDS,
-      maxWarning: `${moduleName}: authorizationCacheLifetime is very long (${String(config.authorizationCacheLifetime)}s). This may lead to stale authorizations.`,
-      min: AUTH_CACHE_TTL_MIN_SECONDS,
-      minWarning: `${moduleName}: authorizationCacheLifetime is very short (${String(config.authorizationCacheLifetime)}s). Consider using at least ${String(AUTH_CACHE_TTL_MIN_SECONDS)}s for efficiency.`
-    }
-  )
+  validatePositiveIntegerConfig(config.authorizationCacheLifetime, 'authorizationCacheLifetime', {
+    max: AUTH_CACHE_TTL_MAX_SECONDS,
+    maxWarning: `${moduleName}: authorizationCacheLifetime is very long (${String(config.authorizationCacheLifetime)}s). This may lead to stale authorizations.`,
+    min: AUTH_CACHE_TTL_MIN_SECONDS,
+    minWarning: `${moduleName}: authorizationCacheLifetime is very short (${String(config.authorizationCacheLifetime)}s). Consider using at least ${String(AUTH_CACHE_TTL_MIN_SECONDS)}s for efficiency.`,
+  })
 
-  validatePositiveIntegerConfig(
-    config.maxCacheEntries,
-    'maxCacheEntries',
-    {
-      min: AUTH_CACHE_MIN_ENTRIES,
-      minWarning: `${moduleName}: maxCacheEntries is very small (${String(config.maxCacheEntries)}). Cache may be ineffective with frequent evictions.`
-    }
-  )
+  validatePositiveIntegerConfig(config.maxCacheEntries, 'maxCacheEntries', {
+    min: AUTH_CACHE_MIN_ENTRIES,
+    minWarning: `${moduleName}: maxCacheEntries is very small (${String(config.maxCacheEntries)}). Cache may be ineffective with frequent evictions.`,
+  })
 }
 
 /**
@@ -140,10 +132,7 @@ function validatePositiveIntegerConfig (
   }
 
   if (!Number.isInteger(value)) {
-    throw new AuthenticationError(
-      `${name} must be an integer`,
-      AuthErrorCode.CONFIGURATION_ERROR
-    )
+    throw new AuthenticationError(`${name} must be an integer`, AuthErrorCode.CONFIGURATION_ERROR)
   }
 
   if (value <= 0) {
@@ -154,17 +143,11 @@ function validatePositiveIntegerConfig (
   }
 
   if (options?.min !== undefined && value < options.min) {
-    logger.warn(
-      options.minWarning ??
-        `${moduleName}: ${name} is very small (${String(value)}).`
-    )
+    logger.warn(options.minWarning ?? `${moduleName}: ${name} is very small (${String(value)}).`)
   }
 
   if (options?.max !== undefined && value > options.max) {
-    logger.warn(
-      options.maxWarning ??
-        `${moduleName}: ${name} is very long (${String(value)}).`
-    )
+    logger.warn(options.maxWarning ?? `${moduleName}: ${name} is very long (${String(value)}).`)
   }
 }
 
@@ -177,7 +160,7 @@ function validateTimeout (config: AuthConfiguration): void {
     max: AUTH_TIMEOUT_MAX_SECONDS,
     maxWarning: `${moduleName}: authorizationTimeout is very long (${String(config.authorizationTimeout)}s). Users may experience long waits.`,
     min: AUTH_TIMEOUT_MIN_SECONDS,
-    minWarning: `${moduleName}: authorizationTimeout is very short (${String(config.authorizationTimeout)}s). This may cause premature timeouts.`
+    minWarning: `${moduleName}: authorizationTimeout is very short (${String(config.authorizationTimeout)}s). This may cause premature timeouts.`,
   })
 }
 
