@@ -131,10 +131,7 @@ function validatePositiveIntegerConfig (
 ): void {
   if (value === undefined) {
     if (options?.required) {
-      throw new AuthenticationError(
-        `${name} is required`,
-        AuthErrorCode.CONFIGURATION_ERROR
-      )
+      throw new AuthenticationError(`${name} is required`, AuthErrorCode.CONFIGURATION_ERROR)
     }
     return
   }
