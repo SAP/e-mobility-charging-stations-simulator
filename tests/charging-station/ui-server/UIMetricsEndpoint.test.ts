@@ -3,9 +3,9 @@
  * @description End-to-end behavior, security inheritance, PII reject-list, exposition-format escaping and the cardinality soft cap warning.
  */
 
+import type { Registry } from '@prometheus-io/client'
 import type { IncomingMessage, Server } from 'node:http'
 import type { mock } from 'node:test'
-import type { Registry } from 'prom-client'
 
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, it } from 'node:test'

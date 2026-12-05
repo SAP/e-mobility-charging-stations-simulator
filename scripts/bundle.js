@@ -29,7 +29,7 @@ await build({
     'mongodb',
     'node:*',
     'poolifier',
-    'prom-client',
+    '@prometheus-io/client',
     'tar',
     'winston',
     'winston/*',

@@ -1,10 +1,10 @@
 import type { WebSocket } from 'ws'
 
+import { Gauge, type GaugeConfiguration, Registry } from '@prometheus-io/client'
 import { millisecondsToSeconds } from 'date-fns'
 import { getReasonPhrase, StatusCodes } from 'http-status-codes'
 import { type IncomingMessage, Server, type ServerResponse } from 'node:http'
 import { createServer, type Http2Server } from 'node:http2'
-import { Gauge, type GaugeConfiguration, Registry } from 'prom-client'
 
 import type { IBootstrap } from '../IBootstrap.js'
 import type { AbstractUIService } from './ui-services/AbstractUIService.js'
@@ -200,11 +200,11 @@ export abstract class AbstractUIServer {
    *      chain to `Promise.resolve()`, the pre-yield local capture in
    *      {@link runMetricsScrape} frees the soft-cap branch from
    *      cross-cycle reads of this field.
-   * Both layers also require the `prom-client` 15.x sync prefix to remain
+   * Both layers also require the `@prometheus-io/client` sync prefix to remain
    * yield-free: `Registry.metrics()` iterates metrics and invokes each
    * `Gauge.get()` (driving its `collect()` callback) synchronously before
    * its first `await`. Every `collect()` callback must therefore be
-   * synchronous, and a future `prom-client` release that adds a pre-map
+   * synchronous, and a future `@prometheus-io/client` release that adds a pre-map
    * `await` (lazy hooks, OTEL bridge, async default-label resolution)
    * would invalidate the pre-yield capture and require revisiting layer 2.
    */
@@ -838,7 +838,7 @@ export abstract class AbstractUIServer {
    * `collect()` callback; there is no generic property iteration so adding
    * a new field on `ChargingStationData` does NOT silently expose it
    * (PII allowlist invariant). All `collect()` callbacks registered here
-   * are synchronous; an async `collect` would let `prom-client` interleave
+   * are synchronous; an async `collect` would let `@prometheus-io/client` interleave
    * them within a single `Registry.metrics()` call, racing on
    * {@link metricsSampleCount}.
    * @returns The populated registry; `Registry.metrics()` renders the body.
@@ -1361,7 +1361,7 @@ export abstract class AbstractUIServer {
       })
       .then(async () => {
         this.metricsSampleCount = 0
-        // prom-client's sync prefix runs every collect() (each writing
+        // @prometheus-io/client's sync prefix runs every collect() (each writing
         // this.metricsSampleCount via accountSamples) before its first
         // internal await. Snapshot the counter here, BEFORE our own
         // await yields, so a peer scrape dispatched after a sync
@@ -1441,7 +1441,7 @@ export abstract class AbstractUIServer {
  * to a string-literal union via `as const`. The returned reference is owned
  * by `registry` (lifecycle managed by `Registry.clear()`); callers may ignore
  * it because each gauge's `collect()` callback receives the gauge as its
- * `this` binding. The `L = never` default (stricter than `prom-client`'s own
+ * `this` binding. The `L = never` default (stricter than `@prometheus-io/client`'s own
  * `Gauge<T extends string = string>`) forbids passing `labelNames` for
  * unlabeled gauges, catching mismatches at compile time.
  * @param registry Destination registry; auto-injected into `registers`.
