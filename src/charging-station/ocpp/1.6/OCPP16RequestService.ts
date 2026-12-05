@@ -61,8 +61,7 @@ const buildStopTransactionPayload = (
   const hasMeterStop = Object.hasOwn(params, 'meterStop')
   const hasTimestamp = Object.hasOwn(params, 'timestamp')
   const hasTransactionData = Object.hasOwn(params, 'transactionData')
-  const transactionDataEnabled =
-    chargingStation.stationInfo?.transactionDataMeterValues === true
+  const transactionDataEnabled = chargingStation.stationInfo?.transactionDataMeterValues === true
   const signingForcesTransactionData = OCPP16ServiceUtils.isSigningEnabled(chargingStation)
   const buildTransactionData =
     !hasTransactionData && (transactionDataEnabled || signingForcesTransactionData)
@@ -79,22 +78,14 @@ const buildStopTransactionPayload = (
       transactionData = OCPP16ServiceUtils.buildTransactionDataMeterValues(
         chargingStation.getConnectorStatus(connectorId)
           ?.transactionBeginMeterValue as OCPP16MeterValue,
-        OCPP16ServiceUtils.buildTransactionEndMeterValue(
-          chargingStation,
-          connectorId,
-          meterStop
-        )
+        OCPP16ServiceUtils.buildTransactionEndMeterValue(chargingStation, connectorId, meterStop)
       )
     } else {
       try {
         transactionData = OCPP16ServiceUtils.buildTransactionDataMeterValues(
           chargingStation.getConnectorStatus(connectorId)
             ?.transactionBeginMeterValue as OCPP16MeterValue,
-          OCPP16ServiceUtils.buildTransactionEndMeterValue(
-            chargingStation,
-            connectorId,
-            meterStop
-          )
+          OCPP16ServiceUtils.buildTransactionEndMeterValue(chargingStation, connectorId, meterStop)
         )
       } catch (error) {
         logger.warn(
