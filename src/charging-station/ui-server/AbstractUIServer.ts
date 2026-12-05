@@ -859,7 +859,7 @@ export abstract class AbstractUIServer {
     defineGauge(registry, {
       collect (this: Gauge<'version'>) {
         this.reset()
-        this.labels({ version: stringLabel(bootstrap.getState().version) }).set(1)
+        this.labels({ version: bootstrap.getState().version }).set(1)
         accountSamples(1)
       },
       help: 'Simulator process information.',
@@ -945,7 +945,7 @@ export abstract class AbstractUIServer {
         collect (this: Gauge<'template'>) {
           this.reset()
           for (const [templateName, t] of bootstrap.getState().templateStatistics) {
-            this.labels({ template: stringLabel(templateName) }).set(t[key])
+            this.labels({ template: templateName }).set(t[key])
             accountSamples(1)
           }
         },
