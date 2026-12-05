@@ -1008,9 +1008,7 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     }
   }
 
-  private collectAllConfigurationKeys (
-    chargingStation: ChargingStation
-  ): GetConfigurationResponse {
+  private collectAllConfigurationKeys (chargingStation: ChargingStation): GetConfigurationResponse {
     const configurationKey: OCPPConfigurationKey[] = []
     for (const configKey of chargingStation.ocppConfiguration?.configurationKey ?? []) {
       if (!OCPP16ServiceUtils.isConfigurationKeyVisible(configKey)) {
