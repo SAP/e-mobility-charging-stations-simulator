@@ -393,45 +393,7 @@ const prepareQueuedTransactionEvent = (
   return queuedEvent
 }
 
-/**
- * Rehydrates and sanitizes persisted connector state, migrates legacy
- * station interval baselines, reconstructs queued event dates and active
- * transaction ownership, and returns the same reference for chaining.
- * @param connectorStatus - Target connector status to rehydrate in place.
- * @param numberOfPhases - Physical phase count used to normalize legacy interval samples.
- * @param inletToOutputEfficiency - DC inlet-to-output efficiency used for legacy interval samples.
- * @param restorePersistedTransaction - Whether an active transaction is being cold-restored.
- * @returns The same `connectorStatus` reference, after rehydration.
- */
-export const prepareConnectorStatus = (
-  connectorStatus: ConnectorStatus,
-  numberOfPhases = 3,
-  inletToOutputEfficiency = 1,
-  restorePersistedTransaction = true
-): ConnectorStatus => {
-  delete connectorStatus.transactionStarting
-  delete connectorStatus.transactionEnding
-  if (
-    typeof connectorStatus.transactionStartedExhaustedTransactionId !== 'string' ||
-    isEmpty(connectorStatus.transactionStartedExhaustedTransactionId) ||
-    connectorStatus.transactionStartedExhaustedTransactionId.length > 36
-  ) {
-    delete connectorStatus.transactionStartedExhaustedTransactionId
-  }
-  if (connectorStatus.reservation != null) {
-    const reservationExpiryDate = convertToDate(connectorStatus.reservation.expiryDate)
-    if (reservationExpiryDate != null) {
-      connectorStatus.reservation.expiryDate = reservationExpiryDate
-    } else {
-      delete connectorStatus.reservation
-    }
-  }
-  const transactionStart = convertPersistedDate(connectorStatus.transactionStart)
-  if (transactionStart != null) {
-    connectorStatus.transactionStart = transactionStart
-  } else {
-    delete connectorStatus.transactionStart
-  }
+const sanitizeTransactionEnergyFields = (connectorStatus: ConnectorStatus): void => {
   const restoredTransactionEnergy = connectorStatus.transactionEnergyActiveImportRegisterValue
   if (
     restoredTransactionEnergy != null &&
@@ -491,20 +453,9 @@ export const prepareConnectorStatus = (
   } else {
     delete connectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt
   }
-  if (!isValidTransactionSeqNo(connectorStatus.transactionSeqNo)) {
-    delete connectorStatus.transactionSeqNo
-  }
-  if (
-    connectorStatus.transactionEventQueue != null &&
-    !Array.isArray(connectorStatus.transactionEventQueue)
-  ) {
-    delete connectorStatus.transactionEventQueue
-    connectorStatus.publicKeySentInTransaction = false
-  }
-  connectorStatus.transactionRestored =
-    restorePersistedTransaction &&
-    connectorStatus.transactionId != null &&
-    connectorStatus.transactionStarted === true
+}
+
+const sanitizeChargingProfiles = (connectorStatus: ConnectorStatus): void => {
   if (isNotEmptyArray(connectorStatus.chargingProfiles)) {
     connectorStatus.chargingProfiles = connectorStatus.chargingProfiles
       .filter(
@@ -522,6 +473,63 @@ export const prepareConnectorStatus = (
         return chargingProfile
       })
   }
+}
+
+/**
+ * Rehydrates and sanitizes persisted connector state, migrates legacy
+ * station interval baselines, reconstructs queued event dates and active
+ * transaction ownership, and returns the same reference for chaining.
+ * @param connectorStatus - Target connector status to rehydrate in place.
+ * @param numberOfPhases - Physical phase count used to normalize legacy interval samples.
+ * @param inletToOutputEfficiency - DC inlet-to-output efficiency used for legacy interval samples.
+ * @param restorePersistedTransaction - Whether an active transaction is being cold-restored.
+ * @returns The same `connectorStatus` reference, after rehydration.
+ */
+export const prepareConnectorStatus = (
+  connectorStatus: ConnectorStatus,
+  numberOfPhases = 3,
+  inletToOutputEfficiency = 1,
+  restorePersistedTransaction = true
+): ConnectorStatus => {
+  delete connectorStatus.transactionStarting
+  delete connectorStatus.transactionEnding
+  if (
+    typeof connectorStatus.transactionStartedExhaustedTransactionId !== 'string' ||
+    isEmpty(connectorStatus.transactionStartedExhaustedTransactionId) ||
+    connectorStatus.transactionStartedExhaustedTransactionId.length > 36
+  ) {
+    delete connectorStatus.transactionStartedExhaustedTransactionId
+  }
+  if (connectorStatus.reservation != null) {
+    const reservationExpiryDate = convertToDate(connectorStatus.reservation.expiryDate)
+    if (reservationExpiryDate != null) {
+      connectorStatus.reservation.expiryDate = reservationExpiryDate
+    } else {
+      delete connectorStatus.reservation
+    }
+  }
+  const transactionStart = convertPersistedDate(connectorStatus.transactionStart)
+  if (transactionStart != null) {
+    connectorStatus.transactionStart = transactionStart
+  } else {
+    delete connectorStatus.transactionStart
+  }
+  sanitizeTransactionEnergyFields(connectorStatus)
+  if (!isValidTransactionSeqNo(connectorStatus.transactionSeqNo)) {
+    delete connectorStatus.transactionSeqNo
+  }
+  if (
+    connectorStatus.transactionEventQueue != null &&
+    !Array.isArray(connectorStatus.transactionEventQueue)
+  ) {
+    delete connectorStatus.transactionEventQueue
+    connectorStatus.publicKeySentInTransaction = false
+  }
+  connectorStatus.transactionRestored =
+    restorePersistedTransaction &&
+    connectorStatus.transactionId != null &&
+    connectorStatus.transactionStarted === true
+  sanitizeChargingProfiles(connectorStatus)
   return connectorStatus
 }
 
