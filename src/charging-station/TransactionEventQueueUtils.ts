@@ -685,6 +685,28 @@ const retainUntransferableIntervalSources = (
   return candidates.filter(candidate => removableCandidates.has(candidate))
 }
 
+const getRetainedUpdates = (
+  updates: readonly QueuedTransactionEvent[]
+): QueuedTransactionEvent[] => {
+  if (updates.length <= 5) return [...updates]
+  const first = updates[0]
+  const last = updates.at(-1)
+  if (last == null) return []
+  const retainedUpdates: QueuedTransactionEvent[] = [first, last]
+  const sequenceRange = last.seqNo - first.seqNo
+  for (const fraction of [0.25, 0.5, 0.75]) {
+    const targetSequence = first.seqNo + sequenceRange * fraction
+    let closest = first
+    for (const candidate of updates) {
+      if (Math.abs(candidate.seqNo - targetSequence) < Math.abs(closest.seqNo - targetSequence)) {
+        closest = candidate
+      }
+    }
+    retainedUpdates.push(closest)
+  }
+  return retainedUpdates
+}
+
 const getUpdatedRemovalCandidates = (
   queue: readonly QueuedTransactionEvent[],
   activeTransactionId: string | undefined,
@@ -702,25 +724,8 @@ const getUpdatedRemovalCandidates = (
 
   const retainedEvents = new Set<QueuedTransactionEvent>()
   for (const updates of updatesByTransaction.values()) {
-    if (updates.length <= 5) {
-      for (const queuedEvent of updates) retainedEvents.add(queuedEvent)
-      continue
-    }
-    const first = updates[0]
-    const last = updates.at(-1)
-    if (last == null) continue
-    retainedEvents.add(first)
-    retainedEvents.add(last)
-    const sequenceRange = last.seqNo - first.seqNo
-    for (const fraction of [0.25, 0.5, 0.75]) {
-      const targetSequence = first.seqNo + sequenceRange * fraction
-      let closest = first
-      for (const candidate of updates) {
-        if (Math.abs(candidate.seqNo - targetSequence) < Math.abs(closest.seqNo - targetSequence)) {
-          closest = candidate
-        }
-      }
-      retainedEvents.add(closest)
+    for (const queuedEvent of getRetainedUpdates(updates)) {
+      retainedEvents.add(queuedEvent)
     }
   }
   const candidates = queue.filter(
