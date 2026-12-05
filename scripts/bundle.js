@@ -17,6 +17,7 @@ await build({
   external: [
     '@mikro-orm/*',
     '@modelcontextprotocol/*',
+    '@prometheus-io/client',
     'ajv',
     'ajv-formats',
     'basic-ftp',
@@ -29,7 +30,6 @@ await build({
     'mongodb',
     'node:*',
     'poolifier',
-    'prom-client',
     'tar',
     'winston',
     'winston/*',

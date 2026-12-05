@@ -3,7 +3,7 @@
   "name": "e-mobility-charging-stations-simulator",
   "version": "5.1.0",
   "engines": {
-    "node": ">=22.0.0",
+    "node": "^22 || ^24 || >=26",
     "pnpm": ">=10.9.0"
   },
   "devEngines": {
@@ -80,6 +80,7 @@
     "@mikro-orm/mariadb": "^6.6.20",
     "@mikro-orm/reflection": "^6.6.20",
     "@modelcontextprotocol/sdk": "~1.32.2",
+    "@prometheus-io/client": "^0.16.1",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
     "basic-ftp": "^6.2.6",
@@ -90,7 +91,6 @@
     "mnemonist": "0.40.8",
     "mongodb": "^7.9.1",
     "poolifier": "^6.1.1",
-    "prom-client": "^15.1.3",
     "tar": "^8.0.4",
     "winston": "^3.19.0",
     "winston-daily-rotate-file": "^5.0.0",

@@ -3,9 +3,9 @@
  * @description End-to-end behavior, security inheritance, PII reject-list, exposition-format escaping and the cardinality soft cap warning.
  */
 
+import type { Registry } from '@prometheus-io/client'
 import type { IncomingMessage, Server } from 'node:http'
 import type { mock } from 'node:test'
-import type { Registry } from 'prom-client'
 
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, it } from 'node:test'
@@ -139,6 +139,11 @@ const enrichBootstrap = (server: TestableUIHttpServer, version = '4.9.0'): void 
     version,
   }))
 }
+
+const findStationInfoSeries = (body: string, hashId: string): string | undefined =>
+  body
+    .match(/^simulator_station_info\{[^}]+\}/gm)
+    ?.find(line => line.includes(`hash_id="${hashId}"`))
 
 const buildMetricsRequest = (
   overrides: Parameters<typeof createMockIncomingMessage>[0] = {}
@@ -476,6 +481,120 @@ await describe('UIHttpServer /metrics endpoint (issue #851)', async () => {
     assert.ok(
       !/^# HELP fake_metric/m.test(body),
       'Adversarial label injection produced a fake HELP line'
+    )
+  })
+
+  await it('should emit distinct series for label values containing the pipe delimiter', async t => {
+    // Arrange
+    server.addStation(
+      buildStationData('hA', {
+        stationInfo: {
+          baseName: 'test',
+          chargePointModel: 'M',
+          chargePointVendor: 'TestVendor',
+          chargingStationId: 'hA',
+          firmwareVersion: 'v1|hB',
+          hashId: 'hA',
+          ocppVersion: OCPPVersion.VERSION_16,
+          templateIndex: 0,
+          templateName: 'test-template',
+        },
+      })
+    )
+    server.addStation(
+      buildStationData('hB', {
+        stationInfo: {
+          baseName: 'test',
+          chargePointModel: 'hA|M',
+          chargePointVendor: 'TestVendor',
+          chargingStationId: 'hB',
+          firmwareVersion: 'v1',
+          hashId: 'hB',
+          ocppVersion: OCPPVersion.VERSION_16,
+          templateIndex: 0,
+          templateName: 'test-template',
+        },
+      })
+    )
+    // Act
+    server.mockListen(t)
+
+    server.start()
+    const res = new MockServerResponse()
+    server.emitRequest(buildMetricsRequest(), res)
+    await awaitFinish(res)
+
+    // Assert
+    const body = res.body ?? ''
+    const seriesA = findStationInfoSeries(body, 'hA')
+    const seriesB = findStationInfoSeries(body, 'hB')
+    assert.ok(seriesA, 'station hA series must appear in simulator_station_info')
+    assert.ok(seriesB, 'station hB series must appear in simulator_station_info')
+    assert.ok(
+      seriesA.includes('firmware_version="v1%7ChB"'),
+      'pipe inside firmware_version must be percent-encoded (irreversible delimiter collision)'
+    )
+    assert.ok(
+      seriesB.includes('model="hA%7CM"'),
+      'pipe inside model must be percent-encoded in the other series'
+    )
+  })
+
+  await it('should keep distinct raw firmware versions distinct in the exposition', async t => {
+    // Arrange: two distinct raw firmware versions that a naive "|" -> "_"
+    // replacement would collapse into one label value.
+    server.addStation(
+      buildStationData('hP', {
+        stationInfo: {
+          baseName: 'test',
+          chargePointModel: 'M',
+          chargePointVendor: 'TestVendor',
+          chargingStationId: 'hP',
+          firmwareVersion: 'v1|a',
+          hashId: 'hP',
+          ocppVersion: OCPPVersion.VERSION_16,
+          templateIndex: 0,
+          templateName: 'test-template',
+        },
+      })
+    )
+    server.addStation(
+      buildStationData('hQ', {
+        stationInfo: {
+          baseName: 'test',
+          chargePointModel: 'M',
+          chargePointVendor: 'TestVendor',
+          chargingStationId: 'hQ',
+          firmwareVersion: 'v1_a',
+          hashId: 'hQ',
+          ocppVersion: OCPPVersion.VERSION_16,
+          templateIndex: 0,
+          templateName: 'test-template',
+        },
+      })
+    )
+
+    // Act
+    server.mockListen(t)
+
+    server.start()
+    const res = new MockServerResponse()
+    server.emitRequest(buildMetricsRequest(), res)
+    await awaitFinish(res)
+
+    // Assert: distinct raw values survive as distinct label values
+    const body = res.body ?? ''
+    const seriesP = findStationInfoSeries(body, 'hP')
+    const seriesQ = findStationInfoSeries(body, 'hQ')
+    assert.ok(seriesP, 'station hP series must appear in simulator_station_info')
+    assert.ok(seriesQ, 'station hQ series must appear in simulator_station_info')
+    assert.ok(
+      seriesP.includes('firmware_version="v1%7Ca"'),
+      '"v1|a" must be percent-encoded and must not collapse into "v1_a"'
+    )
+    assert.ok(
+      seriesQ.includes('firmware_version="v1_a"'),
+      '"v1_a" must remain distinct from the encoded "v1|a"'
     )
   })
 
