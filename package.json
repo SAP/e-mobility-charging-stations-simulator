@@ -3,7 +3,7 @@
   "name": "e-mobility-charging-stations-simulator",
   "version": "5.1.0",
   "engines": {
-    "node": ">=22.0.0",
+    "node": "^22 || ^24 || >=26",
     "pnpm": ">=10.9.0"
   },
   "devEngines": {
