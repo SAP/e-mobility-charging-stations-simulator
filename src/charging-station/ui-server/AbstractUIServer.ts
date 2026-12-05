@@ -1452,8 +1452,7 @@ const defineGauge = <L extends string = never>(
   config: Omit<GaugeConfiguration<L>, 'registers'>
 ): Gauge<L> => new Gauge<L>({ ...config, registers: [registry] })
 
-const stringLabel = (value: string | undefined): string =>
-  (value ?? '').replaceAll('|', '_')
+const stringLabel = (value: string | undefined): string => (value ?? '').replaceAll('|', '_')
 
 const addPerStationNumeric = (
   registry: Registry,

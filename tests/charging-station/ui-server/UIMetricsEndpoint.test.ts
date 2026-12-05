@@ -519,14 +519,8 @@ await describe('UIHttpServer /metrics endpoint (issue #851)', async () => {
     server.emitRequest(buildMetricsRequest(), res)
     await awaitFinish(res)
     const body = res.body ?? ''
-    assert.ok(
-      body.includes('hash_id="hA"'),
-      'station hA series must appear in exposition body'
-    )
-    assert.ok(
-      body.includes('hash_id="hB"'),
-      'station hB series must appear in exposition body'
-    )
+    assert.ok(body.includes('hash_id="hA"'), 'station hA series must appear in exposition body')
+    assert.ok(body.includes('hash_id="hB"'), 'station hB series must appear in exposition body')
     assert.ok(
       body.includes('v1_hB'),
       'pipe inside firmware_version must be sanitized (irreversible delimiter collision)'
