@@ -7,6 +7,7 @@ import { OCPPError } from '../../../exception/index.js'
 import {
   ChargePointErrorCode,
   ErrorType,
+  type JsonObject,
   type JsonType,
   OCPP16ChargePointStatus,
   type OCPP16MeterValue,
@@ -23,6 +24,94 @@ import { OCPP16Constants } from './OCPP16Constants.js'
 import { OCPP16ServiceUtils } from './OCPP16ServiceUtils.js'
 
 const moduleName = 'OCPP16RequestService'
+
+const buildStartTransactionPayload = (
+  chargingStation: ChargingStation,
+  params: JsonObject
+): JsonType => {
+  return {
+    idTag: OCPP16Constants.OCPP_DEFAULT_IDTAG,
+    meterStart: chargingStation.getEnergyActiveImportRegisterByConnectorId(
+      params.connectorId as number,
+      true
+    ),
+    timestamp: new Date(),
+    ...(OCPP16ServiceUtils.hasReservation(
+      chargingStation,
+      params.connectorId as number,
+      params.idTag as string
+    ) && {
+      reservationId: chargingStation.getReservationBy(
+        'connectorId',
+        chargingStation.getConnectorStatus(0)?.status === OCPP16ChargePointStatus.Reserved
+          ? 0
+          : (params.connectorId as number)
+      )?.reservationId,
+    }),
+    ...params,
+  }
+}
+
+const buildStopTransactionPayload = (
+  chargingStation: ChargingStation,
+  params: JsonObject
+): JsonType => {
+  const transactionId = params.transactionId as number
+  const hasIdTag = Object.hasOwn(params, 'idTag')
+  const hasMeterStop = Object.hasOwn(params, 'meterStop')
+  const hasTimestamp = Object.hasOwn(params, 'timestamp')
+  const hasTransactionData = Object.hasOwn(params, 'transactionData')
+  const transactionDataEnabled =
+    chargingStation.stationInfo?.transactionDataMeterValues === true
+  const signingForcesTransactionData = OCPP16ServiceUtils.isSigningEnabled(chargingStation)
+  const buildTransactionData =
+    !hasTransactionData && (transactionDataEnabled || signingForcesTransactionData)
+  const connectorId = buildTransactionData
+    ? chargingStation.getConnectorIdByTransactionId(transactionId)
+    : undefined
+  const meterStop = hasMeterStop
+    ? (params.meterStop as number)
+    : chargingStation.getEnergyActiveImportRegisterByTransactionId(transactionId, true)
+  let transactionData: OCPP16MeterValue[] | undefined
+
+  if (buildTransactionData && connectorId != null) {
+    if (transactionDataEnabled) {
+      transactionData = OCPP16ServiceUtils.buildTransactionDataMeterValues(
+        chargingStation.getConnectorStatus(connectorId)
+          ?.transactionBeginMeterValue as OCPP16MeterValue,
+        OCPP16ServiceUtils.buildTransactionEndMeterValue(
+          chargingStation,
+          connectorId,
+          meterStop
+        )
+      )
+    } else {
+      try {
+        transactionData = OCPP16ServiceUtils.buildTransactionDataMeterValues(
+          chargingStation.getConnectorStatus(connectorId)
+            ?.transactionBeginMeterValue as OCPP16MeterValue,
+          OCPP16ServiceUtils.buildTransactionEndMeterValue(
+            chargingStation,
+            connectorId,
+            meterStop
+          )
+        )
+      } catch (error) {
+        logger.warn(
+          `${chargingStation.logPrefix()} ${moduleName}.buildStopTransactionPayload: Failed to build signed transaction data meter values for StopTransaction:`,
+          error
+        )
+      }
+    }
+  }
+  return {
+    ...(!hasIdTag && { idTag: chargingStation.getTransactionIdTag(transactionId) }),
+    ...(!hasMeterStop && { meterStop }),
+    ...(!hasTimestamp && { timestamp: new Date() }),
+    ...(transactionData != null && { transactionData }),
+    ...params,
+  }
+}
 
 /**
  * OCPP 1.6 Request Service
@@ -115,89 +204,14 @@ export class OCPP16RequestService extends OCPPRequestService {
           ...params,
         }
       case OCPP16RequestCommand.START_TRANSACTION:
-        return {
-          idTag: OCPP16Constants.OCPP_DEFAULT_IDTAG,
-          meterStart: chargingStation.getEnergyActiveImportRegisterByConnectorId(
-            params.connectorId as number,
-            true
-          ),
-          timestamp: new Date(),
-          ...(OCPP16ServiceUtils.hasReservation(
-            chargingStation,
-            params.connectorId as number,
-            params.idTag as string
-          ) && {
-            reservationId: chargingStation.getReservationBy(
-              'connectorId',
-              chargingStation.getConnectorStatus(0)?.status === OCPP16ChargePointStatus.Reserved
-                ? 0
-                : (params.connectorId as number)
-            )?.reservationId,
-          }),
-          ...params,
-        }
+        return buildStartTransactionPayload(chargingStation, params)
       case OCPP16RequestCommand.STATUS_NOTIFICATION:
         return OCPP16ServiceUtils.buildStatusNotificationRequest({
           errorCode: ChargePointErrorCode.NO_ERROR,
           ...params,
         } as OCPP16StatusNotificationRequestParams)
-      case OCPP16RequestCommand.STOP_TRANSACTION: {
-        const transactionId = params.transactionId as number
-        const hasIdTag = Object.hasOwn(params, 'idTag')
-        const hasMeterStop = Object.hasOwn(params, 'meterStop')
-        const hasTimestamp = Object.hasOwn(params, 'timestamp')
-        const hasTransactionData = Object.hasOwn(params, 'transactionData')
-        const transactionDataEnabled =
-          chargingStation.stationInfo?.transactionDataMeterValues === true
-        const signingForcesTransactionData = OCPP16ServiceUtils.isSigningEnabled(chargingStation)
-        const buildTransactionData =
-          !hasTransactionData && (transactionDataEnabled || signingForcesTransactionData)
-        const connectorId = buildTransactionData
-          ? chargingStation.getConnectorIdByTransactionId(transactionId)
-          : undefined
-        const meterStop = hasMeterStop
-          ? (params.meterStop as number)
-          : chargingStation.getEnergyActiveImportRegisterByTransactionId(transactionId, true)
-        let transactionData: OCPP16MeterValue[] | undefined
-
-        if (buildTransactionData && connectorId != null) {
-          if (transactionDataEnabled) {
-            transactionData = OCPP16ServiceUtils.buildTransactionDataMeterValues(
-              chargingStation.getConnectorStatus(connectorId)
-                ?.transactionBeginMeterValue as OCPP16MeterValue,
-              OCPP16ServiceUtils.buildTransactionEndMeterValue(
-                chargingStation,
-                connectorId,
-                meterStop
-              )
-            )
-          } else {
-            try {
-              transactionData = OCPP16ServiceUtils.buildTransactionDataMeterValues(
-                chargingStation.getConnectorStatus(connectorId)
-                  ?.transactionBeginMeterValue as OCPP16MeterValue,
-                OCPP16ServiceUtils.buildTransactionEndMeterValue(
-                  chargingStation,
-                  connectorId,
-                  meterStop
-                )
-              )
-            } catch (error) {
-              logger.warn(
-                `${chargingStation.logPrefix()} ${moduleName}.buildRequestPayload: Failed to build signed transaction data meter values for StopTransaction:`,
-                error
-              )
-            }
-          }
-        }
-        return {
-          ...(!hasIdTag && { idTag: chargingStation.getTransactionIdTag(transactionId) }),
-          ...(!hasMeterStop && { meterStop }),
-          ...(!hasTimestamp && { timestamp: new Date() }),
-          ...(transactionData != null && { transactionData }),
-          ...params,
-        }
-      }
+      case OCPP16RequestCommand.STOP_TRANSACTION:
+        return buildStopTransactionPayload(chargingStation, params)
       default: {
         // OCPPError usage here is debatable: it's an error in the OCPP stack but not targeted to sendError().
         const errorMsg = `Unsupported OCPP command ${commandName as string} for payload building`
