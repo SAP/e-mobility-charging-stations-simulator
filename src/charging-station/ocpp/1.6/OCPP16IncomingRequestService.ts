@@ -631,7 +631,12 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
               >(
                 chargingStation,
                 OCPP16RequestCommand.DIAGNOSTICS_STATUS_NOTIFICATION,
-                { status: resolveDiagnosticsTriggerStatus(chargingStation, this.getStationState(chargingStation)) },
+                {
+                  status: resolveDiagnosticsTriggerStatus(
+                    chargingStation,
+                    this.getStationState(chargingStation)
+                  ),
+                },
                 { triggerMessage: true }
               )
               .catch(errorHandler)
@@ -645,7 +650,12 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
               >(
                 chargingStation,
                 OCPP16RequestCommand.FIRMWARE_STATUS_NOTIFICATION,
-                { status: resolveFirmwareTriggerStatus(chargingStation, this.getStationState(chargingStation)) },
+                {
+                  status: resolveFirmwareTriggerStatus(
+                    chargingStation,
+                    this.getStationState(chargingStation)
+                  ),
+                },
                 { triggerMessage: true }
               )
               .catch(errorHandler)
