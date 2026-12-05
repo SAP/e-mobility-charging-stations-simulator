@@ -32,6 +32,12 @@ export interface EnqueuedTransactionEventQueue extends BoundedTransactionEventQu
   inserted: boolean
 }
 
+interface PublicKeyReplacementState {
+  replacementEvents: Map<string, QueuedTransactionEvent>
+  replacements: Map<string, OCPP20SignedMeterValue>
+  transactionsWithPublicKeys: Set<string>
+}
+
 interface TransactionEventQueueAccounting {
   bytes: number
   endedEventCounts: Map<string, number>
@@ -417,33 +423,52 @@ const compactOversizedLifecycleEvent = (
   queuedEvent.request.eventType === OCPP20TransactionEventEnumType.Ended &&
   compactLifecycleMeterValueEndpoints(accounting, queuedEvent)
 
+const findReplacementSlot = (
+  queuedEvent: QueuedTransactionEvent,
+  inFlightEvent: QueuedTransactionEvent | undefined
+): OCPP20SignedMeterValue | undefined => {
+  if (isImmutableTransactionEvent(queuedEvent, inFlightEvent)) return undefined
+  for (const meterValue of queuedEvent.request.meterValue ?? []) {
+    for (const sampledValue of meterValue.sampledValue) {
+      const signedMeterValue = getMutableSignedMeterValue(sampledValue)
+      if (signedMeterValue != null && !isNotEmptyString(signedMeterValue.publicKey)) {
+        return signedMeterValue
+      }
+    }
+  }
+  return undefined
+}
+
+const collectPublicKeyReplacements = (
+  accounting: TransactionEventQueueAccounting,
+  inFlightEvent: QueuedTransactionEvent | undefined
+): PublicKeyReplacementState => {
+  const replacementEvents = new Map<string, QueuedTransactionEvent>()
+  const replacements = new Map<string, OCPP20SignedMeterValue>()
+  const transactionsWithPublicKeys = new Set<string>()
+  for (const queuedEvent of accounting.queue) {
+    const transactionId = queuedEvent.request.transactionInfo.transactionId
+    if (findPublicKey(queuedEvent) != null) {
+      transactionsWithPublicKeys.add(transactionId)
+      continue
+    }
+    const replacement = findReplacementSlot(queuedEvent, inFlightEvent)
+    if (replacement != null && !replacements.has(transactionId)) {
+      replacements.set(transactionId, replacement)
+      replacementEvents.set(transactionId, queuedEvent)
+    }
+  }
+  return { replacementEvents, replacements, transactionsWithPublicKeys }
+}
+
 const transferPublicKeys = (
   accounting: TransactionEventQueueAccounting,
   publicKeys: ReadonlyMap<string, string>,
   inFlightEvent?: QueuedTransactionEvent,
   protectedEvent?: QueuedTransactionEvent
 ): void => {
-  const transactionsWithPublicKeys = new Set<string>()
-  const replacements = new Map<string, OCPP20SignedMeterValue>()
-  const replacementEvents = new Map<string, QueuedTransactionEvent>()
-  for (const queuedEvent of accounting.queue) {
-    const transactionId = queuedEvent.request.transactionInfo.transactionId
-    for (const meterValue of queuedEvent.request.meterValue ?? []) {
-      for (const sampledValue of meterValue.sampledValue) {
-        const signedMeterValue = getMutableSignedMeterValue(sampledValue)
-        if (signedMeterValue == null) continue
-        if (isNotEmptyString(signedMeterValue.publicKey)) {
-          transactionsWithPublicKeys.add(transactionId)
-        } else if (
-          !isImmutableTransactionEvent(queuedEvent, inFlightEvent) &&
-          !replacements.has(transactionId)
-        ) {
-          replacements.set(transactionId, signedMeterValue)
-          replacementEvents.set(transactionId, queuedEvent)
-        }
-      }
-    }
-  }
+  const { replacementEvents, replacements, transactionsWithPublicKeys } =
+    collectPublicKeyReplacements(accounting, inFlightEvent)
   for (const [transactionId, publicKey] of publicKeys) {
     if (transactionsWithPublicKeys.has(transactionId)) continue
     const replacement = replacements.get(transactionId)
