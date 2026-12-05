@@ -140,6 +140,14 @@ const enrichBootstrap = (server: TestableUIHttpServer, version = '4.9.0'): void 
   }))
 }
 
+const findStationInfoSeries = (
+  body: string,
+  hashId: string
+): string | undefined =>
+  body
+    .match(/^simulator_station_info\{[^}]+\}/gm)
+    ?.find(line => line.includes(`hash_id="${hashId}"`))
+
 const buildMetricsRequest = (
   overrides: Parameters<typeof createMockIncomingMessage>[0] = {}
 ): IncomingMessage =>
@@ -521,9 +529,8 @@ await describe('UIHttpServer /metrics endpoint (issue #851)', async () => {
 
     // Assert
     const body = res.body ?? ''
-    const stationInfoLines = body.match(/^simulator_station_info\{[^}]+\}/gm) ?? []
-    const seriesA = stationInfoLines.find(line => line.includes('hash_id="hA"'))
-    const seriesB = stationInfoLines.find(line => line.includes('hash_id="hB"'))
+    const seriesA = findStationInfoSeries(body, 'hA')
+    const seriesB = findStationInfoSeries(body, 'hB')
     assert.ok(seriesA, 'station hA series must appear in simulator_station_info')
     assert.ok(seriesB, 'station hB series must appear in simulator_station_info')
     assert.ok(
@@ -580,9 +587,8 @@ await describe('UIHttpServer /metrics endpoint (issue #851)', async () => {
 
     // Assert: distinct raw values survive as distinct label values
     const body = res.body ?? ''
-    const stationInfoLines = body.match(/^simulator_station_info\{[^}]+\}/gm) ?? []
-    const seriesP = stationInfoLines.find(line => line.includes('hash_id="hP"'))
-    const seriesQ = stationInfoLines.find(line => line.includes('hash_id="hQ"'))
+    const seriesP = findStationInfoSeries(body, 'hP')
+    const seriesQ = findStationInfoSeries(body, 'hQ')
     assert.ok(seriesP, 'station hP series must appear in simulator_station_info')
     assert.ok(seriesQ, 'station hQ series must appear in simulator_station_info')
     assert.ok(
