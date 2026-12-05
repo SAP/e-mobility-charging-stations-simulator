@@ -109,14 +109,14 @@ function validateOfflineConfig (config: AuthConfiguration): void {
 
 /**
  * Validate a positive integer configuration value with optional range warnings.
- * @param value - Value to validate (undefined values are skipped)
+ * @param value - Value to validate (undefined values are skipped unless required)
  * @param name - Configuration property name for error messages
- * @param options - Optional min/max bounds with custom warning messages
- * @param options.min
- * @param options.max
- * @param options.minWarning
- * @param options.maxWarning
- * @param options.required
+ * @param options - Optional validation options
+ * @param options.max - Maximum allowed value (warns if exceeded)
+ * @param options.maxWarning - Custom warning message when max is exceeded
+ * @param options.min - Minimum recommended value (warns if below)
+ * @param options.minWarning - Custom warning message when min is not met
+ * @param options.required - Whether the value is mandatory (throws if undefined)
  */
 function validatePositiveIntegerConfig (
   value: number | undefined,
@@ -131,7 +131,10 @@ function validatePositiveIntegerConfig (
 ): void {
   if (value === undefined) {
     if (options?.required) {
-      throw new AuthenticationError(`${name} is required`, AuthErrorCode.CONFIGURATION_ERROR)
+      throw new AuthenticationError(
+        `${name} is required`,
+        AuthErrorCode.CONFIGURATION_ERROR
+      )
     }
     return
   }
