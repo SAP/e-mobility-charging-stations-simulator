@@ -480,8 +480,6 @@ await describe('UIHttpServer /metrics endpoint (issue #851)', async () => {
   })
 
   await it('should emit distinct series for label values containing the pipe delimiter', async t => {
-    const server = new TestableUIHttpServer(createMetricsConfig())
-    enrichBootstrap(server)
     server.addStation(
       buildStationData('hA', {
         stationInfo: {
