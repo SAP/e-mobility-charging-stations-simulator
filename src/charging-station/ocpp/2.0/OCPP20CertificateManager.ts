@@ -485,18 +485,9 @@ export class OCPP20CertificateManager {
       const certs = pemCertificates.map(p => new X509Certificate(p))
       const now = new Date()
 
-      for (const cert of certs) {
-        const validFromDate = convertToDate(cert.validFrom)
-        const validToDate = convertToDate(cert.validTo)
-        if (validFromDate != null && now < validFromDate) {
-          return { reason: 'Certificate is not yet valid', valid: false }
-        }
-        if (validToDate != null && now > validToDate) {
-          return { reason: 'Certificate has expired', valid: false }
-        }
-        if (!cert.issuer.trim()) {
-          return { reason: 'Certificate has no issuer', valid: false }
-        }
+      const validityResult = this.validateCertificateValidity(certs, now)
+      if (validityResult) {
+        return validityResult
       }
 
       for (let i = 0; i < certs.length - 1; i++) {
@@ -672,6 +663,32 @@ export class OCPP20CertificateManager {
     }
 
     return fileResolved
+  }
+
+  /**
+   * Validates certificate validity period and issuer presence.
+   * @param certs - Certificates to validate
+   * @param now - Current timestamp for validity checks
+   * @returns Validation result with reason on failure
+   */
+  private validateCertificateValidity (
+    certs: X509Certificate[],
+    now: Date
+  ): null | ValidateCertificateX509Result {
+    for (const cert of certs) {
+      const validFromDate = convertToDate(cert.validFrom)
+      const validToDate = convertToDate(cert.validTo)
+      if (validFromDate != null && now < validFromDate) {
+        return { reason: 'Certificate is not yet valid', valid: false }
+      }
+      if (validToDate != null && now > validToDate) {
+        return { reason: 'Certificate has expired', valid: false }
+      }
+      if (!cert.issuer.trim()) {
+        return { reason: 'Certificate has no issuer', valid: false }
+      }
+    }
+    return null
   }
 }
 
