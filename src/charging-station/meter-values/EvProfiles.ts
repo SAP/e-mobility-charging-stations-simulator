@@ -87,6 +87,21 @@ export const selectEvProfile = (profiles: EvProfile[], random: number): EvProfil
 }
 
 /**
+ * Validates that a charging curve is sorted non-decreasing by `socPercent`.
+ * Throws {@link BaseError} on the first out-of-order pair.
+ * @param curve - Curve to validate.
+ */
+const validateSortedCurve = (curve: { powerFraction: number; socPercent: number }[]): void => {
+  for (let i = 1; i < curve.length; i++) {
+    if (curve[i].socPercent < curve[i - 1].socPercent) {
+      throw new BaseError(
+        `interpolateChargingCurve: chargingCurve must be sorted non-decreasing by socPercent (index ${i.toString()})`
+      )
+    }
+  }
+}
+
+/**
  * Piecewise-linear interpolation of `chargingCurve` at `socPercent`. The
  * curve must be sorted non-decreasing by `socPercent` (`loadEvProfilesFile`
  * guarantees this). At an interior curve node the left segment's endpoint
@@ -110,13 +125,7 @@ export const interpolateChargingCurve = (
     return 1
   }
   if (process.env.NODE_ENV !== 'production') {
-    for (let i = 1; i < curve.length; i++) {
-      if (curve[i].socPercent < curve[i - 1].socPercent) {
-        throw new BaseError(
-          `interpolateChargingCurve: chargingCurve must be sorted non-decreasing by socPercent (index ${i.toString()})`
-        )
-      }
-    }
+    validateSortedCurve(curve)
   }
   const lastCurve = curve[curve.length - 1] // NOSONAR -- documented non-empty/null contract; project deliberately avoids .at(-1) ?? guards
   if (socPercent <= curve[0].socPercent) {
