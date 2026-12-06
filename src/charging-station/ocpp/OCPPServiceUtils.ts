@@ -307,21 +307,28 @@ export const convertDateToISOString = <T extends JsonType>(object: T): void => {
         // Ignore date conversion error
       }
     } else if (Array.isArray(value)) {
-      for (let i = 0; i < value.length; i++) {
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- iterating an unknown-typed JSON array to normalize Date entries in place
-        const item = value[i]
-        if (isDate(item)) {
-          try {
-            value[i] = item.toISOString()
-          } catch {
-            // Ignore date conversion error
-          }
-        } else if (typeof item === 'object' && item !== null) {
-          convertDateToISOString(item as T)
-        }
-      }
+      convertDateToISOStringInArray(value)
     } else if (typeof value === 'object' && value !== null) {
       convertDateToISOString(value as T)
+    }
+  }
+}
+
+/**
+ * Recursively converts Date values to ISO 8601 strings within a JSON array.
+ * @param value - Array whose Date entries will be converted in-place
+ */
+const convertDateToISOStringInArray = (value: unknown[]): void => {
+  for (let i = 0; i < value.length; i++) {
+    const item = value[i]
+    if (isDate(item)) {
+      try {
+        value[i] = item.toISOString()
+      } catch {
+        // Ignore date conversion error
+      }
+    } else if (typeof item === 'object' && item !== null) {
+      convertDateToISOString(item as JsonType)
     }
   }
 }
