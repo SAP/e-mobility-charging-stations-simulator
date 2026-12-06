@@ -114,38 +114,7 @@ export class RemoteAuthStrategy implements AuthStrategy {
       if (result) {
         logger.debug(`${moduleName}: Remote authorization: ${result.status}`)
         this.stats.successfulRemoteAuth++
-
-        // Skip caching for identifiers already in Local Auth List (OCPP 1.6 §3.5.3)
-        if (this.authCache && config.localAuthListEnabled && this.localAuthListManager) {
-          let isInLocalList = false
-          try {
-            isInLocalList = this.localAuthListManager.getEntry(request.identifier.value) != null
-          } catch (error) {
-            logger.warn(
-              `${moduleName}: Failed to check local auth list for '${truncateId(request.identifier.value)}': ${getErrorMessage(error)}`
-            )
-          }
-          if (isInLocalList) {
-            logger.debug(
-              `${moduleName}: Skipping cache for local list identifier: '${truncateId(request.identifier.value)}'`
-            )
-          } else {
-            this.cacheResult(
-              request.identifier.value,
-              result,
-              config.authorizationCacheLifetime,
-              request.identifier.type
-            )
-          }
-        } else if (this.authCache) {
-          this.cacheResult(
-            request.identifier.value,
-            result,
-            config.authorizationCacheLifetime,
-            request.identifier.type
-          )
-        }
-
+        this.cacheRemoteAuthorizationResult(request, result, config)
         return enhanceAuthResult(
           result,
           AuthenticationMethod.REMOTE_AUTHORIZATION,
@@ -356,6 +325,39 @@ export class RemoteAuthStrategy implements AuthStrategy {
   }
 
   /**
+   * Cache a remote authorization result unless the identifier is in the local auth list
+   * @param request - Authorization request with the identifier to cache
+   * @param result - Remote authorization result to store in cache
+   * @param config - Authentication configuration with cache settings
+   */
+  private cacheRemoteAuthorizationResult (
+    request: AuthRequest,
+    result: AuthorizationResult,
+    config: AuthConfiguration
+  ): void {
+    if (!this.authCache) {
+      return
+    }
+
+    // Skip caching for identifiers already in Local Auth List (OCPP 1.6 §3.5.3)
+    if (config.localAuthListEnabled && this.localAuthListManager) {
+      if (this.isIdentifierInLocalList(request)) {
+        logger.debug(
+          `${moduleName}: Skipping cache for local list identifier: '${truncateId(request.identifier.value)}'`
+        )
+        return
+      }
+    }
+
+    this.cacheResult(
+      request.identifier.value,
+      result,
+      config.authorizationCacheLifetime,
+      request.identifier.type
+    )
+  }
+
+  /**
    * Cache successful authorization results
    * @param identifier - Unique identifier string to use as cache key
    * @param result - Authorization result to store in cache
@@ -407,6 +409,22 @@ export class RemoteAuthStrategy implements AuthStrategy {
     } catch (error) {
       const errorMessage = getErrorMessage(error)
       logger.debug(`${moduleName}: Remote availability check failed: ${errorMessage}`)
+      return false
+    }
+  }
+
+  /**
+   * Check whether the request identifier is in the local auth list
+   * @param request - Authorization request with identifier to look up
+   * @returns `true` if the identifier exists in the local auth list; `false` on lookup failure
+   */
+  private isIdentifierInLocalList (request: AuthRequest): boolean {
+    try {
+      return this.localAuthListManager?.getEntry(request.identifier.value) != null
+    } catch (error) {
+      logger.warn(
+        `${moduleName}: Failed to check local auth list for '${truncateId(request.identifier.value)}': ${getErrorMessage(error)}`
+      )
       return false
     }
   }
