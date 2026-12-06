@@ -4322,10 +4322,7 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
     const pending = this.pendingRemoteStartResponses.get(request)
     this.pendingRemoteStartResponses.delete(request)
     if (pending == null) return
-    const connectorStatus = chargingStation.getConnectorStatus(
-      pending.connectorId,
-      pending.evseId
-    )
+    const connectorStatus = chargingStation.getConnectorStatus(pending.connectorId, pending.evseId)
     if (
       connectorStatus?.transactionPending !== true ||
       connectorStatus.transactionId?.toString() !== pending.transactionId
