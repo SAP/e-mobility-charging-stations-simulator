@@ -4351,19 +4351,38 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
           .map(({ evseId }) => evseId)
           .toArray()
     for (const id of evseIds) {
-      const evseStatus = chargingStation.getEvseStatus(id)
-      if (evseStatus != null) {
-        for (const [currentConnectorId, connector] of evseStatus.connectors) {
-          if (connectorId != null && currentConnectorId !== connectorId) continue
-          const connectorKey = `${id.toString()}:${currentConnectorId.toString()}`
-          if (
-            connector.status != null &&
-            isOCPP20ConnectorStatus(connector.status) &&
-            !stationState.preInoperativeConnectorStatuses.has(connectorKey)
-          ) {
-            stationState.preInoperativeConnectorStatuses.set(connectorKey, connector.status)
-          }
-        }
+      this.savePreInoperativeStatusesForEvse(chargingStation, stationState, id, connectorId)
+    }
+  }
+
+  /**
+   * Saves the current connector statuses of one EVSE into the pre-inoperative
+   * connector status map, skipping connectors already saved and connectors
+   * outside the optional connectorId scope.
+   * @param chargingStation - The charging station instance
+   * @param stationState - Per-station state holding the pre-inoperative statuses
+   * @param evseId - The EVSE whose connector statuses are saved
+   * @param connectorId - Optional connector ID to scope the save within one EVSE
+   */
+  private savePreInoperativeStatusesForEvse (
+    chargingStation: ChargingStation,
+    stationState: OCPP20StationState,
+    evseId: number,
+    connectorId?: number
+  ): void {
+    const evseStatus = chargingStation.getEvseStatus(evseId)
+    if (evseStatus == null) {
+      return
+    }
+    for (const [currentConnectorId, connector] of evseStatus.connectors) {
+      if (connectorId != null && currentConnectorId !== connectorId) continue
+      const connectorKey = `${evseId.toString()}:${currentConnectorId.toString()}`
+      if (
+        connector.status != null &&
+        isOCPP20ConnectorStatus(connector.status) &&
+        !stationState.preInoperativeConnectorStatuses.has(connectorKey)
+      ) {
+        stationState.preInoperativeConnectorStatuses.set(connectorKey, connector.status)
       }
     }
   }
