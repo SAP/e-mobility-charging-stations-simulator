@@ -1380,33 +1380,10 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       return
     }
     if (commandName === OCPP20IncomingRequestCommand.REQUEST_START_TRANSACTION) {
-      const request = commandPayload as OCPP20RequestStartTransactionRequest
-      const pending = this.pendingRemoteStartResponses.get(request)
-      this.pendingRemoteStartResponses.delete(request)
-      if (pending == null) return
-      const connectorStatus = chargingStation.getConnectorStatus(
-        pending.connectorId,
-        pending.evseId
+      await this.rollbackPendingRemoteStart(
+        chargingStation,
+        commandPayload as OCPP20RequestStartTransactionRequest
       )
-      if (
-        connectorStatus?.transactionPending !== true ||
-        connectorStatus.transactionId?.toString() !== pending.transactionId
-      ) {
-        return
-      }
-      try {
-        await this.resetConnectorOnStartTransactionError(
-          chargingStation,
-          pending.connectorId,
-          pending.evseId,
-          pending.transactionId
-        )
-      } catch (error: unknown) {
-        logger.error(
-          `${chargingStation.logPrefix()} ${moduleName}.onResponseSendError: Failed to roll back RequestStartTransaction state:`,
-          error
-        )
-      }
       return
     }
     if (commandName !== OCPP20IncomingRequestCommand.TRIGGER_MESSAGE) return
@@ -4307,6 +4284,42 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       ({ connectorId, connectorStatus, evseId }) =>
         evseId == null ? [] : [{ connectorId, connectorStatus, evseId }]
     )
+  }
+
+  /**
+   * Rolls back pending remote-start state when sending the
+   * RequestStartTransaction response failed: drops the pending response
+   * entry and resets the connector when its transaction is still pending.
+   * @param chargingStation - The charging station instance processing the request
+   * @param request - The failed RequestStartTransaction request
+   */
+  private async rollbackPendingRemoteStart (
+    chargingStation: ChargingStation,
+    request: OCPP20RequestStartTransactionRequest
+  ): Promise<void> {
+    const pending = this.pendingRemoteStartResponses.get(request)
+    this.pendingRemoteStartResponses.delete(request)
+    if (pending == null) return
+    const connectorStatus = chargingStation.getConnectorStatus(pending.connectorId, pending.evseId)
+    if (
+      connectorStatus?.transactionPending !== true ||
+      connectorStatus.transactionId?.toString() !== pending.transactionId
+    ) {
+      return
+    }
+    try {
+      await this.resetConnectorOnStartTransactionError(
+        chargingStation,
+        pending.connectorId,
+        pending.evseId,
+        pending.transactionId
+      )
+    } catch (error: unknown) {
+      logger.error(
+        `${chargingStation.logPrefix()} ${moduleName}.onResponseSendError: Failed to roll back RequestStartTransaction state:`,
+        error
+      )
+    }
   }
 
   /**
