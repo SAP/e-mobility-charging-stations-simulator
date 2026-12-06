@@ -19,9 +19,7 @@ import {
 const moduleName = 'LocalAuthStrategy'
 
 type LocalAuthorizationResolution =
-  | { kind: 'absent' }
-  | { kind: 'deferred' }
-  | { kind: 'resolved'; result: AuthorizationResult }
+  { kind: 'absent' } | { kind: 'deferred' } | { kind: 'resolved'; result: AuthorizationResult }
 
 /**
  * Local Authentication Strategy
