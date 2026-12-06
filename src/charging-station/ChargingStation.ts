@@ -2688,40 +2688,8 @@ export class ChargingStation extends EventEmitter {
     stationInfo.templateName = buildTemplateName(this.templateFile)
     createSerialNumber(stationTemplate, stationInfo)
     stationInfo.voltageOut = this.getVoltageOut(stationInfo)
-    if (
-      this.getCurrentOutType(stationInfo) === CurrentType.AC &&
-      (stationInfo.voltageOut === Voltage.VOLTAGE_400 ||
-        stationInfo.voltageOut === Voltage.VOLTAGE_800)
-    ) {
-      const voltageOut = stationInfo.voltageOut
-      const derivedInfo =
-        this.getNumberOfPhases(stationInfo) === 3
-          ? ` In 3-phase Y systems the derived line-to-line = sqrt(3) * ${voltageOut.toString()} = ${(
-              Math.sqrt(3) * voltageOut
-            ).toFixed(0)} V.`
-          : ''
-      const suggestion =
-        voltageOut === Voltage.VOLTAGE_400
-          ? ` If you intended 400 V line-to-line, set voltageOut=${Voltage.VOLTAGE_230.toString()} V (standard L-N enum value for EU 3-phase).`
-          : ` No standard L-N enum value exists for ${voltageOut.toString()} V line-to-line (~${(
-              voltageOut / Math.sqrt(3)
-            ).toFixed(0)} V L-N); verify template voltageOut intent.`
-      logger.warn(
-        `${this.logPrefix()} ${moduleName}.getStationInfoFromTemplate: voltageOut=${voltageOut.toString()} V matches a line-to-line nominal value; the simulator treats voltageOut as line-to-neutral (phase voltage).${derivedInfo}${suggestion}`
-      )
-    }
-    if (isNotEmptyArray<number>(stationTemplate.power)) {
-      const powerArrayRandomIndex = Math.floor(secureRandom() * stationTemplate.power.length)
-      stationInfo.maximumPower =
-        stationTemplate.powerUnit === PowerUnits.KILO_WATT
-          ? stationTemplate.power[powerArrayRandomIndex] * Constants.UNIT_DIVIDER_KILO
-          : stationTemplate.power[powerArrayRandomIndex]
-    } else if (typeof stationTemplate.power === 'number') {
-      stationInfo.maximumPower =
-        stationTemplate.powerUnit === PowerUnits.KILO_WATT
-          ? stationTemplate.power * Constants.UNIT_DIVIDER_KILO
-          : stationTemplate.power
-    }
+    this.warnLineToLineVoltageOut(stationInfo)
+    this.setMaximumPowerFromTemplate(stationTemplate, stationInfo)
     stationInfo.maximumAmperage = this.getMaximumAmperage(stationInfo)
     if (
       isNotEmptyString(stationInfo.firmwareVersionPattern) &&
@@ -4579,6 +4547,24 @@ export class ChargingStation extends EventEmitter {
     }, Constants.DEFAULT_MESSAGE_BUFFER_FLUSH_INTERVAL_MS)
   }
 
+  private setMaximumPowerFromTemplate (
+    stationTemplate: ChargingStationTemplate,
+    stationInfo: ChargingStationInfo
+  ): void {
+    if (isNotEmptyArray<number>(stationTemplate.power)) {
+      const powerArrayRandomIndex = Math.floor(secureRandom() * stationTemplate.power.length)
+      stationInfo.maximumPower =
+        stationTemplate.powerUnit === PowerUnits.KILO_WATT
+          ? stationTemplate.power[powerArrayRandomIndex] * Constants.UNIT_DIVIDER_KILO
+          : stationTemplate.power[powerArrayRandomIndex]
+    } else if (typeof stationTemplate.power === 'number') {
+      stationInfo.maximumPower =
+        stationTemplate.powerUnit === PowerUnits.KILO_WATT
+          ? stationTemplate.power * Constants.UNIT_DIVIDER_KILO
+          : stationTemplate.power
+    }
+  }
+
   private settlePreviousIntervalMeterValue (
     connectorId: number,
     evseId: number | undefined,
@@ -4834,5 +4820,37 @@ export class ChargingStation extends EventEmitter {
       }, TRANSACTION_EVENT_QUEUE_CHECKPOINT_INTERVAL_MS)
       this.transactionEventQueueSaveSetTimeout.unref()
     })
+  }
+
+  /**
+   * Warns when the configured voltageOut matches a line-to-line nominal
+   * value on an AC station: the simulator treats voltageOut as
+   * line-to-neutral (phase voltage).
+   * @param stationInfo - Station info whose voltageOut is checked against
+   * line-to-line nominal values.
+   */
+  private warnLineToLineVoltageOut (stationInfo: ChargingStationInfo): void {
+    if (
+      this.getCurrentOutType(stationInfo) === CurrentType.AC &&
+      (stationInfo.voltageOut === Voltage.VOLTAGE_400 ||
+        stationInfo.voltageOut === Voltage.VOLTAGE_800)
+    ) {
+      const voltageOut = stationInfo.voltageOut
+      const derivedInfo =
+        this.getNumberOfPhases(stationInfo) === 3
+          ? ` In 3-phase Y systems the derived line-to-line = sqrt(3) * ${voltageOut.toString()} = ${(
+              Math.sqrt(3) * voltageOut
+            ).toFixed(0)} V.`
+          : ''
+      const suggestion =
+        voltageOut === Voltage.VOLTAGE_400
+          ? ` If you intended 400 V line-to-line, set voltageOut=${Voltage.VOLTAGE_230.toString()} V (standard L-N enum value for EU 3-phase).`
+          : ` No standard L-N enum value exists for ${voltageOut.toString()} V line-to-line (~${(
+              voltageOut / Math.sqrt(3)
+            ).toFixed(0)} V L-N); verify template voltageOut intent.`
+      logger.warn(
+        `${this.logPrefix()} ${moduleName}.warnLineToLineVoltageOut: voltageOut=${voltageOut.toString()} V matches a line-to-line nominal value; the simulator treats voltageOut as line-to-neutral (phase voltage).${derivedInfo}${suggestion}`
+      )
+    }
   }
 }
