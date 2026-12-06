@@ -4547,6 +4547,13 @@ export class ChargingStation extends EventEmitter {
     }, Constants.DEFAULT_MESSAGE_BUFFER_FLUSH_INTERVAL_MS)
   }
 
+  /**
+   * Sets the station maximum power from the template power entry,
+   * converting kilowatt values to watts. The power is left unset when the
+   * template power is neither an array nor a number.
+   * @param stationTemplate - Template whose power entry is resolved.
+   * @param stationInfo - Station info whose maximumPower is set.
+   */
   private setMaximumPowerFromTemplate (
     stationTemplate: ChargingStationTemplate,
     stationInfo: ChargingStationInfo
