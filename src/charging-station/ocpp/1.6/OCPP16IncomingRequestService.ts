@@ -1061,33 +1061,12 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     let previousCompositeSchedule: OCPP16ChargingSchedule | undefined
     let compositeSchedule: OCPP16ChargingSchedule | undefined
     for (const chargingProfile of chargingProfiles) {
-      if (chargingProfile.chargingSchedule.startSchedule == null) {
-        logger.debug(
-          `${chargingStation.logPrefix()} ${moduleName}.composeCompositeSchedule: Charging profile id ${chargingProfile.chargingProfileId.toString()} has no startSchedule defined. Trying to set it to the ${connectorStatus != null ? 'connector current transaction start date' : 'current date'}`
-        )
-        chargingProfile.chargingSchedule.startSchedule =
-          connectorStatus != null ? connectorStatus.transactionStart : currentDate
-      }
-      if (!isDate(chargingProfile.chargingSchedule.startSchedule)) {
-        logger.warn(
-          `${chargingStation.logPrefix()} ${moduleName}.composeCompositeSchedule: Charging profile id ${chargingProfile.chargingProfileId.toString()} startSchedule property is not a Date instance. Trying to convert it to a Date instance`
-        )
-        chargingProfile.chargingSchedule.startSchedule = convertToDate(
-          chargingProfile.chargingSchedule.startSchedule
-        )
-      }
-      if (
-        chargingProfile.chargingSchedule.duration == null &&
-        chargingProfile.chargingSchedule.startSchedule != null
-      ) {
-        logger.debug(
-          `${chargingStation.logPrefix()} ${moduleName}.composeCompositeSchedule: Charging profile id ${chargingProfile.chargingProfileId.toString()} has no duration defined and will be set to the maximum time allowed`
-        )
-        chargingProfile.chargingSchedule.duration = differenceInSeconds(
-          maxTime,
-          chargingProfile.chargingSchedule.startSchedule
-        )
-      }
+      this.normalizeChargingProfileScheduleFields(
+        chargingStation,
+        chargingProfile,
+        connectorStatus,
+        currentDate
+      )
       if (
         !prepareChargingProfileKind(
           connectorStatus,
@@ -2396,6 +2375,48 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
       )
     }
     return valid
+  }
+
+  /**
+   * Normalizes the schedule fields of a charging profile before composition.
+   * @param chargingStation - Station used for the log prefix.
+   * @param chargingProfile - Profile whose schedule fields are normalized in place.
+   * @param connectorStatus - Connector status providing the transaction start fallback.
+   * @param currentDate - Current date used as the start schedule fallback.
+   */
+  private normalizeChargingProfileScheduleFields (
+    chargingStation: ChargingStation,
+    chargingProfile: OCPP16ChargingProfile,
+    connectorStatus: ConnectorStatus | undefined,
+    currentDate: Date
+  ): void {
+    if (chargingProfile.chargingSchedule.startSchedule == null) {
+      logger.debug(
+        `${chargingStation.logPrefix()} ${moduleName}.composeCompositeSchedule: Charging profile id ${chargingProfile.chargingProfileId.toString()} has no startSchedule defined. Trying to set it to the ${connectorStatus != null ? 'connector current transaction start date' : 'current date'}`
+      )
+      chargingProfile.chargingSchedule.startSchedule =
+        connectorStatus != null ? connectorStatus.transactionStart : currentDate
+    }
+    if (!isDate(chargingProfile.chargingSchedule.startSchedule)) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.composeCompositeSchedule: Charging profile id ${chargingProfile.chargingProfileId.toString()} startSchedule property is not a Date instance. Trying to convert it to a Date instance`
+      )
+      chargingProfile.chargingSchedule.startSchedule = convertToDate(
+        chargingProfile.chargingSchedule.startSchedule
+      )
+    }
+    if (
+      chargingProfile.chargingSchedule.duration == null &&
+      chargingProfile.chargingSchedule.startSchedule != null
+    ) {
+      logger.debug(
+        `${chargingStation.logPrefix()} ${moduleName}.composeCompositeSchedule: Charging profile id ${chargingProfile.chargingProfileId.toString()} has no duration defined and will be set to the maximum time allowed`
+      )
+      chargingProfile.chargingSchedule.duration = differenceInSeconds(
+        maxTime,
+        chargingProfile.chargingSchedule.startSchedule
+      )
+    }
   }
 
   private notifyRemoteStartTransactionRejected (
