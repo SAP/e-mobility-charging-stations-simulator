@@ -4472,51 +4472,24 @@ export class OCPP20ServiceUtils {
     evseId?: number
   ): Promise<void> {
     const terminationPromises: Promise<unknown>[] = []
-    if (evseId != null) {
-      const evseStatus = chargingStation.getEvseStatus(evseId)
-      if (evseStatus != null) {
-        for (const [connectorId, connectorStatus] of evseStatus.connectors) {
-          if (connectorStatus.transactionId != null) {
-            terminationPromises.push(
-              OCPP20ServiceUtils.requestStopTransaction(
-                chargingStation,
-                connectorId,
-                evseId,
-                triggerReason,
-                stoppedReason
-              ).catch((error: unknown) => {
-                logger.error(
-                  `${chargingStation.logPrefix()} ${moduleName}.stopAllTransactions: Error stopping transaction on connector ${connectorId.toString()}:`,
-                  error
-                )
-              })
-            )
-          }
-        }
-      }
-    } else {
-      for (const {
-        connectorId,
-        connectorStatus,
-        evseId: connectorEvseId,
-      } of chargingStation.iterateConnectors(true)) {
-        if (connectorStatus.transactionId != null) {
-          terminationPromises.push(
-            OCPP20ServiceUtils.requestStopTransaction(
-              chargingStation,
-              connectorId,
-              connectorEvseId,
-              triggerReason,
-              stoppedReason
-            ).catch((error: unknown) => {
-              logger.error(
-                `${chargingStation.logPrefix()} ${moduleName}.stopAllTransactions: Error stopping transaction on connector ${connectorId.toString()}:`,
-                error
-              )
-            })
+    for (const {
+      connectorId,
+      evseId: targetEvseId,
+    } of OCPP20ServiceUtils.iterateTransactionConnectors(chargingStation, evseId)) {
+      terminationPromises.push(
+        OCPP20ServiceUtils.requestStopTransaction(
+          chargingStation,
+          connectorId,
+          targetEvseId,
+          triggerReason,
+          stoppedReason
+        ).catch((error: unknown) => {
+          logger.error(
+            `${chargingStation.logPrefix()} ${moduleName}.stopAllTransactions: Error stopping transaction on connector ${connectorId.toString()}:`,
+            error
           )
-        }
-      }
+        })
+      )
     }
     if (isNotEmptyArray(terminationPromises)) {
       await Promise.all(terminationPromises)
@@ -5384,6 +5357,37 @@ export class OCPP20ServiceUtils {
       (chargingStation.lifecycleAbortSignal === lifecycleAbortSignal &&
         !lifecycleAbortSignal.aborted)
     )
+  }
+
+  /**
+   * Iterates the connectors holding an active transaction within the requested scope.
+   * @param chargingStation - Target charging station
+   * @param evseId - Optional EVSE identifier limiting the scope
+   * @yields Connectors with an active transaction and their resolved EVSE identifier
+   */
+  private static * iterateTransactionConnectors (
+    chargingStation: ChargingStation,
+    evseId: number | undefined
+  ): Generator<{ connectorId: number; evseId: number | undefined }> {
+    if (evseId != null) {
+      const evseStatus = chargingStation.getEvseStatus(evseId)
+      if (evseStatus == null) return
+      for (const [connectorId, connectorStatus] of evseStatus.connectors) {
+        if (connectorStatus.transactionId != null) {
+          yield { connectorId, evseId }
+        }
+      }
+      return
+    }
+    for (const {
+      connectorId,
+      connectorStatus,
+      evseId: connectorEvseId,
+    } of chargingStation.iterateConnectors(true)) {
+      if (connectorStatus.transactionId != null) {
+        yield { connectorId, evseId: connectorEvseId }
+      }
+    }
   }
 
   private static preserveDiscardedUpdatedIntervalEnergy (
