@@ -3793,29 +3793,7 @@ export class ChargingStation extends EventEmitter {
     // persistence before clearing the topology so no continuation can overwrite
     // the retained configuration with an empty snapshot.
     ChargingStation.prototype.discardPersistence.call(this)
-    this.ocppRequestService.cancelPendingRequests(
-      this,
-      'Charging station deleted while awaiting an OCPP response',
-      true
-    )
-    AutomaticTransactionGenerator.deleteInstance(this)
-    CoherentMeterValuesManager.deleteInstance(this)
-    PerformanceStatistics.deleteInstance(this.stationInfo?.hashId)
-    OCPPAuthServiceFactory.clearInstance(this)
-    if (this.stationInfo != null) {
-      const idTagsFile = getIdTagsFile(this.stationInfo)
-      if (idTagsFile != null) {
-        this.idTagsCache.deleteIdTags(idTagsFile)
-      } else {
-        logger.warn(
-          `${this.logPrefix()} ${moduleName}.delete: No ID tags file found during deletion`
-        )
-      }
-    } else {
-      logger.warn(
-        `${this.logPrefix()} ${moduleName}.delete: No station info available during deletion`
-      )
-    }
+    ChargingStation.prototype.releaseStationResources.call(this)
     this.connectors.clear()
     this.evses.clear()
     this.clearMessageBuffer()
@@ -4040,6 +4018,37 @@ export class ChargingStation extends EventEmitter {
         waiter.reject(error)
       }
       if (isEmpty(waiters)) waitersByVersion.delete(version)
+    }
+  }
+
+  /**
+   * Releases per-station runtime resources during deletion: cancels pending
+   * OCPP requests, deletes the ATG, coherent-meter-values, performance
+   * statistics, and OCPP auth service instances, and drops the cached ID tags.
+   */
+  private releaseStationResources (): void {
+    this.ocppRequestService.cancelPendingRequests(
+      this,
+      'Charging station deleted while awaiting an OCPP response',
+      true
+    )
+    AutomaticTransactionGenerator.deleteInstance(this)
+    CoherentMeterValuesManager.deleteInstance(this)
+    PerformanceStatistics.deleteInstance(this.stationInfo?.hashId)
+    OCPPAuthServiceFactory.clearInstance(this)
+    if (this.stationInfo != null) {
+      const idTagsFile = getIdTagsFile(this.stationInfo)
+      if (idTagsFile != null) {
+        this.idTagsCache.deleteIdTags(idTagsFile)
+      } else {
+        logger.warn(
+          `${this.logPrefix()} ${moduleName}.delete: No ID tags file found during deletion`
+        )
+      }
+    } else {
+      logger.warn(
+        `${this.logPrefix()} ${moduleName}.delete: No station info available during deletion`
+      )
     }
   }
 
