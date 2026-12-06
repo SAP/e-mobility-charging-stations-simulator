@@ -18,6 +18,9 @@ import {
 
 const moduleName = 'LocalAuthStrategy'
 
+type LocalAuthorizationResolution =
+  { kind: 'absent' } | { kind: 'deferred' } | { kind: 'resolved'; result: AuthorizationResult }
+
 /**
  * Local Authentication Strategy
  *
@@ -75,58 +78,25 @@ export class LocalAuthStrategy implements AuthStrategy {
         `${moduleName}: Authenticating '${truncateId(request.identifier.value)}' for ${request.context}`
       )
 
-      // 1. Try local authorization list first (highest priority)
-      if (config.localAuthListEnabled && this.localAuthListManager) {
-        const localResult = this.checkLocalAuthList(request, config)
-        if (localResult) {
-          logger.debug(`${moduleName}: Found in local auth list: ${localResult.status}`)
-          this.stats.localListHits++
-          // C14.FR.03: non-Accepted local list tokens trigger re-auth unless DisablePostAuthorize
-          if (this.shouldTriggerPostAuthorize(localResult, config)) {
-            logger.debug(
-              `${moduleName}: Local list token non-Accepted (${localResult.status}), deferring to remote auth`
-            )
-            return undefined
-          }
-          return enhanceAuthResult(
-            localResult,
-            AuthenticationMethod.LOCAL_LIST,
-            this.name,
-            startTime
-          )
-        }
+      const localList = this.resolveFromLocalAuthList(request, config, startTime)
+      if (localList.kind === 'deferred') {
+        return undefined
+      }
+      if (localList.kind === 'resolved') {
+        return localList.result
       }
 
-      // 2. Try authorization cache
-      if (config.authorizationCacheEnabled && this.authCache) {
-        const cacheResult = this.checkAuthCache(request, config)
-        if (cacheResult) {
-          logger.debug(`${moduleName}: Found in cache: ${cacheResult.status}`)
-          this.stats.cacheHits++
-          // C10.FR.03, C12.FR.05: non-Accepted cached tokens trigger re-auth unless DisablePostAuthorize
-          if (this.shouldTriggerPostAuthorize(cacheResult, config)) {
-            logger.debug(
-              `${moduleName}: Cached token non-Accepted (${cacheResult.status}), deferring to remote auth`
-            )
-            return undefined
-          }
-          return enhanceAuthResult(cacheResult, AuthenticationMethod.CACHE, this.name, startTime)
-        }
+      const cache = this.resolveFromAuthCache(request, config, startTime)
+      if (cache.kind === 'deferred') {
+        return undefined
+      }
+      if (cache.kind === 'resolved') {
+        return cache.result
       }
 
-      // 3. Apply offline fallback behavior
-      if (config.offlineAuthorizationEnabled && request.allowOffline) {
-        const offlineResult = this.handleOfflineFallback(request, config)
-        if (offlineResult) {
-          logger.debug(`${moduleName}: Offline fallback: ${offlineResult.status}`)
-          this.stats.offlineDecisions++
-          return enhanceAuthResult(
-            offlineResult,
-            AuthenticationMethod.OFFLINE_FALLBACK,
-            this.name,
-            startTime
-          )
-        }
+      const offline = this.resolveFromOfflineFallback(request, config, startTime)
+      if (offline.kind === 'resolved') {
+        return offline.result
       }
 
       logger.debug(
@@ -499,6 +469,112 @@ export class LocalAuthStrategy implements AuthStrategy {
       default:
         logger.warn(`${moduleName}: Unknown entry status: ${status}, defaulting to INVALID`)
         return AuthResultStatus.INVALID
+    }
+  }
+
+  /**
+   * Resolve authorization from the authorization cache
+   * @param request - Authorization request with identifier and context
+   * @param config - Authentication configuration controlling cache behavior
+   * @param startTime - Authentication start timestamp in milliseconds
+   * @returns Cache source resolution: absent, deferred to remote auth, or resolved
+   */
+  private resolveFromAuthCache (
+    request: AuthRequest,
+    config: AuthConfiguration,
+    startTime: number
+  ): LocalAuthorizationResolution {
+    if (!config.authorizationCacheEnabled || !this.authCache) {
+      return { kind: 'absent' }
+    }
+
+    const cacheResult = this.checkAuthCache(request, config)
+    if (!cacheResult) {
+      return { kind: 'absent' }
+    }
+
+    logger.debug(`${moduleName}: Found in cache: ${cacheResult.status}`)
+    this.stats.cacheHits++
+    // C10.FR.03, C12.FR.05: non-Accepted cached tokens trigger re-auth unless DisablePostAuthorize
+    if (this.shouldTriggerPostAuthorize(cacheResult, config)) {
+      logger.debug(
+        `${moduleName}: Cached token non-Accepted (${cacheResult.status}), deferring to remote auth`
+      )
+      return { kind: 'deferred' }
+    }
+    return {
+      kind: 'resolved',
+      result: enhanceAuthResult(cacheResult, AuthenticationMethod.CACHE, this.name, startTime),
+    }
+  }
+
+  /**
+   * Resolve authorization from the local authorization list
+   * @param request - Authorization request with identifier and context
+   * @param config - Authentication configuration controlling local auth behavior
+   * @param startTime - Authentication start timestamp in milliseconds
+   * @returns Local list resolution: absent, deferred to remote auth, or resolved
+   */
+  private resolveFromLocalAuthList (
+    request: AuthRequest,
+    config: AuthConfiguration,
+    startTime: number
+  ): LocalAuthorizationResolution {
+    if (!config.localAuthListEnabled || !this.localAuthListManager) {
+      return { kind: 'absent' }
+    }
+
+    const localResult = this.checkLocalAuthList(request, config)
+    if (!localResult) {
+      return { kind: 'absent' }
+    }
+
+    logger.debug(`${moduleName}: Found in local auth list: ${localResult.status}`)
+    this.stats.localListHits++
+    // C14.FR.03: non-Accepted local list tokens trigger re-auth unless DisablePostAuthorize
+    if (this.shouldTriggerPostAuthorize(localResult, config)) {
+      logger.debug(
+        `${moduleName}: Local list token non-Accepted (${localResult.status}), deferring to remote auth`
+      )
+      return { kind: 'deferred' }
+    }
+    return {
+      kind: 'resolved',
+      result: enhanceAuthResult(localResult, AuthenticationMethod.LOCAL_LIST, this.name, startTime),
+    }
+  }
+
+  /**
+   * Resolve authorization from the offline fallback behavior
+   * @param request - Authorization request with identifier and context
+   * @param config - Authentication configuration controlling offline behavior
+   * @param startTime - Authentication start timestamp in milliseconds
+   * @returns Offline fallback resolution: absent, or resolved
+   */
+  private resolveFromOfflineFallback (
+    request: AuthRequest,
+    config: AuthConfiguration,
+    startTime: number
+  ): LocalAuthorizationResolution {
+    if (!config.offlineAuthorizationEnabled || !request.allowOffline) {
+      return { kind: 'absent' }
+    }
+
+    const offlineResult = this.handleOfflineFallback(request, config)
+    if (!offlineResult) {
+      return { kind: 'absent' }
+    }
+
+    logger.debug(`${moduleName}: Offline fallback: ${offlineResult.status}`)
+    this.stats.offlineDecisions++
+    return {
+      kind: 'resolved',
+      result: enhanceAuthResult(
+        offlineResult,
+        AuthenticationMethod.OFFLINE_FALLBACK,
+        this.name,
+        startTime
+      ),
     }
   }
 
