@@ -53,62 +53,53 @@ export abstract class OCPPResponseService {
     payload: ResType,
     requestPayload: ReqType
   ): Promise<void> {
-    if (
-      chargingStation.inAcceptedState() ||
-      ((chargingStation.inUnknownState() || chargingStation.inPendingState()) &&
-        commandName === this.bootNotificationRequestCommand) ||
-      (chargingStation.stationInfo?.ocppStrictCompliance === false &&
-        (chargingStation.inUnknownState() || chargingStation.inPendingState()))
-    ) {
-      if (
-        this.responseHandlers.has(commandName) &&
-        this.isRequestCommandSupported(chargingStation, commandName)
-      ) {
-        try {
-          this.validateResponsePayload(chargingStation, commandName, payload)
-          logger.debug(
-            `${chargingStation.logPrefix()} ${this.moduleName}.responseHandler: Handling '${commandName}' response`
-          )
-          const responseHandler = this.responseHandlers.get(commandName)
-          if (responseHandler == null) {
-            throw new OCPPError(
-              ErrorType.NOT_IMPLEMENTED,
-              `${commandName} response handler not found`,
-              commandName,
-              payload
-            )
-          }
-          if (isAsyncFunction(responseHandler)) {
-            await responseHandler(chargingStation, payload, requestPayload)
-          } else {
-            const _syncResult = responseHandler(chargingStation, payload, requestPayload)
-          }
-          logger.debug(
-            `${chargingStation.logPrefix()} ${this.moduleName}.responseHandler: '${commandName}' response processed successfully`
-          )
-        } catch (error) {
-          logger.error(
-            `${chargingStation.logPrefix()} ${this.moduleName}.responseHandler: Handle '${commandName}' response error:`,
-            error
-          )
-          throw error
-        }
-      } else {
-        // Throw exception
-        throw new OCPPError(
-          ErrorType.NOT_IMPLEMENTED,
-          `${commandName} is not implemented to handle response PDU ${JSONStringify(payload, 2)}`,
-          commandName,
-          payload
-        )
-      }
-    } else {
+    if (!this.isResponseAllowedInState(chargingStation, commandName)) {
       throw new OCPPError(
         ErrorType.SECURITY_ERROR,
         `${commandName} cannot be issued to handle response PDU ${JSONStringify(payload, 2)} while the charging station is not registered on the ${this.csmsName}`,
         commandName,
         payload
       )
+    }
+    if (
+      !this.responseHandlers.has(commandName) ||
+      !this.isRequestCommandSupported(chargingStation, commandName)
+    ) {
+      throw new OCPPError(
+        ErrorType.NOT_IMPLEMENTED,
+        `${commandName} is not implemented to handle response PDU ${JSONStringify(payload, 2)}`,
+        commandName,
+        payload
+      )
+    }
+    try {
+      this.validateResponsePayload(chargingStation, commandName, payload)
+      logger.debug(
+        `${chargingStation.logPrefix()} ${this.moduleName}.responseHandler: Handling '${commandName}' response`
+      )
+      const responseHandler = this.responseHandlers.get(commandName)
+      if (responseHandler == null) {
+        throw new OCPPError(
+          ErrorType.NOT_IMPLEMENTED,
+          `${commandName} response handler not found`,
+          commandName,
+          payload
+        )
+      }
+      if (isAsyncFunction(responseHandler)) {
+        await responseHandler(chargingStation, payload, requestPayload)
+      } else {
+        const _syncResult = responseHandler(chargingStation, payload, requestPayload)
+      }
+      logger.debug(
+        `${chargingStation.logPrefix()} ${this.moduleName}.responseHandler: '${commandName}' response processed successfully`
+      )
+    } catch (error) {
+      logger.error(
+        `${chargingStation.logPrefix()} ${this.moduleName}.responseHandler: Handle '${commandName}' response error:`,
+        error
+      )
+      throw error
     }
   }
 
@@ -153,6 +144,19 @@ export abstract class OCPPResponseService {
       payload,
       this.payloadValidatorFunctions.get(commandName),
       'response'
+    )
+  }
+
+  private isResponseAllowedInState (
+    chargingStation: ChargingStation,
+    commandName: RequestCommand
+  ): boolean {
+    return (
+      chargingStation.inAcceptedState() ||
+      ((chargingStation.inUnknownState() || chargingStation.inPendingState()) &&
+        commandName === this.bootNotificationRequestCommand) ||
+      (chargingStation.stationInfo?.ocppStrictCompliance === false &&
+        (chargingStation.inUnknownState() || chargingStation.inPendingState()))
     )
   }
 }
