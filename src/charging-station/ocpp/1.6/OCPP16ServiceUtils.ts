@@ -1009,22 +1009,11 @@ export class OCPP16ServiceUtils {
     cp.chargingSchedule.startSchedule = convertToDate(cp.chargingSchedule.startSchedule)
     cp.validFrom = convertToDate(cp.validFrom)
     cp.validTo = convertToDate(cp.validTo)
-    let cpReplaced = false
-    if (isNotEmptyArray(chargingStation.getConnectorStatus(connectorId)?.chargingProfiles)) {
-      const connectorStatus = chargingStation.getConnectorStatus(connectorId)
-      for (const [index, chargingProfile] of (connectorStatus?.chargingProfiles ?? []).entries()) {
-        if (
-          chargingProfile.chargingProfileId === cp.chargingProfileId ||
-          (chargingProfile.stackLevel === cp.stackLevel &&
-            chargingProfile.chargingProfilePurpose === cp.chargingProfilePurpose)
-        ) {
-          if (connectorStatus?.chargingProfiles != null) {
-            connectorStatus.chargingProfiles[index] = cp
-          }
-          cpReplaced = true
-        }
-      }
-    }
+    const cpReplaced = OCPP16ServiceUtils.replaceMatchingChargingProfile(
+      chargingStation,
+      connectorId,
+      cp
+    )
     !cpReplaced && chargingStation.getConnectorStatus(connectorId)?.chargingProfiles?.push(cp)
   }
 
@@ -2295,5 +2284,37 @@ export class OCPP16ServiceUtils {
         }
       }),
     }))
+  }
+
+  /**
+   * Replaces the charging profile matching the given profile on a connector.
+   * @param chargingStation - Target charging station
+   * @param connectorId - Connector identifier holding the charging profiles
+   * @param cp - Charging profile to replace or retain
+   * @returns Whether a matching profile was replaced
+   */
+  private static replaceMatchingChargingProfile (
+    chargingStation: ChargingStation,
+    connectorId: number,
+    cp: OCPP16ChargingProfile
+  ): boolean {
+    if (!isNotEmptyArray(chargingStation.getConnectorStatus(connectorId)?.chargingProfiles)) {
+      return false
+    }
+    const connectorStatus = chargingStation.getConnectorStatus(connectorId)
+    let cpReplaced = false
+    for (const [index, chargingProfile] of (connectorStatus?.chargingProfiles ?? []).entries()) {
+      if (
+        chargingProfile.chargingProfileId === cp.chargingProfileId ||
+        (chargingProfile.stackLevel === cp.stackLevel &&
+          chargingProfile.chargingProfilePurpose === cp.chargingProfilePurpose)
+      ) {
+        if (connectorStatus?.chargingProfiles != null) {
+          connectorStatus.chargingProfiles[index] = cp
+        }
+        cpReplaced = true
+      }
+    }
+    return cpReplaced
   }
 }
