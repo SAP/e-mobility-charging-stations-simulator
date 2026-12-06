@@ -1825,7 +1825,7 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
       return OCPP16Constants.OCPP_RESERVATION_RESPONSE_REJECTED
     }
     commandPayload.expiryDate = convertToDate(commandPayload.expiryDate) ?? new Date()
-    const { connectorId, idTag, reservationId } = commandPayload
+    const { connectorId, idTag } = commandPayload
     if (!chargingStation.hasConnector(connectorId)) {
       logger.warn(
         `${chargingStation.logPrefix()} ${moduleName}.handleRequestReserveNow: Trying to reserve a non-existent connector id ${connectorId.toString()}`
@@ -1849,7 +1849,6 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
       return OCPP16Constants.OCPP_RESERVATION_RESPONSE_REJECTED
     }
     resetAuthorizeConnectorStatus(connectorStatus)
-    let response: OCPP16ReserveNowResponse
     try {
       await removeExpiredReservations(chargingStation, () =>
         this.isIncomingRequestDeliveryCurrent(chargingStation)
@@ -1857,45 +1856,7 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
       if (!this.isIncomingRequestDeliveryCurrent(chargingStation)) {
         return OCPP16Constants.OCPP_RESERVATION_RESPONSE_REJECTED
       }
-      switch (connectorStatus.status) {
-        case OCPP16ChargePointStatus.Charging:
-        case OCPP16ChargePointStatus.Finishing:
-        case OCPP16ChargePointStatus.Preparing:
-        case OCPP16ChargePointStatus.SuspendedEV:
-        case OCPP16ChargePointStatus.SuspendedEVSE:
-          response = OCPP16Constants.OCPP_RESERVATION_RESPONSE_OCCUPIED
-          break
-        case OCPP16ChargePointStatus.Faulted:
-          response = OCPP16Constants.OCPP_RESERVATION_RESPONSE_FAULTED
-          break
-        case OCPP16ChargePointStatus.Unavailable:
-          response = OCPP16Constants.OCPP_RESERVATION_RESPONSE_UNAVAILABLE
-          break
-        case OCPP16ChargePointStatus.Reserved:
-          if (!chargingStation.isConnectorReservable(reservationId, idTag, connectorId)) {
-            response = OCPP16Constants.OCPP_RESERVATION_RESPONSE_OCCUPIED
-            break
-          }
-        // eslint-disable-next-line no-fallthrough -- intentional fall-through when the connector-scoped reservability check passes: continue to the connector-agnostic check
-        default:
-          if (!chargingStation.isConnectorReservable(reservationId, idTag)) {
-            response = OCPP16Constants.OCPP_RESERVATION_RESPONSE_OCCUPIED
-            break
-          }
-          if (!this.isIncomingRequestDeliveryCurrent(chargingStation)) {
-            return OCPP16Constants.OCPP_RESERVATION_RESPONSE_REJECTED
-          }
-          await chargingStation.addReservation(
-            {
-              id: commandPayload.reservationId,
-              ...commandPayload,
-            },
-            () => this.isIncomingRequestDeliveryCurrent(chargingStation)
-          )
-          response = OCPP16Constants.OCPP_RESERVATION_RESPONSE_ACCEPTED
-          break
-      }
-      return response
+      return await this.resolveReserveNowResponse(chargingStation, commandPayload, connectorStatus)
     } catch (error) {
       const errorConnectorStatus = chargingStation.getConnectorStatus(connectorId)
       if (errorConnectorStatus != null) {
@@ -2442,6 +2403,61 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     if (stationState != null && isEmpty(stationState.triggeredMeterValueTargets)) {
       delete stationState.triggeredMeterValueTargets
     }
+  }
+
+  /**
+   * Resolves the ReserveNow response from the connector status, adding the reservation when the connector is reservable
+   * @param chargingStation - The charging station instance processing the request
+   * @param commandPayload - ReserveNow request payload
+   * @param connectorStatus - Status of the connector being reserved
+   * @returns OCPP response indicating the reservation outcome
+   */
+  private async resolveReserveNowResponse (
+    chargingStation: ChargingStation,
+    commandPayload: OCPP16ReserveNowRequest,
+    connectorStatus: ConnectorStatus
+  ): Promise<OCPP16ReserveNowResponse> {
+    const { connectorId, idTag, reservationId } = commandPayload
+    let response: OCPP16ReserveNowResponse
+    switch (connectorStatus.status) {
+      case OCPP16ChargePointStatus.Charging:
+      case OCPP16ChargePointStatus.Finishing:
+      case OCPP16ChargePointStatus.Preparing:
+      case OCPP16ChargePointStatus.SuspendedEV:
+      case OCPP16ChargePointStatus.SuspendedEVSE:
+        response = OCPP16Constants.OCPP_RESERVATION_RESPONSE_OCCUPIED
+        break
+      case OCPP16ChargePointStatus.Faulted:
+        response = OCPP16Constants.OCPP_RESERVATION_RESPONSE_FAULTED
+        break
+      case OCPP16ChargePointStatus.Unavailable:
+        response = OCPP16Constants.OCPP_RESERVATION_RESPONSE_UNAVAILABLE
+        break
+      case OCPP16ChargePointStatus.Reserved:
+        if (!chargingStation.isConnectorReservable(reservationId, idTag, connectorId)) {
+          response = OCPP16Constants.OCPP_RESERVATION_RESPONSE_OCCUPIED
+          break
+        }
+      // eslint-disable-next-line no-fallthrough -- intentional fall-through when the connector-scoped reservability check passes: continue to the connector-agnostic check
+      default:
+        if (!chargingStation.isConnectorReservable(reservationId, idTag)) {
+          response = OCPP16Constants.OCPP_RESERVATION_RESPONSE_OCCUPIED
+          break
+        }
+        if (!this.isIncomingRequestDeliveryCurrent(chargingStation)) {
+          return OCPP16Constants.OCPP_RESERVATION_RESPONSE_REJECTED
+        }
+        await chargingStation.addReservation(
+          {
+            id: commandPayload.reservationId,
+            ...commandPayload,
+          },
+          () => this.isIncomingRequestDeliveryCurrent(chargingStation)
+        )
+        response = OCPP16Constants.OCPP_RESERVATION_RESPONSE_ACCEPTED
+        break
+    }
+    return response
   }
 
   /**
