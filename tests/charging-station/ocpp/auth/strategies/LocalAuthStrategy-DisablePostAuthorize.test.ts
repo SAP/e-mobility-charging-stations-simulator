@@ -82,6 +82,35 @@ await describe('LocalAuthStrategy - DisablePostAuthorize', async () => {
       // Assert - undefined signals orchestrator should try remote strategy
       assert.strictEqual(result, undefined)
     })
+
+    await it('should defer to remote auth without applying offline fallback when cached token is non-Accepted', () => {
+      // Arrange
+      const blockedResult = createMockAuthorizationResult({
+        method: AuthenticationMethod.CACHE,
+        status: AuthResultStatus.BLOCKED,
+      })
+      const mockAuthCache = createMockAuthCache({
+        get: () => blockedResult,
+      })
+      strategy = new LocalAuthStrategy(undefined, mockAuthCache)
+      const config = createTestAuthConfig({
+        allowOfflineTxForUnknownId: true,
+        authorizationCacheEnabled: true,
+        disablePostAuthorize: false,
+        offlineAuthorizationEnabled: true,
+      })
+      strategy.initialize(config)
+      const request = createMockAuthRequest({
+        allowOffline: true,
+        identifier: createMockIdentifier('BLOCKED-TAG', IdentifierType.ISO14443),
+      })
+
+      // Act
+      const result = strategy.authenticate(request, config)
+
+      // Assert - undefined signals orchestrator should try remote strategy (C10.FR.03)
+      assert.strictEqual(result, undefined)
+    })
   })
 
   await describe('C14.FR.03 - local list post-authorize', async () => {
@@ -107,6 +136,39 @@ await describe('LocalAuthStrategy - DisablePostAuthorize', async () => {
       assert.notStrictEqual(result, undefined)
       assert.strictEqual(result?.status, AuthResultStatus.BLOCKED)
       assert.strictEqual(result.method, AuthenticationMethod.LOCAL_LIST)
+    })
+
+    await it('should defer to remote auth without consulting cache when local list token is non-Accepted', () => {
+      // Arrange
+      const localListManager = createMockLocalAuthListManager({
+        getEntry: () => ({
+          identifier: 'BLOCKED-TAG',
+          status: 'Blocked',
+        }),
+      })
+      const acceptedResult = createMockAuthorizationResult({
+        method: AuthenticationMethod.CACHE,
+        status: AuthResultStatus.ACCEPTED,
+      })
+      const mockAuthCache = createMockAuthCache({
+        get: () => acceptedResult,
+      })
+      strategy = new LocalAuthStrategy(localListManager, mockAuthCache)
+      const config = createTestAuthConfig({
+        authorizationCacheEnabled: true,
+        disablePostAuthorize: false,
+        localAuthListEnabled: true,
+      })
+      strategy.initialize(config)
+      const request = createMockAuthRequest({
+        identifier: createMockIdentifier('BLOCKED-TAG', IdentifierType.ISO14443),
+      })
+
+      // Act
+      const result = strategy.authenticate(request, config)
+
+      // Assert - undefined signals orchestrator should try remote strategy (C14.FR.03)
+      assert.strictEqual(result, undefined)
     })
   })
 
