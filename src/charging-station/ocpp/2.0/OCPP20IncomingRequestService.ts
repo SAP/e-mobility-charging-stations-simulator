@@ -2241,10 +2241,7 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       }
     }
 
-    const chainSizeRejection = this.validateCertificateChainSize(
-      chargingStation,
-      certificateChain
-    )
+    const chainSizeRejection = this.validateCertificateChainSize(chargingStation, certificateChain)
     if (chainSizeRejection != null) {
       return chainSizeRejection
     }
