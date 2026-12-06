@@ -2308,12 +2308,9 @@ export class ChargingStation extends EventEmitter {
     )
   }
 
-  private async drainTransactionEventQueueSaves (
-    owner: object
-  ): Promise<TransactionEventQueueSaveOutcome> {
-    const lifecycleSignal = this.lifecycleAbortSignal
-    const generationIsCurrent = (): boolean =>
-      this.lifecycleAbortSignal === lifecycleSignal && !this.persistenceDiscarded
+  private async drainTransactionEventQueueSaveLoop (
+    generationIsCurrent: () => boolean
+  ): Promise<Error | undefined> {
     let saveError: Error | undefined
     while (this.transactionEventQueueSaveDirty && generationIsCurrent()) {
       if (!this.transactionEventQueueSaveImmediate) {
@@ -2345,6 +2342,19 @@ export class ChargingStation extends EventEmitter {
       ChargingStation.prototype.resolveTransactionEventQueueSaveWaiters.call(this, savedVersion)
       if (!generationIsCurrent()) break
     }
+    return saveError
+  }
+
+  private async drainTransactionEventQueueSaves (
+    owner: object
+  ): Promise<TransactionEventQueueSaveOutcome> {
+    const lifecycleSignal = this.lifecycleAbortSignal
+    const generationIsCurrent = (): boolean =>
+      this.lifecycleAbortSignal === lifecycleSignal && !this.persistenceDiscarded
+    let saveError = await ChargingStation.prototype.drainTransactionEventQueueSaveLoop.call(
+      this,
+      generationIsCurrent
+    )
     if (!generationIsCurrent() && !this.persistenceDiscarded) {
       this.transactionEventQueueSaveDirty = true
       saveError ??= new TransactionEventQueuePersistenceSupersededError(
