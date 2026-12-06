@@ -3749,50 +3749,13 @@ export class OCPP20ServiceUtils {
       ) {
         continue
       }
-      const transactionId = connectorStatus.transactionId
-      if (transactionId == null) continue
-      const persistedEnergy = connectorStatus.transactionEnergyActiveImportRegisterValue
-      const persistedEnergyWh =
-        typeof persistedEnergy === 'number' &&
-        Number.isFinite(persistedEnergy) &&
-        persistedEnergy >= 0
-          ? persistedEnergy
-          : 0
-      connectorStatus.transactionEnergyActiveImportRegisterValue = persistedEnergyWh
-      const restoredSession =
-        chargingStation.getCoherentSession(transactionId) ??
-        chargingStation.createCoherentSession(transactionId, connectorId, evseId)
-      if (restoredSession != null) {
-        restoredSession.socPercent = Math.min(
-          Constants.SOC_MAXIMUM_PERCENT,
-          Math.max(
-            0,
-            restoredSession.socPercent +
-              (persistedEnergyWh / restoredSession.profile.batteryCapacityWh) *
-                Constants.SOC_MAXIMUM_PERCENT
-          )
-        )
-      }
-      connectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt = resumedAt
-      if (evseId != null && chargingStation.stationInfo?.meteringPerTransaction !== true) {
-        const evseStatus = chargingStation.getEvseStatus(evseId)
-        if (evseStatus != null) {
-          evseStatus.energyActiveImportRegisterLastUpdatedAt = resumedAt
-        }
-      }
-      OCPP20ServiceUtils.startUpdatedMeterValues(
+      OCPP20ServiceUtils.resumeConnectorTransactionMeterValues(
         chargingStation,
         connectorId,
-        OCPP20ServiceUtils.getTxUpdatedInterval(chargingStation),
-        evseId
+        connectorStatus,
+        evseId,
+        resumedAt
       )
-      OCPP20ServiceUtils.startEndedMeterValues(
-        chargingStation,
-        connectorId,
-        OCPP20ServiceUtils.getTxEndedInterval(chargingStation),
-        evseId
-      )
-      delete connectorStatus.transactionRestored
     }
   }
 
@@ -5677,6 +5640,59 @@ export class OCPP20ServiceUtils {
     }
     chargingStation.saveTransactionEventQueues()
     return true
+  }
+
+  private static resumeConnectorTransactionMeterValues (
+    chargingStation: ChargingStation,
+    connectorId: number,
+    connectorStatus: ConnectorStatus,
+    evseId: number | undefined,
+    resumedAt: Date
+  ): void {
+    const transactionId = connectorStatus.transactionId
+    if (transactionId == null) return
+    const persistedEnergy = connectorStatus.transactionEnergyActiveImportRegisterValue
+    const persistedEnergyWh =
+      typeof persistedEnergy === 'number' &&
+      Number.isFinite(persistedEnergy) &&
+      persistedEnergy >= 0
+        ? persistedEnergy
+        : 0
+    connectorStatus.transactionEnergyActiveImportRegisterValue = persistedEnergyWh
+    const restoredSession =
+      chargingStation.getCoherentSession(transactionId) ??
+      chargingStation.createCoherentSession(transactionId, connectorId, evseId)
+    if (restoredSession != null) {
+      restoredSession.socPercent = Math.min(
+        Constants.SOC_MAXIMUM_PERCENT,
+        Math.max(
+          0,
+          restoredSession.socPercent +
+            (persistedEnergyWh / restoredSession.profile.batteryCapacityWh) *
+              Constants.SOC_MAXIMUM_PERCENT
+        )
+      )
+    }
+    connectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt = resumedAt
+    if (evseId != null && chargingStation.stationInfo?.meteringPerTransaction !== true) {
+      const evseStatus = chargingStation.getEvseStatus(evseId)
+      if (evseStatus != null) {
+        evseStatus.energyActiveImportRegisterLastUpdatedAt = resumedAt
+      }
+    }
+    OCPP20ServiceUtils.startUpdatedMeterValues(
+      chargingStation,
+      connectorId,
+      OCPP20ServiceUtils.getTxUpdatedInterval(chargingStation),
+      evseId
+    )
+    OCPP20ServiceUtils.startEndedMeterValues(
+      chargingStation,
+      connectorId,
+      OCPP20ServiceUtils.getTxEndedInterval(chargingStation),
+      evseId
+    )
+    delete connectorStatus.transactionRestored
   }
 
   private static async rollbackDefinitelyUnsentTransactionEvent (
