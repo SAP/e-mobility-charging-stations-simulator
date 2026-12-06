@@ -6,6 +6,7 @@ import {
   type ChargingStation,
   clearTransactionEventQueueInFlight,
   enqueueBoundedTransactionEvent,
+  type EnqueuedTransactionEventQueue,
   getConfigurationKey,
   getMutableSignedMeterValue,
   getRawSignedMeterValuePublicKey,
@@ -4627,6 +4628,46 @@ export class OCPP20ServiceUtils {
     }
   }
 
+  /**
+   * Builds a queued TransactionEvent record from the connector energy state and
+   * the request payload.
+   * @param connectorStatus - Connector owning the transaction queue
+   * @param request - TransactionEvent request payload
+   * @param meterValuePredecessorsPending - Keep the queued update pending until its predecessors drain
+   * @param ownerConnectorId - Connector id of the queue owner
+   * @param ownerEvseId - EVSE id of the queue owner
+   * @returns The queued event record
+   */
+  private static buildQueuedTransactionEvent (
+    connectorStatus: ConnectorStatus,
+    request: OCPP20TransactionEventRequest,
+    meterValuePredecessorsPending: boolean,
+    ownerConnectorId: number,
+    ownerEvseId: number
+  ): QueuedTransactionEvent {
+    return {
+      deliveryAttempted: false,
+      ownerConnectorId,
+      ownerEvseId,
+      ...(meterValuePredecessorsPending && { meterValuePredecessorsPending: true }),
+      request,
+      seqNo: request.seqNo,
+      timestamp: new Date(),
+      ...buildPersistentTransactionEnergyIntervalState(
+        connectorStatus.transactionEnergyActiveImportIntervalBaselines
+      ),
+      ...(getTransactionIntervalConsumptions(request.meterValue) != null && {
+        transactionEnergyActiveImportIntervalConsumption: getTransactionIntervalConsumptions(
+          request.meterValue
+        ),
+      }),
+      ...(connectorStatus.transactionEnergyActiveImportRegisterValue != null && {
+        transactionEnergyActiveImportRegisterValue:
+          connectorStatus.transactionEnergyActiveImportRegisterValue,
+      }),
+    }
+  }
+
   private static buildTransactionEndedMeterValues (
     chargingStation: ChargingStation,
     connectorId: number,
@@ -5183,27 +5224,13 @@ export class OCPP20ServiceUtils {
     } = options
     if (markOffline) request.offline = true
     const isUpdatedEvent = request.eventType === OCPP20TransactionEventEnumType.Updated
-    const queuedEvent: QueuedTransactionEvent = {
-      deliveryAttempted: false,
-      ownerConnectorId,
-      ownerEvseId,
-      ...(meterValuePredecessorsPending && { meterValuePredecessorsPending: true }),
+    const queuedEvent = OCPP20ServiceUtils.buildQueuedTransactionEvent(
+      connectorStatus,
       request,
-      seqNo: request.seqNo,
-      timestamp: new Date(),
-      ...buildPersistentTransactionEnergyIntervalState(
-        connectorStatus.transactionEnergyActiveImportIntervalBaselines
-      ),
-      ...(getTransactionIntervalConsumptions(request.meterValue) != null && {
-        transactionEnergyActiveImportIntervalConsumption: getTransactionIntervalConsumptions(
-          request.meterValue
-        ),
-      }),
-      ...(connectorStatus.transactionEnergyActiveImportRegisterValue != null && {
-        transactionEnergyActiveImportRegisterValue:
-          connectorStatus.transactionEnergyActiveImportRegisterValue,
-      }),
-    }
+      meterValuePredecessorsPending,
+      ownerConnectorId,
+      ownerEvseId
+    )
     const result = enqueueBoundedTransactionEvent(connectorStatus, queuedEvent)
     if (!result.inserted) {
       if (isUpdatedEvent) {
@@ -5219,17 +5246,11 @@ export class OCPP20ServiceUtils {
       if (result.capacityRejected === true) throw new TransactionEventQueueCapacityError()
       return undefined
     }
-    if (
-      (isNotEmptyArray(result.removedEvents) || result.overLimit) &&
-      !OCPP20ServiceUtils.saturatedTransactionEventQueues.has(connectorStatus)
-    ) {
-      OCPP20ServiceUtils.saturatedTransactionEventQueues.add(connectorStatus)
-      logger.error(
-        `${chargingStation.logPrefix()} ${moduleName}.enqueueTransactionEvent: TransactionEvent queue reached its compaction target; ${result.overLimit ? 'retaining required lifecycle records above the target' : 'decimating intermediate updates or Ended meter data'}`
-      )
-    } else if (!result.overLimit && !isNotEmptyArray(result.removedEvents)) {
-      OCPP20ServiceUtils.saturatedTransactionEventQueues.delete(connectorStatus)
-    }
+    OCPP20ServiceUtils.trackTransactionEventQueueSaturation(
+      chargingStation,
+      connectorStatus,
+      result
+    )
     for (const removedEvent of result.removedEvents) {
       OCPP20ServiceUtils.settleQueuedTransactionMeterValueDelivery(removedEvent, true)
     }
@@ -7193,6 +7214,30 @@ export class OCPP20ServiceUtils {
     }
 
     return response
+  }
+
+  /**
+   * Tracks the saturation state of a TransactionEvent queue after an enqueue.
+   * @param chargingStation - Target charging station
+   * @param connectorStatus - Connector owning the transaction queue
+   * @param result - Bounded enqueue result for the connector queue
+   */
+  private static trackTransactionEventQueueSaturation (
+    chargingStation: ChargingStation,
+    connectorStatus: ConnectorStatus,
+    result: EnqueuedTransactionEventQueue
+  ): void {
+    if (
+      (isNotEmptyArray(result.removedEvents) || result.overLimit) &&
+      !OCPP20ServiceUtils.saturatedTransactionEventQueues.has(connectorStatus)
+    ) {
+      OCPP20ServiceUtils.saturatedTransactionEventQueues.add(connectorStatus)
+      logger.error(
+        `${chargingStation.logPrefix()} ${moduleName}.trackTransactionEventQueueSaturation: TransactionEvent queue reached its compaction target; ${result.overLimit ? 'retaining required lifecycle records above the target' : 'decimating intermediate updates or Ended meter data'}`
+      )
+    } else if (!result.overLimit && !isNotEmptyArray(result.removedEvents)) {
+      OCPP20ServiceUtils.saturatedTransactionEventQueues.delete(connectorStatus)
+    }
   }
 
   /**
