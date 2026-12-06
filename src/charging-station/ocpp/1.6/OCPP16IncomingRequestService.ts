@@ -1718,29 +1718,15 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     chargingStation: ChargingStation,
     commandPayload: RemoteStartTransactionRequest
   ): Promise<GenericResponse> {
+    this.selectRemoteStartTransactionConnector(chargingStation, commandPayload)
     if (commandPayload.connectorId == null) {
-      for (const { connectorId, connectorStatus } of chargingStation.iterateConnectors(true)) {
-        const isReservedForOther =
-          connectorStatus.status === OCPP16ChargePointStatus.Reserved &&
-          !OCPP16ServiceUtils.hasReservation(chargingStation, connectorId, commandPayload.idTag)
-        if (
-          chargingStation.isConnectorAvailable(connectorId) &&
-          connectorStatus.transactionStarted === false &&
-          !isReservedForOther
-        ) {
-          commandPayload.connectorId = connectorId
-          break
-        }
-      }
-      if (commandPayload.connectorId == null) {
-        logger.debug(
-          `${chargingStation.logPrefix()} ${moduleName}.handleRequestRemoteStartTransaction: Remote start transaction REJECTED on ${
-            // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-            chargingStation.stationInfo?.chargingStationId
-          }, idTag '${truncateId(commandPayload.idTag)}': no available connector found`
-        )
-        return OCPP16Constants.OCPP_RESPONSE_REJECTED
-      }
+      logger.debug(
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestRemoteStartTransaction: Remote start transaction REJECTED on ${
+          // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
+          chargingStation.stationInfo?.chargingStationId
+        }, idTag '${truncateId(commandPayload.idTag)}': no available connector found`
+      )
+      return OCPP16Constants.OCPP_RESPONSE_REJECTED
     }
     const { chargingProfile, connectorId: transactionConnectorId, idTag } = commandPayload
     if (!chargingStation.hasConnector(transactionConnectorId)) {
@@ -2455,6 +2441,34 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     stationState?.triggeredMeterValueTargets?.delete(target)
     if (stationState != null && isEmpty(stationState.triggeredMeterValueTargets)) {
       delete stationState.triggeredMeterValueTargets
+    }
+  }
+
+  /**
+   * Assigns the connector on which a RemoteStartTransaction request starts to the
+   * request payload, falling back to the first available connector when none is specified.
+   * @param chargingStation - Target charging station
+   * @param commandPayload - RemoteStartTransaction request payload, mutated with the selected connector
+   */
+  private selectRemoteStartTransactionConnector (
+    chargingStation: ChargingStation,
+    commandPayload: RemoteStartTransactionRequest
+  ): void {
+    if (commandPayload.connectorId != null) {
+      return
+    }
+    for (const { connectorId, connectorStatus } of chargingStation.iterateConnectors(true)) {
+      const isReservedForOther =
+        connectorStatus.status === OCPP16ChargePointStatus.Reserved &&
+        !OCPP16ServiceUtils.hasReservation(chargingStation, connectorId, commandPayload.idTag)
+      if (
+        chargingStation.isConnectorAvailable(connectorId) &&
+        connectorStatus.transactionStarted === false &&
+        !isReservedForOther
+      ) {
+        commandPayload.connectorId = connectorId
+        return
+      }
     }
   }
 
