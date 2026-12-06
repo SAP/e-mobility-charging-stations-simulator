@@ -235,6 +235,21 @@ const getConfigurationKeyIndex = (
   )
 }
 
+const applyConfigurationKeyOptions = (
+  configurationKey: ConfigurationKey,
+  options: ConfigurationKeyOptions
+): void => {
+  if (options.reboot != null && configurationKey.reboot !== options.reboot) {
+    configurationKey.reboot = options.reboot
+  }
+  if (options.readonly != null && configurationKey.readonly !== options.readonly) {
+    configurationKey.readonly = options.readonly
+  }
+  if (options.visible != null && configurationKey.visible !== options.visible) {
+    configurationKey.visible = options.visible
+  }
+}
+
 export const addConfigurationKey = (
   chargingStation: ChargingStation,
   key: ConfigurationKeyType,
@@ -264,18 +279,10 @@ export const addConfigurationKey = (
       }
     } else {
       const configurationKey = chargingStation.ocppConfiguration.configurationKey[keyIndex]
-      if (options.reboot != null && configurationKey.reboot !== options.reboot) {
-        configurationKey.reboot = options.reboot
-      }
-      if (options.readonly != null && configurationKey.readonly !== options.readonly) {
-        configurationKey.readonly = options.readonly
-      }
-      if (options.visible != null && configurationKey.visible !== options.visible) {
-        configurationKey.visible = options.visible
-      }
+      applyConfigurationKeyOptions(configurationKey, options)
       logger.error(
         `${chargingStation.logPrefix()} Trying to add an already existing configuration key: %j`,
-        chargingStation.ocppConfiguration.configurationKey[keyIndex]
+        configurationKey
       )
       return
     }
