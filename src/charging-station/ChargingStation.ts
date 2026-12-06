@@ -3942,10 +3942,10 @@ export class ChargingStation extends EventEmitter {
   }
 
   /**
-   * Reads the charging station configuration file, caches the validated
-   * content and propagates its configuration hash.
-   * @returns The configuration, or undefined when the file content is
-   * invalid or its configuration hash is missing.
+   * Reads the charging station configuration file from disk, propagates its
+   * configuration hash and stores the configuration in the shared cache.
+   * @returns The configuration, or undefined when the file content is empty
+   * or its configuration hash is missing.
    */
   private readConfigurationFile (): ChargingStationConfiguration | undefined {
     const measureId = `${FileType.ChargingStationConfiguration} read`
