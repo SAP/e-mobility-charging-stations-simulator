@@ -140,6 +140,17 @@ const hasOcppTimestampYear = (timestamp: Date): boolean => {
   return year >= 0 && year <= 9999 && /^\d{4}-/.test(timestamp.toISOString())
 }
 
+const isLeapSecondBoundary = (instant: number): boolean => {
+  const precedingSecond = new Date(instant)
+  return (
+    precedingSecond.getUTCHours() === 23 &&
+    precedingSecond.getUTCMinutes() === 59 &&
+    precedingSecond.getUTCSeconds() === 59 &&
+    ((precedingSecond.getUTCMonth() === 5 && precedingSecond.getUTCDate() === 30) ||
+      (precedingSecond.getUTCMonth() === 11 && precedingSecond.getUTCDate() === 31))
+  )
+}
+
 const parseStopTransactionTimestamp = (timestamp: string): Date | undefined => {
   const match = RFC3339_TIMESTAMP_PATTERN.exec(timestamp)
   if (match == null) return undefined
@@ -180,16 +191,7 @@ const parseStopTransactionTimestamp = (timestamp: string): Date | undefined => {
   const precedingInstant = localTimestamp.getTime() - signedOffsetMinutes * 60_000
   if (!Number.isFinite(precedingInstant)) return undefined
 
-  if (second === 60) {
-    const precedingSecond = new Date(precedingInstant)
-    const isLeapSecondBoundary =
-      precedingSecond.getUTCHours() === 23 &&
-      precedingSecond.getUTCMinutes() === 59 &&
-      precedingSecond.getUTCSeconds() === 59 &&
-      ((precedingSecond.getUTCMonth() === 5 && precedingSecond.getUTCDate() === 30) ||
-        (precedingSecond.getUTCMonth() === 11 && precedingSecond.getUTCDate() === 31))
-    if (!isLeapSecondBoundary) return undefined
-  }
+  if (second === 60 && !isLeapSecondBoundary(precedingInstant)) return undefined
 
   const normalizedTimestamp = new Date(precedingInstant + (second === 60 ? 1000 : 0))
   return hasOcppTimestampYear(normalizedTimestamp) ? normalizedTimestamp : undefined
