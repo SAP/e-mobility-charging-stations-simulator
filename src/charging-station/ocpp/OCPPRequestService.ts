@@ -278,18 +278,11 @@ export abstract class OCPPRequestService {
     } = {}
   ): void {
     const cancellationError = new OCPPError(ErrorType.GENERIC_ERROR, message)
-    const previousCancellationState = this.outgoingCallCancellationStates.get(chargingStation)
-    const cancellationGeneration = (previousCancellationState?.generation ?? 0) + 1
-    this.outgoingCallCancellationStates.set(chargingStation, {
-      destructiveError: discardBufferedRequests
-        ? cancellationError
-        : previousCancellationState?.destructiveError,
-      destructiveGeneration: discardBufferedRequests
-        ? cancellationGeneration
-        : (previousCancellationState?.destructiveGeneration ?? 0),
-      generation: cancellationGeneration,
-      latestError: cancellationError,
-    })
+    this.updateOutgoingCallCancellationState(
+      chargingStation,
+      cancellationError,
+      discardBufferedRequests
+    )
     const detachedWaiters = this.cancelOutgoingCallWaiters(
       chargingStation,
       preserveRetainableWaiters
@@ -329,19 +322,13 @@ export abstract class OCPPRequestService {
       chargingStation.requests.delete(messageId)
       errorCallback(cancellationError, false)
     }
-    const preSendBufferedCalls = this.preSendBufferedCalls.get(chargingStation)
-    if (discardBufferedRequests) {
-      preSendBufferedCalls?.clear()
-      this.preSendBufferedCalls.delete(chargingStation)
-    } else {
-      const activeMessageId = this.outgoingCallGates.get(chargingStation)?.activeMessageId
-      if (!preserveRetainableWaiters && activeMessageId != null) {
-        preSendBufferedCalls?.get(activeMessageId)?.materialize(cancellationError)
-      }
-      for (const waiter of detachedWaiters) {
-        preSendBufferedCalls?.get(waiter.messageId)?.materialize(cancellationError)
-      }
-    }
+    this.materializePreSendBufferedCalls(
+      chargingStation,
+      detachedWaiters,
+      cancellationError,
+      discardBufferedRequests,
+      preserveRetainableWaiters
+    )
     for (const waiter of detachedWaiters) waiter.reject(cancellationError)
   }
 
@@ -1347,6 +1334,36 @@ export abstract class OCPPRequestService {
     return await operation.promise
   }
 
+  /**
+   * Materializes pre-send buffered CALLs detached by cancellation, or discards them on destructive stop.
+   * @param chargingStation - Station whose pre-send buffered CALLs are settled
+   * @param detachedWaiters - Waiters detached by cancelOutgoingCallWaiters
+   * @param cancellationError - Error delivered to materialized CALLs
+   * @param discardBufferedRequests - Whether deferred CALL frames are discarded
+   * @param preserveRetainableWaiters - Whether graceful-stop CALLs remain queued
+   */
+  private materializePreSendBufferedCalls (
+    chargingStation: ChargingStation,
+    detachedWaiters: OutgoingCallWaiter[],
+    cancellationError: OCPPError,
+    discardBufferedRequests: boolean,
+    preserveRetainableWaiters: boolean
+  ): void {
+    const preSendBufferedCalls = this.preSendBufferedCalls.get(chargingStation)
+    if (discardBufferedRequests) {
+      preSendBufferedCalls?.clear()
+      this.preSendBufferedCalls.delete(chargingStation)
+      return
+    }
+    const activeMessageId = this.outgoingCallGates.get(chargingStation)?.activeMessageId
+    if (!preserveRetainableWaiters && activeMessageId != null) {
+      preSendBufferedCalls?.get(activeMessageId)?.materialize(cancellationError)
+    }
+    for (const waiter of detachedWaiters) {
+      preSendBufferedCalls?.get(waiter.messageId)?.materialize(cancellationError)
+    }
+  }
+
   private registerPreSendBufferedCall (
     chargingStation: ChargingStation,
     messageId: string,
@@ -1399,5 +1416,30 @@ export abstract class OCPPRequestService {
     if (calls == null) return
     calls.delete(messageId)
     if (isEmpty(calls)) this.preSendBufferedCalls.delete(chargingStation)
+  }
+
+  /**
+   * Bumps the outgoing-call cancellation generation and records the error delivered to pending CALLs.
+   * @param chargingStation - Station whose cancellation state is updated
+   * @param cancellationError - Error delivered to pending callers
+   * @param discardBufferedRequests - Whether buffered requests are destructively discarded
+   */
+  private updateOutgoingCallCancellationState (
+    chargingStation: ChargingStation,
+    cancellationError: OCPPError,
+    discardBufferedRequests: boolean
+  ): void {
+    const previousCancellationState = this.outgoingCallCancellationStates.get(chargingStation)
+    const cancellationGeneration = (previousCancellationState?.generation ?? 0) + 1
+    this.outgoingCallCancellationStates.set(chargingStation, {
+      destructiveError: discardBufferedRequests
+        ? cancellationError
+        : previousCancellationState?.destructiveError,
+      destructiveGeneration: discardBufferedRequests
+        ? cancellationGeneration
+        : (previousCancellationState?.destructiveGeneration ?? 0),
+      generation: cancellationGeneration,
+      latestError: cancellationError,
+    })
   }
 }
