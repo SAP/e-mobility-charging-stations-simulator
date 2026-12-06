@@ -2241,31 +2241,12 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       }
     }
 
-    // A02.FR.16: Enforce MaxCertificateChainSize — reject if chain exceeds configured limit
-    const maxChainSizeKey = getConfigurationKey(
+    const chainSizeRejection = this.validateCertificateChainSize(
       chargingStation,
-      buildConfigKey(
-        OCPP20ComponentName.SecurityCtrlr,
-        OCPP20OptionalVariableName.MaxCertificateChainSize
-      )
+      certificateChain
     )
-    if (maxChainSizeKey?.value != null) {
-      const maxChainSize = convertToIntOrNaN(maxChainSizeKey.value)
-      if (!Number.isNaN(maxChainSize) && maxChainSize > 0) {
-        const chainByteSize = Buffer.byteLength(certificateChain, 'utf8')
-        if (chainByteSize > maxChainSize) {
-          logger.warn(
-            `${chargingStation.logPrefix()} ${moduleName}.handleRequestCertificateSigned: Certificate chain size ${chainByteSize.toString()} bytes exceeds ${OCPP20OptionalVariableName.MaxCertificateChainSize as string} ${maxChainSize.toString()} bytes`
-          )
-          return {
-            status: GenericStatus.Rejected,
-            statusInfo: {
-              additionalInfo: `Certificate chain size (${chainByteSize.toString()} bytes) exceeds ${OCPP20OptionalVariableName.MaxCertificateChainSize as string} (${maxChainSize.toString()} bytes)`,
-              reasonCode: ReasonCodeEnumType.InvalidCertificate,
-            },
-          }
-        }
-      }
+    if (chainSizeRejection != null) {
+      return chainSizeRejection
     }
 
     const x509Result = chargingStation.certificateManager.validateCertificateX509(certificateChain)
@@ -5275,6 +5256,45 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       transactionId,
       triggerReason: OCPP20TriggerReasonEnumType.Trigger,
     })
+  }
+
+  /**
+   * Enforces the MaxCertificateChainSize optional variable (A02.FR.16): rejects
+   * a certificate chain whose UTF-8 byte size exceeds the configured limit.
+   * @param chargingStation - The charging station instance processing the request
+   * @param certificateChain - Certificate chain to validate
+   * @returns A rejection response when the chain exceeds the configured limit, otherwise null
+   */
+  private validateCertificateChainSize (
+    chargingStation: ChargingStation,
+    certificateChain: string
+  ): null | OCPP20CertificateSignedResponse {
+    const maxChainSizeKey = getConfigurationKey(
+      chargingStation,
+      buildConfigKey(
+        OCPP20ComponentName.SecurityCtrlr,
+        OCPP20OptionalVariableName.MaxCertificateChainSize
+      )
+    )
+    if (maxChainSizeKey?.value != null) {
+      const maxChainSize = convertToIntOrNaN(maxChainSizeKey.value)
+      if (!Number.isNaN(maxChainSize) && maxChainSize > 0) {
+        const chainByteSize = Buffer.byteLength(certificateChain, 'utf8')
+        if (chainByteSize > maxChainSize) {
+          logger.warn(
+            `${chargingStation.logPrefix()} ${moduleName}.handleRequestCertificateSigned: Certificate chain size ${chainByteSize.toString()} bytes exceeds ${OCPP20OptionalVariableName.MaxCertificateChainSize as string} ${maxChainSize.toString()} bytes`
+          )
+          return {
+            status: GenericStatus.Rejected,
+            statusInfo: {
+              additionalInfo: `Certificate chain size (${chainByteSize.toString()} bytes) exceeds ${OCPP20OptionalVariableName.MaxCertificateChainSize as string} (${maxChainSize.toString()} bytes)`,
+              reasonCode: ReasonCodeEnumType.InvalidCertificate,
+            },
+          }
+        }
+      }
+    }
+    return null
   }
 
   private validateChargingProfile (
