@@ -2259,6 +2259,35 @@ export class ChargingStation extends EventEmitter {
     this.emitChargingStationEvent(ChargingStationEvents.added)
   }
 
+  /**
+   * Advances the firmware version by the configured upgrade step when a
+   * firmware installation is in progress and the version matches the
+   * configured firmware version pattern.
+   * @param stationInfo - The charging station info whose firmware version is advanced
+   */
+  private advanceFirmwareVersion (stationInfo: ChargingStationInfo): void {
+    if (
+      stationInfo.firmwareStatus === FirmwareStatus.Installing &&
+      isNotEmptyString(stationInfo.firmwareVersionPattern) &&
+      isNotEmptyString(stationInfo.firmwareVersion)
+    ) {
+      const patternGroup =
+        stationInfo.firmwareUpgrade?.versionUpgrade?.patternGroup ??
+        stationInfo.firmwareVersion.split('.').length
+      const match = new RegExp(stationInfo.firmwareVersionPattern)
+        .exec(stationInfo.firmwareVersion)
+        ?.slice(1, patternGroup + 1)
+      if (match != null) {
+        const patchLevelIndex = match.length - 1
+        match[patchLevelIndex] = (
+          convertToInt(match[patchLevelIndex]) +
+          (stationInfo.firmwareUpgrade?.versionUpgrade?.step ?? 1)
+        ).toString()
+        stationInfo.firmwareVersion = match.join('.')
+      }
+    }
+  }
+
   private clearIntervalFlushMessageBuffer (): void {
     if (this.flushMessageBufferSetInterval != null) {
       clearInterval(this.flushMessageBufferSetInterval)
@@ -2880,26 +2909,7 @@ export class ChargingStation extends EventEmitter {
     }
     this.stationInfo = this.getStationInfo(options)
     validateStationInfo(this)
-    if (
-      this.stationInfo.firmwareStatus === FirmwareStatus.Installing &&
-      isNotEmptyString(this.stationInfo.firmwareVersionPattern) &&
-      isNotEmptyString(this.stationInfo.firmwareVersion)
-    ) {
-      const patternGroup =
-        this.stationInfo.firmwareUpgrade?.versionUpgrade?.patternGroup ??
-        this.stationInfo.firmwareVersion.split('.').length
-      const match = new RegExp(this.stationInfo.firmwareVersionPattern)
-        .exec(this.stationInfo.firmwareVersion)
-        ?.slice(1, patternGroup + 1)
-      if (match != null) {
-        const patchLevelIndex = match.length - 1
-        match[patchLevelIndex] = (
-          convertToInt(match[patchLevelIndex]) +
-          (this.stationInfo.firmwareUpgrade?.versionUpgrade?.step ?? 1)
-        ).toString()
-        this.stationInfo.firmwareVersion = match.join('.')
-      }
-    }
+    this.advanceFirmwareVersion(this.stationInfo)
     this.saveStationInfo()
     // Warm up the coherent MeterValues manager on opt-in so
     // EV-profile-file warnings surface at startup, and reload profiles
