@@ -650,6 +650,12 @@ export class ChargingStation extends EventEmitter {
       this.messageQueue.push(message)
       this.bufferedMessageEntries.push(entry)
     }
+    ChargingStation.prototype.preemptInFlightCall.call(this, message)
+    this.setIntervalFlushMessageBuffer()
+    return true
+  }
+
+  private preemptInFlightCall (message: string): void {
     const inFlight = this.bufferedMessageInFlight
     if (inFlight?.isRequest === true && inFlight.waitingForCallGate && inFlight.messageId != null) {
       try {
@@ -675,8 +681,6 @@ export class ChargingStation extends EventEmitter {
         // Malformed frames are discarded by the normal buffered replay path.
       }
     }
-    this.setIntervalFlushMessageBuffer()
-    return true
   }
 
   /**
