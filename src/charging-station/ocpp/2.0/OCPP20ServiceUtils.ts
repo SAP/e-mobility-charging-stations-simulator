@@ -881,20 +881,13 @@ const clockAlignedSampleIdentity = (sampledValue: OCPP20SampledValue): string =>
     sampledValue.unitOfMeasure?.multiplier,
   ])
 
-const coalesceClockAlignedMeterValuesRequests = (
-  previous: OCPP20MeterValuesRequest,
-  next: OCPP20MeterValuesRequest
-): OCPP20MeterValuesRequest => {
-  const targetMeterValue = next.meterValue.at(-1)
-  if (targetMeterValue == null) return next
-  const sampledValue = targetMeterValue.sampledValue.map(sample => ({ ...sample }))
-  const intervalSamplesByIdentity = new Map<string, OCPP20SampledValue>()
-  for (const sample of sampledValue) {
-    if (!isClockAlignedIntervalSample(sample) || sample.signedMeterValue != null) continue
-    intervalSamplesByIdentity.set(clockAlignedSampleIdentity(sample), sample)
-  }
+const coalescePreviousMeterValues = (
+  previousMeterValues: readonly OCPP20MeterValue[],
+  intervalSamplesByIdentity: Map<string, OCPP20SampledValue>,
+  sampledValue: OCPP20SampledValue[]
+): OCPP20MeterValue[] => {
   const preservedSignedMeterValues: OCPP20MeterValue[] = []
-  for (const meterValue of previous.meterValue) {
+  for (const meterValue of previousMeterValues) {
     const signedSamples: OCPP20SampledValue[] = []
     for (const previousSample of meterValue.sampledValue) {
       if (previousSample.signedMeterValue != null) {
@@ -916,10 +909,25 @@ const coalesceClockAlignedMeterValuesRequests = (
       preservedSignedMeterValues.push({ ...meterValue, sampledValue: signedSamples })
     }
   }
+  return preservedSignedMeterValues
+}
+
+const coalesceClockAlignedMeterValuesRequests = (
+  previous: OCPP20MeterValuesRequest,
+  next: OCPP20MeterValuesRequest
+): OCPP20MeterValuesRequest => {
+  const targetMeterValue = next.meterValue.at(-1)
+  if (targetMeterValue == null) return next
+  const sampledValue = targetMeterValue.sampledValue.map(sample => ({ ...sample }))
+  const intervalSamplesByIdentity = new Map<string, OCPP20SampledValue>()
+  for (const sample of sampledValue) {
+    if (!isClockAlignedIntervalSample(sample) || sample.signedMeterValue != null) continue
+    intervalSamplesByIdentity.set(clockAlignedSampleIdentity(sample), sample)
+  }
   return {
     ...next,
     meterValue: [
-      ...preservedSignedMeterValues,
+      ...coalescePreviousMeterValues(previous.meterValue, intervalSamplesByIdentity, sampledValue),
       ...next.meterValue.slice(0, -1),
       { ...targetMeterValue, sampledValue },
     ],
