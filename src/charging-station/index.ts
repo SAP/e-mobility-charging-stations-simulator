@@ -72,3 +72,4 @@ export {
   transferDiscardedTransactionEventIntervalEnergy,
   unblockTransactionEventQueueEntry,
 } from './TransactionEventQueueUtils.js'
+export type { EnqueuedTransactionEventQueue } from './TransactionEventQueueUtils.js'
