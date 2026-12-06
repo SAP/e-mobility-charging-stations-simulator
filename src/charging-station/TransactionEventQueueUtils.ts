@@ -832,20 +832,25 @@ const boundTransactionEventQueueToLimits = (
     }
     return eventChanged
   }
+
+  const compactLifecycleEventsWhile = (shouldContinue: () => boolean): void => {
+    for (const queuedEvent of queue) {
+      if (!shouldContinue()) break
+      if (
+        isImmutableTransactionEvent(queuedEvent, inFlightEvent) ||
+        !compactLifecycleEvent(queuedEvent)
+      ) {
+        continue
+      }
+      changed = true
+    }
+  }
+
   if (!isOverLimit()) {
     return { bytes: accounting.bytes, changed, overLimit: false, removedEvents }
   }
 
-  for (const queuedEvent of queue) {
-    if (!isOverLimit()) break
-    if (
-      isImmutableTransactionEvent(queuedEvent, inFlightEvent) ||
-      !compactLifecycleEvent(queuedEvent)
-    ) {
-      continue
-    }
-    changed = true
-  }
+  compactLifecycleEventsWhile(isOverLimit)
 
   const remove = (
     candidates: readonly QueuedTransactionEvent[],
@@ -945,16 +950,7 @@ const boundTransactionEventQueueToLimits = (
   }
 
   if (accounting.bytes > maxBytes) {
-    for (const queuedEvent of queue) {
-      if (accounting.bytes <= maxBytes) break
-      if (
-        isImmutableTransactionEvent(queuedEvent, inFlightEvent) ||
-        !compactLifecycleEvent(queuedEvent)
-      ) {
-        continue
-      }
-      changed = true
-    }
+    compactLifecycleEventsWhile(() => accounting.bytes > maxBytes)
   }
 
   if (
