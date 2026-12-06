@@ -2427,31 +2427,7 @@ export class ChargingStation extends EventEmitter {
             this.configurationFileHash
           )
         } else {
-          const measureId = `${FileType.ChargingStationConfiguration} read`
-          const beginId = PerformanceStatistics.beginMeasure(measureId)
-          configuration = JSON.parse(
-            readFileSync(this.configurationFile, 'utf8')
-          ) as ChargingStationConfiguration
-          PerformanceStatistics.endMeasure(measureId, beginId)
-          // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-          if (configuration == null || isEmpty(configuration)) {
-            logger.error(
-              `${this.logPrefix()} ${moduleName}.getConfigurationFromFile: Invalid charging station configuration file ${
-                this.configurationFile
-              }`
-            )
-            return undefined
-          }
-          if (!isNotEmptyString(configuration.configurationHash)) {
-            logger.error(
-              `${this.logPrefix()} ${moduleName}.getConfigurationFromFile: Missing charging station configuration hash in file ${
-                this.configurationFile
-              }`
-            )
-            return undefined
-          }
-          this.configurationFileHash = configuration.configurationHash
-          this.sharedLRUCache.setChargingStationConfiguration(configuration)
+          configuration = this.readConfigurationFile()
         }
       } catch (error) {
         handleFileException(
@@ -3963,6 +3939,41 @@ export class ChargingStation extends EventEmitter {
     delete this.bootNotificationResponse
     this.sharedLRUCache.deleteChargingStationConfiguration(this.configurationFileHash)
     this.emitChargingStationEvent(ChargingStationEvents.stopped)
+  }
+
+  /**
+   * Reads the charging station configuration file, caches the validated
+   * content and propagates its configuration hash.
+   * @returns The configuration, or undefined when the file content is
+   * invalid or its configuration hash is missing.
+   */
+  private readConfigurationFile (): ChargingStationConfiguration | undefined {
+    const measureId = `${FileType.ChargingStationConfiguration} read`
+    const beginId = PerformanceStatistics.beginMeasure(measureId)
+    const configuration = JSON.parse(
+      readFileSync(this.configurationFile, 'utf8')
+    ) as ChargingStationConfiguration
+    PerformanceStatistics.endMeasure(measureId, beginId)
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+    if (configuration == null || isEmpty(configuration)) {
+      logger.error(
+        `${this.logPrefix()} ${moduleName}.readConfigurationFile: Invalid charging station configuration file ${
+          this.configurationFile
+        }`
+      )
+      return undefined
+    }
+    if (!isNotEmptyString(configuration.configurationHash)) {
+      logger.error(
+        `${this.logPrefix()} ${moduleName}.readConfigurationFile: Missing charging station configuration hash in file ${
+          this.configurationFile
+        }`
+      )
+      return undefined
+    }
+    this.configurationFileHash = configuration.configurationHash
+    this.sharedLRUCache.setChargingStationConfiguration(configuration)
+    return configuration
   }
 
   private async reconnect (): Promise<void> {
