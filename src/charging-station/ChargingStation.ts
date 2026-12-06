@@ -1956,79 +1956,79 @@ export class ChargingStation extends EventEmitter {
       logger.warn(`${this.logPrefix()} ${moduleName}.start: Charging station is stopping`)
       return
     }
-    if (!this.started) {
-      if (!this.starting) {
-        if (this.lifecycleAbortController?.signal.aborted !== false) {
-          this.lifecycleAbortController = new AbortController()
-        }
-        this.starting = true
-        try {
-          this.ocppIncomingRequestService.activate(this, this.lifecycleAbortSignal)
-          if (this.stationInfo?.enableStatistics === true) {
-            this.performanceStatistics?.start()
-          }
-          this.openWSConnection()
-          // Monitor charging station template file
-          this.templateFileWatcher = watchJsonFile(
-            this.templateFile,
-            FileType.ChargingStationTemplate,
-            this.logPrefix(),
-            (event, filename): void => {
-              if (isNotEmptyString(filename) && event === 'change') {
-                try {
-                  logger.debug(
-                    `${this.logPrefix()} ${moduleName}.start: ${FileType.ChargingStationTemplate} ${
-                      this.templateFile
-                    } file has changed, reloading`
-                  )
-                  this.sharedLRUCache.deleteChargingStationTemplate(this.templateFileHash)
-                  const idTagsFile =
-                    this.stationInfo != null ? getIdTagsFile(this.stationInfo) : undefined
-                  if (idTagsFile != null) {
-                    this.idTagsCache.deleteIdTags(idTagsFile)
-                  }
-                  OCPPAuthServiceFactory.clearInstance(this)
-                  this.initialize(this.reinitializationOptions)
-                  // Restart the ATG
-                  const ATGStarted = this.automaticTransactionGenerator?.started
-                  if (ATGStarted === true) {
-                    this.stopAutomaticTransactionGenerator()
-                  }
-                  delete this.automaticTransactionGeneratorConfiguration
-                  if (
-                    this.getAutomaticTransactionGeneratorConfiguration()?.enable === true &&
-                    ATGStarted === true
-                  ) {
-                    this.startAutomaticTransactionGenerator(undefined, true)
-                  }
-                  if (this.stationInfo?.enableStatistics === true) {
-                    this.performanceStatistics?.restart()
-                  } else {
-                    this.performanceStatistics?.stop()
-                  }
-                  this.restartHeartbeat()
-                  this.restartWebSocketPing()
-                  this.restartAlignedMeterValues()
-                } catch (error) {
-                  const e = ensureError(error)
-                  logger.error(
-                    `${this.logPrefix()} ${moduleName}.start: ${FileType.ChargingStationTemplate} file monitoring error:`,
-                    e
-                  )
-                }
-              }
-            }
-          )
-          this.started = true
-          this.emitChargingStationEvent(ChargingStationEvents.started)
-        } finally {
-          this.starting = false
-        }
-      } else {
-        logger.warn(`${this.logPrefix()} ${moduleName}.start: Already starting`)
-      }
-    } else {
+    if (this.started) {
       logger.warn(`${this.logPrefix()} ${moduleName}.start: Already started`)
+      return
+    }
+    if (this.starting) {
+      logger.warn(`${this.logPrefix()} ${moduleName}.start: Already starting`)
+      return
+    }
+    if (this.lifecycleAbortController?.signal.aborted !== false) {
+      this.lifecycleAbortController = new AbortController()
+    }
+    this.starting = true
+    try {
+      this.ocppIncomingRequestService.activate(this, this.lifecycleAbortSignal)
+      if (this.stationInfo?.enableStatistics === true) {
+        this.performanceStatistics?.start()
+      }
+      this.openWSConnection()
+      // Monitor charging station template file
+      this.templateFileWatcher = watchJsonFile(
+        this.templateFile,
+        FileType.ChargingStationTemplate,
+        this.logPrefix(),
+        (event, filename): void => {
+          if (isNotEmptyString(filename) && event === 'change') {
+            try {
+              logger.debug(
+                `${this.logPrefix()} ${moduleName}.start: ${FileType.ChargingStationTemplate} ${
+                  this.templateFile
+                } file has changed, reloading`
+              )
+              this.sharedLRUCache.deleteChargingStationTemplate(this.templateFileHash)
+              const idTagsFile =
+                this.stationInfo != null ? getIdTagsFile(this.stationInfo) : undefined
+              if (idTagsFile != null) {
+                this.idTagsCache.deleteIdTags(idTagsFile)
+              }
+              OCPPAuthServiceFactory.clearInstance(this)
+              this.initialize(this.reinitializationOptions)
+              // Restart the ATG
+              const ATGStarted = this.automaticTransactionGenerator?.started
+              if (ATGStarted === true) {
+                this.stopAutomaticTransactionGenerator()
+              }
+              delete this.automaticTransactionGeneratorConfiguration
+              if (
+                this.getAutomaticTransactionGeneratorConfiguration()?.enable === true &&
+                ATGStarted === true
+              ) {
+                this.startAutomaticTransactionGenerator(undefined, true)
+              }
+              if (this.stationInfo?.enableStatistics === true) {
+                this.performanceStatistics?.restart()
+              } else {
+                this.performanceStatistics?.stop()
+              }
+              this.restartHeartbeat()
+              this.restartWebSocketPing()
+              this.restartAlignedMeterValues()
+            } catch (error) {
+              const e = ensureError(error)
+              logger.error(
+                `${this.logPrefix()} ${moduleName}.start: ${FileType.ChargingStationTemplate} file monitoring error:`,
+                e
+              )
+            }
+          }
+        }
+      )
+      this.started = true
+      this.emitChargingStationEvent(ChargingStationEvents.started)
+    } finally {
+      this.starting = false
     }
   }
 
