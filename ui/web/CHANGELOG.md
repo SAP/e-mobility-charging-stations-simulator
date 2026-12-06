@@ -1,5 +1,127 @@
 # Changelog
 
+## [5.2.0](https://github.com/SAP/e-mobility-charging-stations-simulator/compare/web@v5.1.0...web@v5.2.0) (2026-12-06)
+
+
+### 🚀 Features
+
+* **web:** accessible dialog forms with in-dialog feedback ([#2226](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2226)) ([befcfc0](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/befcfc06bcc2ba2aa06f172b63c3b9175c38eec2))
+* **webui:** add show details action for charging stations ([#2072](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2072)) ([742f186](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/742f18690c0119acf6d5672703546d1a2642b579))
+* **webui:** allow editing charging station configuration ([#2077](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2077)) ([aa432cb](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/aa432cb88d85abf304b662691df416e1c288ef82))
+
+
+### 🐞 Bug Fixes
+
+* **deps:** update all non-major dependencies ([#1855](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/1855)) ([d3f125f](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/d3f125ff8ec9c5156355f7242cee42621fa2b62b))
+* **deps:** update all non-major dependencies ([#1864](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/1864)) ([4fa2f91](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/4fa2f910c6f370d6e0ce7b35d13fbcdec230d7ab))
+* **deps:** update all non-major dependencies ([#1869](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/1869)) ([2de4de3](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/2de4de3b6ba9ac729aaec7fe22514d175ea8be92))
+* **deps:** update all non-major dependencies ([#1876](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/1876)) ([6ff82fa](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/6ff82fa5898f71a57b23d0927d3940194f6479de))
+* **deps:** update all non-major dependencies ([#1878](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/1878)) ([c360bff](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/c360bff78db665f45f5688035f561446b17ee0a5))
+* **deps:** update all non-major dependencies ([#1883](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/1883)) ([ad0af48](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/ad0af48961e446298a2442391f4551dc83121bc6))
+* **deps:** update all non-major dependencies ([#1892](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/1892)) ([9bdd22f](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/9bdd22feb5a657f32c94f9f91a18ecbab487a563))
+* **deps:** update all non-major dependencies ([#1896](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/1896)) ([ef750a0](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/ef750a0caa9b16abdd686f83e0f620abc115c7ca))
+* **deps:** update all non-major dependencies ([#1925](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/1925)) ([31056d5](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/31056d5138f27c51f5fc331ded546446a99c4394))
+* **deps:** update all non-major dependencies ([#1926](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/1926)) ([f4462a8](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/f4462a877b41271e8375e8bf3c5b1c114b11f6f3))
+* **deps:** update all non-major dependencies ([#1996](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/1996)) ([9b1b8e8](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/9b1b8e851227b8a15da7c50592ba4e7c26ab7747))
+* **deps:** update all non-major dependencies ([#2030](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2030)) ([1945ea3](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/1945ea3ad1d57170bceba8cfa211292c2e9c6128))
+* **deps:** update all non-major dependencies ([#2034](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2034)) ([ee3db96](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/ee3db961367b32afab340ca3a8706fddca19e3ca))
+* **deps:** update all non-major dependencies ([#2042](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2042)) ([f08aae5](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/f08aae5a79fcb83a0c1e21f10f25ecaf7467691e))
+* **deps:** update all non-major dependencies ([#2045](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2045)) ([250e359](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/250e3590b6404ea205310ede0352053bd7bba1d6))
+* **deps:** update all non-major dependencies ([#2069](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2069)) ([465d564](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/465d56429dbc5f5de74f1f5443de228b8500a437))
+* **deps:** update all non-major dependencies ([#2073](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2073)) ([7ac8726](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/7ac87266493f3a4be8927d36b69a927d05d237aa))
+* **deps:** update all non-major dependencies ([#2097](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2097)) ([37a9f16](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/37a9f166373dccded61c7281a6ebd9dba18db33b))
+* **deps:** update all non-major dependencies ([#2099](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2099)) ([3c77f0e](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/3c77f0eb9d53c8b0f9f6e5ed6a5753bdbaee80e1))
+* **deps:** update all non-major dependencies ([#2101](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2101)) ([33772c9](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/33772c9ed44e78cc1bb241d7ee6e999557b580b3))
+* **deps:** update all non-major dependencies ([#2104](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2104)) ([48957a1](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/48957a16226d7baf6a4269b5622c996c17906b02))
+* **deps:** update all non-major dependencies ([#2113](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2113)) ([e9ff526](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/e9ff526ff97b7b3c9ec4f701df9b38948e1374c0))
+* **deps:** update all non-major dependencies ([#2114](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2114)) ([95b5394](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/95b5394d3d8437ab7dbebbed131f9c2cc46cf128))
+* **deps:** update all non-major dependencies ([#2122](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2122)) ([3ae5e0e](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/3ae5e0ed055e72165871db43b7438c184a09d9f2))
+* **deps:** update all non-major dependencies ([#2125](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2125)) ([3dd745d](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/3dd745db6fb03c655e59a43c51498d180364f72c))
+* **deps:** update all non-major dependencies ([#2126](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2126)) ([1c5a245](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/1c5a2453e85cd2a8432047ea3c942fbbd7c3feeb))
+* **deps:** update all non-major dependencies ([#2132](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2132)) ([e970a4a](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/e970a4a64c1da79613362083be3e5dbb26f7e272))
+* **deps:** update all non-major dependencies ([#2133](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2133)) ([cedfb45](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/cedfb459e948e1e68f2718f730b2c654e45c2342))
+* **deps:** update all non-major dependencies ([#2135](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2135)) ([e5269d7](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/e5269d73a2abc96a132be067c43ba11f75d39dbe))
+* **deps:** update all non-major dependencies ([#2137](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2137)) ([1b69bac](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/1b69bacb9adb235d269783665f39c95ac82b408c))
+* **deps:** update all non-major dependencies ([#2140](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2140)) ([1968d3a](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/1968d3a19616d99fd52554fda24fd4bea8da644a))
+* **deps:** update all non-major dependencies ([#2144](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2144)) ([3c5b406](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/3c5b4065adf6dcc876c1f0c034122c3d71de38f9))
+* **deps:** update all non-major dependencies ([#2146](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2146)) ([a67dcb6](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/a67dcb61434b3df36ebef86cf7c47e0cfe522f01))
+* **deps:** update all non-major dependencies ([#2147](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2147)) ([5e74c02](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/5e74c02f417d44b354d38b7d26b0eae8ce8d553c))
+* **deps:** update all non-major dependencies ([#2150](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2150)) ([43cedc7](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/43cedc70a09f7363cc15729dd1a8cb3de4df4c65))
+* **deps:** update all non-major dependencies ([#2151](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2151)) ([6a8ae5e](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/6a8ae5ee54f40cca11b552c532d222e3eb680bf5))
+* **deps:** update all non-major dependencies ([#2152](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2152)) ([2a8c70e](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/2a8c70ea95d223a33971ae87573d27114d1c45d4))
+* **deps:** update all non-major dependencies ([#2153](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2153)) ([f2d092c](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/f2d092c41df9bba9d0fd540add2a7346846e4273))
+* **deps:** update all non-major dependencies ([#2179](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2179)) ([209e6e8](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/209e6e81e77c0d89d483bbe706d9841fef096499))
+* **deps:** update all non-major dependencies ([#2190](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2190)) ([667fbcf](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/667fbcf364610858522f36deb2ed04f873c0e9c2))
+* **deps:** update all non-major dependencies ([#2197](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2197)) ([8e0bfa2](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/8e0bfa29c572fa1f8b690dcc68129c40c65ba7ea))
+* **deps:** update all non-major dependencies ([#2200](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2200)) ([0778c3f](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/0778c3fe6c4cd1f542edf4660c34d7c902c752ab))
+* **deps:** update all non-major dependencies ([#2201](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2201)) ([af5791d](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/af5791d23ad7731debc4687ec71dd43fea986791))
+* **deps:** update all non-major dependencies ([#2202](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2202)) ([1d0f190](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/1d0f190e4ea659a68efb83c86ecbdf12b25cda4b))
+* **deps:** update all non-major dependencies ([#2206](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2206)) ([0bc73b1](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/0bc73b13794ecebb28fd99388e5049ad3cbd23f2))
+* **deps:** update all non-major dependencies ([#2208](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2208)) ([0cead7a](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/0cead7a1488fbffa711a8022365f70082e3fa18f))
+* **deps:** update all non-major dependencies ([#2211](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2211)) ([c837998](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/c8379987c94b3b55ed951ccb05fc12bab608e297))
+* **deps:** update all non-major dependencies ([#2219](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2219)) ([cc677bd](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/cc677bdb588854dab58708b396252c646c60b8eb))
+* **deps:** update all non-major dependencies ([#2221](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2221)) ([0d8f547](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/0d8f5478aede6c95f7f5b9ae85a649ab9a3c78d4))
+* **deps:** update all non-major dependencies ([#2247](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2247)) ([f4e12d3](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/f4e12d3fe9456652cc6cb9bc18baf6875aabe887))
+* **deps:** update all non-major dependencies ([#2261](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2261)) ([1cd0976](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/1cd09765e4a1ebc00648a2e90ea7091744553dd4))
+* **deps:** update all non-major dependencies ([#2281](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2281)) ([1045462](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/1045462c9775863156ab770521af34c09ae1c010))
+* **deps:** update dependency vue-router to ^5.1.0 ([#1877](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/1877)) ([8a3154c](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/8a3154c2fbc02a1751ea1b3552b34a939bb9da24))
+* **lint:** enable Vue strictTypeChecked and fix config ([b4020a3](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/b4020a3ad105ce23502428828878010202e6d8a4))
+* **simulator:** encode station identity in WebSocket connection URL ([#2177](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2177)) ([02009d0](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/02009d08eb4be9d1ace5a6b6e16c1f85e1eb6d00))
+* **test:** mock router.push in all remaining test files ([b8e7c7a](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/b8e7c7ac2f12d6e791b0d165d33f1a39b8dd5570))
+* **test:** mock router.push to return Promise ([61f8576](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/61f8576e1b3e63e97bb05a4ecbc20098c5be37df))
+* **test:** mock router.push to return Promise in all test files ([7e924f7](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/7e924f708315728b3921be758749a943bd73b389))
+* **ui-server:** validate UI request payloads against a canonical schema ([#2129](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2129)) ([44c81e8](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/44c81e8a5873a8676fc8dc5893cc2ebeb3076534))
+* **ui-web:** skip dev-only diagnostics under Vitest ([#1897](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/1897)) ([18c3847](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/18c3847df54a099e645e24561a5b55c295dba4ca))
+* **ui/web:** fix editable pill hover visibility in light themes ([5550697](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/5550697fe8b711f3b206602d67ebb2f461a9778b))
+* **ui/web:** smooth icon-btn danger hover shadow and remove dead token ([528e9e0](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/528e9e06fd45bde0c1e8c80030c96af58304e4b5))
+* **ui:** allow changing status of individual connectors ([#1834](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/1834)) ([2a98dc8](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/2a98dc8b2bc98a2c3136e1737894f4c29891350a))
+* validate protocol inputs after dependency refresh ([#2128](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2128)) ([47e9f8f](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/47e9f8f695b8a258c552b9ee1d306fbb80995780))
+* **web:** accessible borders for interactive controls ([#2237](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2237)) ([711d037](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/711d0371456d23ba0ecbc9ba83fd33c39f9e50f0))
+* **web:** align helpers.ts scaffold section layout ([3811eb0](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/3811eb08c808cce3844655acfe0463a6f001c49c))
+* **web:** align helpers.ts scaffold section layout ([513cda6](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/513cda696e3bb367a481afa0f1fd99356580d3b0))
+* **web:** connect UIClient outside the constructor ([3d0d74d](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/3d0d74d7b6aaf37cb219647e7d40ff36beda9c90))
+* **web:** connect UIClient outside the constructor ([b8541e6](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/b8541e60389ddf6d7f15a95f634df4b1549b820a))
+* **web:** defer app-level error toast until modals close ([cd2c1e0](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/cd2c1e07f7bc75d3ea2be149998cfd5835350bb8))
+* **web:** fetch templates on dialog open via layout composable ([#1837](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/1837)) ([#1839](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/1839)) ([608d796](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/608d7962dbdde0f3b3261badca05ab6dad36d84b))
+* **web:** native &lt;dialog&gt; modal + production server hardening ([#2223](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2223)) ([b58011f](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/b58011f8f362900ac3f7d119bc12e56f0680ebbd))
+* **web:** resolve remaining SonarQube issues ([d6b9998](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/d6b9998b105c0d546dd36b92a0afc14f9b19170e))
+* **web:** resolve remaining SonarQube issues ([fa5e541](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/fa5e54166edae2cc87f8e62c6dd0259b51d2e874))
+* **web:** restore behavior after Web UI regressions ([#2239](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2239)) ([e8854cf](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/e8854cf2cbaff03e7ca293f321f923becb00ca0b))
+* **webui:** keep modern station-card Delete action aligned on the footer row ([#2083](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2083)) ([4998c98](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/4998c9848c6909bcdd31e8c5e6a2fd5847c0c875))
+* **webui:** polish the station details view (panel placement + section/key-value separation) ([#2076](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2076)) ([88b193f](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/88b193f6f6f08e2572fbdbb37d09a1003c547125))
+
+
+### ✨ Polish
+
+* address audit findings on recent commits ([#2228](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2228)) ([6a916cf](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/6a916cfffb391ab3259dd71964dfd88333ec70d3))
+* adopt canonical helpers over reimplementations ([#2120](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2120)) ([bbe3e3b](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/bbe3e3b6581b1e44eadaec06230687233c37c5b2))
+* audit-driven cleanup (OCPP 2.0 spec conformance + 5 low-risk refactors) ([#1959](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/1959)) ([22cb25f](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/22cb25f02648f1efcccdf05db595f33862b4b709))
+* convention alignment — helpers, constants, imports, tests ([#1950](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/1950)) ([0b0352f](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/0b0352f495d0ba2ad4915d3187c3554b1da8f6eb))
+* convention alignment round 2 — canonical defaults, helpers, dead exports, tests ([#1956](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/1956)) ([e0a50c5](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/e0a50c58f62cf7fb0e7d9b41366215e175af616f))
+* **quality:** apply SonarQube gates across core and web ([9425564](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/9425564b2bf782aef7f07e5f01cfb70e904aa6fe))
+* **quality:** fix mechanical SonarQube code smells ([#2241](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2241)) ([c5b39f5](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/c5b39f58778bed6e2c7140244795881fc3f55d62))
+* **quality:** remove dead guards and typed factory error ([7bf2025](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/7bf2025fc77721640b49720f7193c10e7676e16a))
+* remove unnecessary type assertions across monorepo ([f2fe22c](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/f2fe22cada0c10ff63eb5d0ee6ca8f79a74de430))
+* **ui/web:** remove redundant connector status column from classic skin ([2b1db3b](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/2b1db3b373a8c1bf5f7a2fe41bc030c77ac8d51f))
+* **web:** remove classic skin ([#2218](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2218)) ([a35edd1](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/a35edd1e23cad668aa4c241d5cd7ec88e2f0c1fc))
+* **web:** separate station action rows ([#2240](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2240)) ([90ce0fb](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/90ce0fbe3b6b05404a4f1b7296d23be536b05454))
+* **web:** simplify a11y-sensitive markup and module ordering ([667d5a4](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/667d5a4ff9f583341e578155a8241b3e62639f82))
+* **webui:** order station action buttons by CSO lifecycle ([#2084](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2084)) ([11e1fa6](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/11e1fa6286da26a87e834a40ef1d76670343b2d9))
+
+
+### 🧪 Tests
+
+* remove uneeded comment ([6e02e21](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/6e02e217df36125fd5e9731d75ad6499b2fbcec0))
+* **ui-web:** drain dynamic imports globally for async components ([#1893](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/1893)) ([0eb8954](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/0eb89546c237200c00b3a607fba348d894b0b356))
+* **ui-web:** mock useTheme/useSkin in SimulatorBar.test.ts to fix vitest 4.x teardown RPC leak ([#1884](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/1884)) ([5790cab](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/5790cab94b1b64c3f4e453860ce86436e69fff2f))
+* **web:** factor modal scaffold and config factories into shared helpers ([36b57ad](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/36b57ad03ca767380f82604262519ebbf682933f))
+* **web:** pin UIClient connection guard behavior ([4ac0b43](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/4ac0b4304dcdc81aa95b5d3b047e57447b4c126b))
+
+
+### 📚 Documentation
+
+* **web:** align useConnectorActions JSDoc with actual deps ([dfd1ba3](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/dfd1ba32e6882c4b9e355399c7b0a8337a1ca016))
+
 ## [5.1.0](https://github.com/SAP/e-mobility-charging-stations-simulator/compare/web@v5.0.2...web@v5.1.0) (2026-12-04)
 
 ### 🚀 Features
