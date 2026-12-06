@@ -1738,33 +1738,16 @@ export class ChargingStation extends EventEmitter {
       ) {
         continue
       }
-      if (previousInterval != null && previousInterval > 0) {
-        try {
-          OCPP20ServiceUtils.buildTransactionMeterValue(this, {
-            connectorId,
-            context:
-              kind === 'updated'
-                ? OCPP20ReadingContextEnumType.SAMPLE_PERIODIC
-                : OCPP20ReadingContextEnumType.TRANSACTION_END,
-            energyNominalIntervalOverride: previousEnergyNominalInterval,
-            evseId,
-            interval: previousInterval,
-            measurandsKey: buildConfigKey(
-              OCPP20ComponentName.SampledDataCtrlr,
-              kind === 'updated'
-                ? OCPP20RequiredVariableName.TxUpdatedMeasurands
-                : OCPP20RequiredVariableName.TxEndedMeasurands
-            ),
-            settlementOnly: true,
-            timestamp,
-            transactionId: connectorStatus.transactionId,
-          })
-        } catch (error: unknown) {
-          logger.warn(
-            `${this.logPrefix()} ${moduleName}.restartTransactionMeterValues: Failed to settle connector ${connectorId.toString()}: ${getErrorMessage(error)}`
-          )
-        }
-      }
+      ChargingStation.prototype.settlePreviousIntervalMeterValue.call(
+        this,
+        connectorId,
+        evseId,
+        kind,
+        previousInterval,
+        previousEnergyNominalInterval,
+        timestamp,
+        connectorStatus.transactionId
+      )
       if (kind === 'updated') {
         OCPP20ServiceUtils.stopUpdatedMeterValues(this, connectorId, evseId)
         OCPP20ServiceUtils.startUpdatedMeterValues(this, connectorId, interval, evseId)
@@ -4561,6 +4544,44 @@ export class ChargingStation extends EventEmitter {
         this.clearIntervalFlushMessageBuffer()
       }
     }, Constants.DEFAULT_MESSAGE_BUFFER_FLUSH_INTERVAL_MS)
+  }
+
+  private settlePreviousIntervalMeterValue (
+    connectorId: number,
+    evseId: number | undefined,
+    kind: 'ended' | 'updated',
+    previousInterval: number | undefined,
+    previousEnergyNominalInterval: number | undefined,
+    timestamp: Date,
+    transactionId: number | string
+  ): void {
+    if (previousInterval != null && previousInterval > 0) {
+      try {
+        OCPP20ServiceUtils.buildTransactionMeterValue(this, {
+          connectorId,
+          context:
+            kind === 'updated'
+              ? OCPP20ReadingContextEnumType.SAMPLE_PERIODIC
+              : OCPP20ReadingContextEnumType.TRANSACTION_END,
+          energyNominalIntervalOverride: previousEnergyNominalInterval,
+          evseId,
+          interval: previousInterval,
+          measurandsKey: buildConfigKey(
+            OCPP20ComponentName.SampledDataCtrlr,
+            kind === 'updated'
+              ? OCPP20RequiredVariableName.TxUpdatedMeasurands
+              : OCPP20RequiredVariableName.TxEndedMeasurands
+          ),
+          settlementOnly: true,
+          timestamp,
+          transactionId,
+        })
+      } catch (error: unknown) {
+        logger.warn(
+          `${this.logPrefix()} ${moduleName}.restartTransactionMeterValues: Failed to settle connector ${connectorId.toString()}: ${getErrorMessage(error)}`
+        )
+      }
+    }
   }
 
   private async startAcceptedMessageSequence (ATGStopAbsoluteDuration?: boolean): Promise<void> {
