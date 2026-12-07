@@ -1967,49 +1967,7 @@ export class ChargingStation extends EventEmitter {
         FileType.ChargingStationTemplate,
         this.logPrefix(),
         (event, filename): void => {
-          if (isNotEmptyString(filename) && event === 'change') {
-            try {
-              logger.debug(
-                `${this.logPrefix()} ${moduleName}.start: ${FileType.ChargingStationTemplate} ${
-                  this.templateFile
-                } file has changed, reloading`
-              )
-              this.sharedLRUCache.deleteChargingStationTemplate(this.templateFileHash)
-              const idTagsFile =
-                this.stationInfo != null ? getIdTagsFile(this.stationInfo) : undefined
-              if (idTagsFile != null) {
-                this.idTagsCache.deleteIdTags(idTagsFile)
-              }
-              OCPPAuthServiceFactory.clearInstance(this)
-              this.initialize(this.reinitializationOptions)
-              // Restart the ATG
-              const ATGStarted = this.automaticTransactionGenerator?.started
-              if (ATGStarted === true) {
-                this.stopAutomaticTransactionGenerator()
-              }
-              delete this.automaticTransactionGeneratorConfiguration
-              if (
-                this.getAutomaticTransactionGeneratorConfiguration()?.enable === true &&
-                ATGStarted === true
-              ) {
-                this.startAutomaticTransactionGenerator(undefined, true)
-              }
-              if (this.stationInfo?.enableStatistics === true) {
-                this.performanceStatistics?.restart()
-              } else {
-                this.performanceStatistics?.stop()
-              }
-              this.restartHeartbeat()
-              this.restartWebSocketPing()
-              this.restartAlignedMeterValues()
-            } catch (error) {
-              const e = ensureError(error)
-              logger.error(
-                `${this.logPrefix()} ${moduleName}.start: ${FileType.ChargingStationTemplate} file monitoring error:`,
-                e
-              )
-            }
-          }
+          this.handleTemplateFileChange(event, filename)
         }
       )
       this.started = true
@@ -2836,6 +2794,40 @@ export class ChargingStation extends EventEmitter {
       )}`
     )
     responseCallback(commandPayload, requestPayload)
+  }
+
+  private handleTemplateFileChange (event: string, filename: null | string): void {
+    if (isNotEmptyString(filename) && event === 'change') {
+      try {
+        logger.debug(
+          `${this.logPrefix()} ${moduleName}.handleTemplateFileChange: ${FileType.ChargingStationTemplate} ${
+            this.templateFile
+          } file has changed, reloading`
+        )
+        this.sharedLRUCache.deleteChargingStationTemplate(this.templateFileHash)
+        const idTagsFile = this.stationInfo != null ? getIdTagsFile(this.stationInfo) : undefined
+        if (idTagsFile != null) {
+          this.idTagsCache.deleteIdTags(idTagsFile)
+        }
+        OCPPAuthServiceFactory.clearInstance(this)
+        this.initialize(this.reinitializationOptions)
+        this.restartAutomaticTransactionGeneratorOnTemplateChange()
+        if (this.stationInfo?.enableStatistics === true) {
+          this.performanceStatistics?.restart()
+        } else {
+          this.performanceStatistics?.stop()
+        }
+        this.restartHeartbeat()
+        this.restartWebSocketPing()
+        this.restartAlignedMeterValues()
+      } catch (error) {
+        const e = ensureError(error)
+        logger.error(
+          `${this.logPrefix()} ${moduleName}.handleTemplateFileChange: ${FileType.ChargingStationTemplate} file monitoring error:`,
+          e
+        )
+      }
+    }
   }
 
   private handleUnsupportedVersion (version: OCPPVersion | undefined): void {
@@ -4077,6 +4069,25 @@ export class ChargingStation extends EventEmitter {
       if (version > throughVersion) continue
       waitersByVersion.delete(version)
       for (const waiter of waiters) waiter.resolve(undefined)
+    }
+  }
+
+  /**
+   * Restarts the automatic transaction generator after a charging station template
+   * reload: a previously running generator is restarted only when the reloaded
+   * configuration enables it.
+   */
+  private restartAutomaticTransactionGeneratorOnTemplateChange (): void {
+    const automaticTransactionGeneratorStarted = this.automaticTransactionGenerator?.started
+    if (automaticTransactionGeneratorStarted === true) {
+      this.stopAutomaticTransactionGenerator()
+    }
+    delete this.automaticTransactionGeneratorConfiguration
+    if (
+      this.getAutomaticTransactionGeneratorConfiguration()?.enable === true &&
+      automaticTransactionGeneratorStarted === true
+    ) {
+      this.startAutomaticTransactionGenerator(undefined, true)
     }
   }
 
