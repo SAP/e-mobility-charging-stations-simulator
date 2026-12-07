@@ -3218,6 +3218,7 @@ await describe('ChargingStation Lifecycle', async () => {
       t.mock.timers.enable({ apis: ['setTimeout'] })
       const transactionEventQueue: unknown[] = [{}]
       const savedQueueLengths: number[] = []
+      const shutdownEvents: string[] = []
       const stationLike = {
         bootNotificationResponse: {},
         closeWSConnection: () => undefined,
@@ -3231,6 +3232,7 @@ await describe('ChargingStation Lifecycle', async () => {
         pendingConfigurationSave: Promise.resolve(),
         saveConfiguration: () => {
           savedQueueLengths.push(transactionEventQueue.length)
+          shutdownEvents.push('saveConfiguration')
         },
         sharedLRUCache: { deleteChargingStationConfiguration: () => undefined },
         started: true,
@@ -3238,6 +3240,7 @@ await describe('ChargingStation Lifecycle', async () => {
         stopAlignedMeterValues: () => undefined,
         stopMessageSequence: () => {
           assert.deepStrictEqual(savedQueueLengths, [2])
+          shutdownEvents.push('stopMessageSequence')
           return Promise.resolve()
         },
       } as unknown as ChargingStation
@@ -3254,7 +3257,8 @@ await describe('ChargingStation Lifecycle', async () => {
         }
       ).performStop.call(stationLike)
 
-      // Forced queue checkpoint (asserted in the stopMessageSequence stub above), then finalizeShutdown's tail configuration save.
+      // Order is fatal here (runStopMessageSequence swallows stub errors): forced checkpoint save, stopMessageSequence, then finalizeShutdown's tail save.
+      assert.deepStrictEqual(shutdownEvents, ['saveConfiguration', 'stopMessageSequence', 'saveConfiguration'])
       assert.deepStrictEqual(savedQueueLengths, [2, 2])
     })
   })
