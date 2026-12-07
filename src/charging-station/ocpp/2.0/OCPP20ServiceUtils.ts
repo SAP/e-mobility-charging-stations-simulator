@@ -1868,10 +1868,7 @@ export class OCPP20ServiceUtils {
         chargingStation.isStopping() ||
         lifecycleAbortSignal?.aborted === true
       ) {
-        OCPP20ServiceUtils.setConnectorStatusFromAvailability(
-          chargingStation,
-          connectorStatus
-        )
+        OCPP20ServiceUtils.setConnectorStatusFromAvailability(chargingStation, connectorStatus)
         return true
       }
       sendPostTransactionStatus(chargingStation, connectorId, evseId, {
@@ -4578,10 +4575,7 @@ export class OCPP20ServiceUtils {
     if (lifecycleAbortSignal == null) {
       await sleep(secondsToMilliseconds(postTransactionDelay))
     } else {
-      await interruptibleSleep(
-        secondsToMilliseconds(postTransactionDelay),
-        lifecycleAbortSignal
-      )
+      await interruptibleSleep(secondsToMilliseconds(postTransactionDelay), lifecycleAbortSignal)
     }
   }
 
@@ -5600,10 +5594,7 @@ export class OCPP20ServiceUtils {
     ) {
       resetConnectorStatus(connectorStatus)
       connectorStatus.locked = false
-      OCPP20ServiceUtils.setConnectorStatusFromAvailability(
-        chargingStation,
-        connectorStatus
-      )
+      OCPP20ServiceUtils.setConnectorStatusFromAvailability(chargingStation, connectorStatus)
     }
   }
 
