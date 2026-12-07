@@ -4239,7 +4239,7 @@ export class OCPP20ServiceUtils {
         connectorStatus,
         response,
         idTag
-      )
+      ),
     }
   }
 
