@@ -774,9 +774,7 @@ export class ChargingStation extends EventEmitter {
     this.deleteAbortController.abort()
     // Deletion is single-flight: concurrent callers join the same bounded stop
     // and cleanup instead of cancelling lifecycle requests started by the first.
-    this.deletePromise ??= Promise.resolve().then(() =>
-      this.performDelete()
-    )
+    this.deletePromise ??= Promise.resolve().then(() => this.performDelete())
     if (!deleteConfiguration) return this.deletePromise
     return this.deletePromise.finally(() => {
       this.discardPersistence()
@@ -4716,8 +4714,7 @@ export class ChargingStation extends EventEmitter {
     if (this.transactionEventQueueSavePromise == null) {
       const owner = {}
       this.transactionEventQueueSaveOwner = owner
-      this.transactionEventQueueSavePromise =
-        this.drainTransactionEventQueueSaves(owner)
+      this.transactionEventQueueSavePromise = this.drainTransactionEventQueueSaves(owner)
     }
   }
 
