@@ -1260,8 +1260,7 @@ export class OCPP20VariableManager {
     }
     // Allow size limit variables to remain intentionally unset.
     if (
-      variableMetadata.variable ===
-        (OCPP20OptionalVariableName.ConfigurationValueSize as string) ||
+      variableMetadata.variable === (OCPP20OptionalVariableName.ConfigurationValueSize as string) ||
       variableMetadata.variable === (OCPP20OptionalVariableName.ValueSize as string) ||
       variableMetadata.variable === (OCPP20OptionalVariableName.ReportingValueSize as string)
     ) {
