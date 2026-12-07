@@ -2488,6 +2488,35 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     }
   }
 
+  private async sendFirmwareStatusNotification (
+    chargingStation: ChargingStation,
+    status: OCPP16FirmwareStatus
+  ): Promise<void> {
+    await chargingStation.ocppRequestService.requestHandler<
+      OCPP16FirmwareStatusNotificationRequest,
+      OCPP16FirmwareStatusNotificationResponse
+    >(chargingStation, OCPP16RequestCommand.FIRMWARE_STATUS_NOTIFICATION, {
+      status,
+    })
+    if (chargingStation.stationInfo != null) {
+      chargingStation.stationInfo.firmwareStatus = status
+    }
+  }
+
+  private async simulateFirmwareStageFailure (
+    chargingStation: ChargingStation,
+    failureStatus: OCPP16FirmwareStatus,
+    minDelay: number,
+    maxDelay: number
+  ): Promise<boolean> {
+    if (chargingStation.stationInfo?.firmwareUpgrade?.failureStatus !== failureStatus) {
+      return false
+    }
+    await sleep(secondsToMilliseconds(randomInt(minDelay, maxDelay + 1)))
+    await this.sendFirmwareStatusNotification(chargingStation, failureStatus)
+    return true
+  }
+
   private async updateFirmwareSimulation (
     chargingStation: ChargingStation,
     maxDelay = 30,
@@ -2519,108 +2548,48 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
           })
         }
       }
-      await chargingStation.ocppRequestService.requestHandler<
-        OCPP16FirmwareStatusNotificationRequest,
-        OCPP16FirmwareStatusNotificationResponse
-      >(chargingStation, OCPP16RequestCommand.FIRMWARE_STATUS_NOTIFICATION, {
-        status: OCPP16FirmwareStatus.Downloading,
-      })
-      if (chargingStation.stationInfo != null) {
-        chargingStation.stationInfo.firmwareStatus = OCPP16FirmwareStatus.Downloading
-      }
+      await this.sendFirmwareStatusNotification(
+        chargingStation,
+        OCPP16FirmwareStatus.Downloading
+      )
       if (
-        chargingStation.stationInfo?.firmwareUpgrade?.failureStatus ===
-        OCPP16FirmwareStatus.DownloadFailed
+        await this.simulateFirmwareStageFailure(
+          chargingStation,
+          OCPP16FirmwareStatus.DownloadFailed,
+          minDelay,
+          maxDelay
+        )
       ) {
-        await sleep(secondsToMilliseconds(randomInt(minDelay, maxDelay + 1)))
-        await chargingStation.ocppRequestService.requestHandler<
-          OCPP16FirmwareStatusNotificationRequest,
-          OCPP16FirmwareStatusNotificationResponse
-        >(chargingStation, OCPP16RequestCommand.FIRMWARE_STATUS_NOTIFICATION, {
-          status: chargingStation.stationInfo.firmwareUpgrade.failureStatus,
-        })
-        chargingStation.stationInfo.firmwareStatus =
-          chargingStation.stationInfo.firmwareUpgrade.failureStatus
         return
       }
       await sleep(secondsToMilliseconds(randomInt(minDelay, maxDelay + 1)))
-      await chargingStation.ocppRequestService.requestHandler<
-        OCPP16FirmwareStatusNotificationRequest,
-        OCPP16FirmwareStatusNotificationResponse
-      >(chargingStation, OCPP16RequestCommand.FIRMWARE_STATUS_NOTIFICATION, {
-        status: OCPP16FirmwareStatus.Downloaded,
-      })
-      if (chargingStation.stationInfo != null) {
-        chargingStation.stationInfo.firmwareStatus = OCPP16FirmwareStatus.Downloaded
-      }
-      let wasTransactionsStarted = false
-      let transactionsStarted: boolean
-      do {
-        const runningTransactions = chargingStation.getNumberOfRunningTransactions()
-        if (runningTransactions > 0) {
-          const waitTime = secondsToMilliseconds(15)
-          logger.debug(
-            `${chargingStation.logPrefix()} ${moduleName}.updateFirmwareSimulation: ${runningTransactions.toString()} transaction(s) in progress, waiting ${formatDurationMilliSeconds(
-              waitTime
-            )} before continuing firmware update simulation`
-          )
-          await sleep(waitTime) // NOSONAR -- sequential by design
-          transactionsStarted = true
-          wasTransactionsStarted = true
-        } else {
-          for (const { connectorId, connectorStatus } of chargingStation.iterateConnectors(true)) {
-            if (connectorStatus.status !== OCPP16ChargePointStatus.Unavailable) {
-              await /* NOSONAR -- sequential by design */ sendAndSetConnectorStatus(
-                chargingStation,
-                {
-                  connectorId,
-                  status: OCPP16ChargePointStatus.Unavailable,
-                }
-              )
-            }
-          }
-          transactionsStarted = false
-        }
-      } while (transactionsStarted)
-      !wasTransactionsStarted &&
-        (await sleep(secondsToMilliseconds(randomInt(minDelay, maxDelay + 1))))
+      await this.sendFirmwareStatusNotification(
+        chargingStation,
+        OCPP16FirmwareStatus.Downloaded
+      )
+      await this.waitForTransactionsAndPause(chargingStation, minDelay, maxDelay)
       if (!checkChargingStationState(chargingStation, chargingStation.logPrefix())) {
         return
       }
-      await chargingStation.ocppRequestService.requestHandler<
-        OCPP16FirmwareStatusNotificationRequest,
-        OCPP16FirmwareStatusNotificationResponse
-      >(chargingStation, OCPP16RequestCommand.FIRMWARE_STATUS_NOTIFICATION, {
-        status: OCPP16FirmwareStatus.Installing,
-      })
-      if (chargingStation.stationInfo != null) {
-        chargingStation.stationInfo.firmwareStatus = OCPP16FirmwareStatus.Installing
-      }
+      await this.sendFirmwareStatusNotification(
+        chargingStation,
+        OCPP16FirmwareStatus.Installing
+      )
       if (
-        chargingStation.stationInfo?.firmwareUpgrade?.failureStatus ===
-        OCPP16FirmwareStatus.InstallationFailed
+        await this.simulateFirmwareStageFailure(
+          chargingStation,
+          OCPP16FirmwareStatus.InstallationFailed,
+          minDelay,
+          maxDelay
+        )
       ) {
-        await sleep(secondsToMilliseconds(randomInt(minDelay, maxDelay + 1)))
-        await chargingStation.ocppRequestService.requestHandler<
-          OCPP16FirmwareStatusNotificationRequest,
-          OCPP16FirmwareStatusNotificationResponse
-        >(chargingStation, OCPP16RequestCommand.FIRMWARE_STATUS_NOTIFICATION, {
-          status: chargingStation.stationInfo.firmwareUpgrade.failureStatus,
-        })
-        chargingStation.stationInfo.firmwareStatus =
-          chargingStation.stationInfo.firmwareUpgrade.failureStatus
         return
       }
       await sleep(secondsToMilliseconds(randomInt(minDelay, maxDelay + 1)))
-      await chargingStation.ocppRequestService.requestHandler<
-        OCPP16FirmwareStatusNotificationRequest,
-        OCPP16FirmwareStatusNotificationResponse
-      >(chargingStation, OCPP16RequestCommand.FIRMWARE_STATUS_NOTIFICATION, {
-        status: OCPP16FirmwareStatus.Installed,
-      })
-      if (chargingStation.stationInfo != null) {
-        chargingStation.stationInfo.firmwareStatus = OCPP16FirmwareStatus.Installed
-      }
+      await this.sendFirmwareStatusNotification(
+        chargingStation,
+        OCPP16FirmwareStatus.Installed
+      )
       if (chargingStation.stationInfo?.firmwareUpgrade?.reset === true) {
         await sleep(secondsToMilliseconds(randomInt(minDelay, maxDelay + 1)))
         await chargingStation.reset(OCPP16StopTransactionReason.REBOOT)
@@ -2628,5 +2597,43 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     } finally {
       stationState.firmwareUpdateInProgress = undefined
     }
+  }
+
+  private async waitForTransactionsAndPause (
+    chargingStation: ChargingStation,
+    minDelay: number,
+    maxDelay: number
+  ): Promise<void> {
+    let wasTransactionsStarted = false
+    let transactionsStarted: boolean
+    do {
+      const runningTransactions = chargingStation.getNumberOfRunningTransactions()
+      if (runningTransactions > 0) {
+        const waitTime = secondsToMilliseconds(15)
+        logger.debug(
+          `${chargingStation.logPrefix()} ${moduleName}.waitForTransactionsAndPause: ${runningTransactions.toString()} transaction(s) in progress, waiting ${formatDurationMilliSeconds(
+            waitTime
+          )} before continuing firmware update simulation`
+        )
+        await sleep(waitTime) // NOSONAR -- sequential by design
+        transactionsStarted = true
+        wasTransactionsStarted = true
+      } else {
+        for (const { connectorId, connectorStatus } of chargingStation.iterateConnectors(true)) {
+          if (connectorStatus.status !== OCPP16ChargePointStatus.Unavailable) {
+            await /* NOSONAR -- sequential by design */ sendAndSetConnectorStatus(
+              chargingStation,
+              {
+                connectorId,
+                status: OCPP16ChargePointStatus.Unavailable,
+              }
+            )
+          }
+        }
+        transactionsStarted = false
+      }
+    } while (transactionsStarted)
+    !wasTransactionsStarted &&
+      (await sleep(secondsToMilliseconds(randomInt(minDelay, maxDelay + 1))))
   }
 }
