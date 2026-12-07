@@ -471,123 +471,42 @@ export class OCPP20VariableManager {
     }
 
     if (resolvedAttributeType === AttributeEnumType.MinSet) {
-      if (
-        variableMetadata.min == null &&
-        this.getMinSetOverrides(stationId).get(variableKey) == null
-      ) {
-        return this.rejectGet(
-          variable,
-          component,
-          resolvedAttributeType,
-          GetVariableStatusEnumType.NotSupportedAttributeType,
-          ReasonCodeEnumType.UnsupportedParam,
-          `Attribute type ${resolvedAttributeType} is not supported for variable ${variable.name}`
-        )
-      }
-      const minValue =
-        this.getMinSetOverrides(stationId).get(variableKey) ??
-        (variableMetadata.min != null ? variableMetadata.min.toString() : '')
-      return {
-        attributeStatus: GetVariableStatusEnumType.Accepted,
-        attributeType: resolvedAttributeType,
-        attributeValue: minValue,
-        component,
+      return this.resolveSetAttribute(
         variable,
-      }
+        component,
+        resolvedAttributeType,
+        variableKey,
+        this.getMinSetOverrides(stationId),
+        variableMetadata.min
+      )
     }
     if (resolvedAttributeType === AttributeEnumType.MaxSet) {
-      if (
-        variableMetadata.max == null &&
-        this.getMaxSetOverrides(stationId).get(variableKey) == null
-      ) {
-        return this.rejectGet(
-          variable,
-          component,
-          resolvedAttributeType,
-          GetVariableStatusEnumType.NotSupportedAttributeType,
-          ReasonCodeEnumType.UnsupportedParam,
-          `Attribute type ${resolvedAttributeType} is not supported for variable ${variable.name}`
-        )
-      }
-      const maxValue =
-        this.getMaxSetOverrides(stationId).get(variableKey) ??
-        (variableMetadata.max != null ? variableMetadata.max.toString() : '')
-      return {
-        attributeStatus: GetVariableStatusEnumType.Accepted,
-        attributeType: resolvedAttributeType,
-        attributeValue: maxValue,
-        component,
+      return this.resolveSetAttribute(
         variable,
-      }
+        component,
+        resolvedAttributeType,
+        variableKey,
+        this.getMaxSetOverrides(stationId),
+        variableMetadata.max
+      )
     }
 
     let variableValue = this.resolveVariableValue(chargingStation, component, variable)
 
     if (isEmpty(variableValue)) {
-      if (
-        resolvedAttributeType === AttributeEnumType.Target &&
-        variableMetadata.supportsTarget === true
-      ) {
-        // Accept empty Target value when target is unset (B06.FR.13)
-        return {
-          attributeStatus: GetVariableStatusEnumType.Accepted,
-          attributeType: resolvedAttributeType,
-          attributeValue: '',
-          component,
-          variable,
-        }
-      }
-      return this.rejectGet(
+      return this.resolveEmptyValueResult(
         variable,
         component,
         resolvedAttributeType,
-        GetVariableStatusEnumType.Rejected,
-        ReasonCodeEnumType.InvalidValue,
-        'Resolved variable value is empty'
+        variableMetadata.supportsTarget
       )
     }
 
-    // ReportingValueSize truncation (DeviceDataCtrlr authoritative)
-    const reportingValueSizeKey = buildCaseInsensitiveCompositeKey(
-      OCPP20ComponentName.DeviceDataCtrlr,
-      undefined,
-      OCPP20OptionalVariableName.ReportingValueSize
+    variableValue = this.truncateToReportingValueSize(
+      chargingStation,
+      variableValue,
+      invalidVariables
     )
-    // ValueSize truncation applied before ReportingValueSize if present
-    const valueSizeKey = buildCaseInsensitiveCompositeKey(
-      OCPP20ComponentName.DeviceDataCtrlr,
-      undefined,
-      OCPP20OptionalVariableName.ValueSize
-    )
-    let valueSize: string | undefined
-    let reportingValueSize: string | undefined
-    if (!invalidVariables.has(valueSizeKey)) {
-      valueSize = getConfigurationKey(
-        chargingStation,
-        buildConfigKey(OCPP20ComponentName.DeviceDataCtrlr, OCPP20OptionalVariableName.ValueSize)
-      )?.value
-    }
-    if (!invalidVariables.has(reportingValueSizeKey)) {
-      reportingValueSize = getConfigurationKey(
-        chargingStation,
-        buildConfigKey(
-          OCPP20ComponentName.DeviceDataCtrlr,
-          OCPP20OptionalVariableName.ReportingValueSize
-        )
-      )?.value
-    }
-    // Apply ValueSize first then ReportingValueSize
-    if (valueSize) {
-      variableValue = enforceReportingValueSize(variableValue, valueSize)
-    }
-    if (reportingValueSize) {
-      variableValue = enforceReportingValueSize(variableValue, reportingValueSize)
-    }
-
-    // Reporting absolute cap (OCPP 2.0.1 §2.1.21 ReportingValueSize maxLimit = 2500)
-    if (variableValue.length > OCPP20Constants.MAX_REPORTING_VALUE_SIZE) {
-      variableValue = variableValue.slice(0, OCPP20Constants.MAX_REPORTING_VALUE_SIZE)
-    }
     return {
       attributeStatus: GetVariableStatusEnumType.Accepted,
       attributeType: resolvedAttributeType,
@@ -664,6 +583,32 @@ export class OCPP20VariableManager {
     }
   }
 
+  private resolveEmptyValueResult (
+    variable: VariableType,
+    component: ComponentType,
+    attributeType: AttributeEnumType,
+    supportsTarget: boolean | undefined
+  ): OCPP20GetVariableResultType {
+    // Accept empty Target value when target is unset (B06.FR.13)
+    if (attributeType === AttributeEnumType.Target && supportsTarget === true) {
+      return {
+        attributeStatus: GetVariableStatusEnumType.Accepted,
+        attributeType,
+        attributeValue: '',
+        component,
+        variable,
+      }
+    }
+    return this.rejectGet(
+      variable,
+      component,
+      attributeType,
+      GetVariableStatusEnumType.Rejected,
+      ReasonCodeEnumType.InvalidValue,
+      'Resolved variable value is empty'
+    )
+  }
+
   private resolvePersistentVariableValue (
     chargingStation: ChargingStation,
     component: ComponentType,
@@ -700,6 +645,34 @@ export class OCPP20VariableManager {
     }
 
     return value
+  }
+
+  private resolveSetAttribute (
+    variable: VariableType,
+    component: ComponentType,
+    attributeType: AttributeEnumType,
+    variableKey: string,
+    overrides: Map<string, string>,
+    metadataValue: number | undefined
+  ): OCPP20GetVariableResultType {
+    if (metadataValue == null && overrides.get(variableKey) == null) {
+      return this.rejectGet(
+        variable,
+        component,
+        attributeType,
+        GetVariableStatusEnumType.NotSupportedAttributeType,
+        ReasonCodeEnumType.UnsupportedParam,
+        `Attribute type ${attributeType} is not supported for variable ${variable.name}`
+      )
+    }
+    return {
+      attributeStatus: GetVariableStatusEnumType.Accepted,
+      attributeType,
+      attributeValue:
+        overrides.get(variableKey) ?? (metadataValue != null ? metadataValue.toString() : ''),
+      component,
+      variable,
+    }
   }
 
   private resolveVariableDefaults (
@@ -1233,6 +1206,53 @@ export class OCPP20VariableManager {
       component,
       variable,
     }
+  }
+
+  private truncateToReportingValueSize (
+    chargingStation: ChargingStation,
+    variableValue: string,
+    invalidVariables: Set<string>
+  ): string {
+    const reportingValueSizeKey = buildCaseInsensitiveCompositeKey(
+      OCPP20ComponentName.DeviceDataCtrlr,
+      undefined,
+      OCPP20OptionalVariableName.ReportingValueSize
+    )
+    const valueSizeKey = buildCaseInsensitiveCompositeKey(
+      OCPP20ComponentName.DeviceDataCtrlr,
+      undefined,
+      OCPP20OptionalVariableName.ValueSize
+    )
+    let valueSize: string | undefined
+    let reportingValueSize: string | undefined
+    if (!invalidVariables.has(valueSizeKey)) {
+      valueSize = getConfigurationKey(
+        chargingStation,
+        buildConfigKey(OCPP20ComponentName.DeviceDataCtrlr, OCPP20OptionalVariableName.ValueSize)
+      )?.value
+    }
+    if (!invalidVariables.has(reportingValueSizeKey)) {
+      reportingValueSize = getConfigurationKey(
+        chargingStation,
+        buildConfigKey(
+          OCPP20ComponentName.DeviceDataCtrlr,
+          OCPP20OptionalVariableName.ReportingValueSize
+        )
+      )?.value
+    }
+    let truncatedValue = variableValue
+    // Apply ValueSize first then ReportingValueSize
+    if (valueSize) {
+      truncatedValue = enforceReportingValueSize(truncatedValue, valueSize)
+    }
+    if (reportingValueSize) {
+      truncatedValue = enforceReportingValueSize(truncatedValue, reportingValueSize)
+    }
+    // Reporting absolute cap (OCPP 2.0.1 §2.1.21 ReportingValueSize maxLimit = 2500)
+    if (truncatedValue.length > OCPP20Constants.MAX_REPORTING_VALUE_SIZE) {
+      truncatedValue = truncatedValue.slice(0, OCPP20Constants.MAX_REPORTING_VALUE_SIZE)
+    }
+    return truncatedValue
   }
 
   private validatePersistentVariableMapping (
