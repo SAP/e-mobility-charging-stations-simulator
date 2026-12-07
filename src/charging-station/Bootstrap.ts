@@ -328,100 +328,56 @@ export class Bootstrap extends EventEmitter implements IBootstrap {
     return this.stopPromise
   }
 
+  private async addConfiguredChargingStations (): Promise<void> {
+    // Start ChargingStation object instance in worker thread
+    for (const stationTemplateUrl of Configuration.getStationTemplateUrls() ?? []) {
+      const nbStations = stationTemplateUrl.numberOfStations
+      const sequentialAdd =
+        (Configuration.getConfigurationSection<WorkerConfiguration>(ConfigurationSection.worker)
+          .elementAddDelay ?? 0) > 0
+      if (sequentialAdd) {
+        for (let index = 1; index <= nbStations; index++) {
+          try {
+            await this.addChargingStation(index, stationTemplateUrl.file) // NOSONAR -- sequential by design
+          } catch (error) {
+            logger.error(
+              `${this.logPrefix()} ${moduleName}.addConfiguredChargingStations: Error at starting charging station with template file ${stationTemplateUrl.file}:`,
+              error
+            )
+          }
+        }
+      } else {
+        const results = await /* NOSONAR -- sequential by design */ Promise.allSettled(
+          Array.from({ length: nbStations }, (_, i) =>
+            this.addChargingStation(i + 1, stationTemplateUrl.file)
+          )
+        )
+        for (const result of results) {
+          if (result.status === 'rejected') {
+            logger.error(
+              `${this.logPrefix()} ${moduleName}.addConfiguredChargingStations: Error at starting charging station with template file ${stationTemplateUrl.file}:`,
+              result.reason
+            )
+          }
+        }
+      }
+    }
+  }
+
   private async doStart (): Promise<void> {
     this.starting = true
     try {
-      this.on(ChargingStationWorkerMessageEvents.added, this.workerEventAdded)
-      this.on(ChargingStationWorkerMessageEvents.deleted, this.workerEventDeleted)
-      this.on(ChargingStationWorkerMessageEvents.started, this.workerEventStarted)
-      this.on(ChargingStationWorkerMessageEvents.stopped, this.workerEventStopped)
-      this.on(ChargingStationWorkerMessageEvents.updated, this.workerEventUpdated)
-      this.on(
-        ChargingStationWorkerMessageEvents.performanceStatistics,
-        this.workerEventPerformanceStatistics
-      )
+      this.registerWorkerEventListeners()
       // eslint-disable-next-line @typescript-eslint/unbound-method -- isAsyncFunction inspects the method's constructor tag only; no `this` binding is required
       if (isAsyncFunction(this.workerImplementation?.start)) {
         await this.workerImplementation.start()
       } else {
         ;(this.workerImplementation?.start as () => void)()
       }
-      const performanceStorageConfiguration =
-        Configuration.getConfigurationSection<StorageConfiguration>(
-          ConfigurationSection.performanceStorage
-        )
-      if (performanceStorageConfiguration.enabled === true) {
-        const storageType = performanceStorageConfiguration.type
-        const storageUri = performanceStorageConfiguration.uri
-        if (storageType != null && storageUri != null) {
-          this.storage = StorageFactory.getStorage(storageType, storageUri, this.logPrefix())
-          await this.storage.open()
-        }
-      }
+      await this.initializePerformanceStorage()
       this.startUIServer()
-      // Start ChargingStation object instance in worker thread
-      for (const stationTemplateUrl of Configuration.getStationTemplateUrls() ?? []) {
-        const nbStations = stationTemplateUrl.numberOfStations
-        const sequentialAdd =
-          (Configuration.getConfigurationSection<WorkerConfiguration>(ConfigurationSection.worker)
-            .elementAddDelay ?? 0) > 0
-        if (sequentialAdd) {
-          for (let index = 1; index <= nbStations; index++) {
-            try {
-              await this.addChargingStation(index, stationTemplateUrl.file) // NOSONAR -- sequential by design
-            } catch (error) {
-              logger.error(
-                `${this.logPrefix()} ${moduleName}.start: Error at starting charging station with template file ${stationTemplateUrl.file}:`,
-                error
-              )
-            }
-          }
-        } else {
-          const results = await /* NOSONAR -- sequential by design */ Promise.allSettled(
-            Array.from({ length: nbStations }, (_, i) =>
-              this.addChargingStation(i + 1, stationTemplateUrl.file)
-            )
-          )
-          for (const result of results) {
-            if (result.status === 'rejected') {
-              logger.error(
-                `${this.logPrefix()} ${moduleName}.start: Error at starting charging station with template file ${stationTemplateUrl.file}:`,
-                result.reason
-              )
-            }
-          }
-        }
-      }
-      const workerConfiguration = Configuration.getConfigurationSection<WorkerConfiguration>(
-        ConfigurationSection.worker
-      )
-      logger.info(
-        `${this.logPrefix()} ${moduleName}.start: Charging stations simulator ${this.version} started with ${this.numberOfConfiguredChargingStations.toString()} configured and ${this.numberOfProvisionedChargingStations.toString()} provisioned charging station(s) from ${this.numberOfChargingStationTemplates.toString()} charging station template(s) and ${
-          Configuration.workerDynamicPoolInUse()
-            ? // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-              `${workerConfiguration.poolMinSize?.toString()}/`
-            : ''
-          // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-        }${this.workerImplementation?.size.toString()}${
-          Configuration.workerPoolInUse()
-            ? // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-              `/${workerConfiguration.poolMaxSize?.toString()}`
-            : ''
-          // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-        } worker(s) concurrently running in '${workerConfiguration.processType}' mode${
-          this.workerImplementation?.maxElementsPerWorker != null
-            ? ` (${this.workerImplementation.maxElementsPerWorker.toString()} charging station(s) per worker)`
-            : ''
-        }`
-      )
-      Configuration.workerDynamicPoolInUse() &&
-        logger.warn(
-          `${this.logPrefix()} ${moduleName}.start: Charging stations simulator is using dynamic pool mode. This is an experimental feature with known issues.\nPlease consider using fixed pool or worker set mode instead`
-        )
-      logger.info(
-        `${this.logPrefix()} ${moduleName}.start: Worker set/pool information:`,
-        this.workerImplementation?.info
-      )
+      await this.addConfiguredChargingStations()
+      this.logStartSummary()
       this.started = true
       if (this.persistStateEnabled) {
         await writeStateFile(this.stateFilePath, true, this.logPrefix)
@@ -508,6 +464,21 @@ export class Bootstrap extends EventEmitter implements IBootstrap {
     }
   }
 
+  private async initializePerformanceStorage (): Promise<void> {
+    const performanceStorageConfiguration =
+      Configuration.getConfigurationSection<StorageConfiguration>(
+        ConfigurationSection.performanceStorage
+      )
+    if (performanceStorageConfiguration.enabled === true) {
+      const storageType = performanceStorageConfiguration.type
+      const storageUri = performanceStorageConfiguration.uri
+      if (storageType != null && storageUri != null) {
+        this.storage = StorageFactory.getStorage(storageType, storageUri, this.logPrefix())
+        await this.storage.open()
+      }
+    }
+  }
+
   private initializeWorkerImplementation (workerConfiguration: WorkerConfiguration): void {
     if (!isMainThread) {
       return
@@ -569,6 +540,39 @@ export class Bootstrap extends EventEmitter implements IBootstrap {
 
   private readonly logPrefix = (): string => {
     return logPrefix(' Bootstrap |')
+  }
+
+  private logStartSummary (): void {
+    const workerConfiguration = Configuration.getConfigurationSection<WorkerConfiguration>(
+      ConfigurationSection.worker
+    )
+    logger.info(
+      `${this.logPrefix()} ${moduleName}.logStartSummary: Charging stations simulator ${this.version} started with ${this.numberOfConfiguredChargingStations.toString()} configured and ${this.numberOfProvisionedChargingStations.toString()} provisioned charging station(s) from ${this.numberOfChargingStationTemplates.toString()} charging station template(s) and ${
+        Configuration.workerDynamicPoolInUse()
+          ? // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
+            `${workerConfiguration.poolMinSize?.toString()}/`
+          : ''
+        // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
+      }${this.workerImplementation?.size.toString()}${
+        Configuration.workerPoolInUse()
+          ? // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
+            `/${workerConfiguration.poolMaxSize?.toString()}`
+          : ''
+        // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
+      } worker(s) concurrently running in '${workerConfiguration.processType}' mode${
+        this.workerImplementation?.maxElementsPerWorker != null
+          ? ` (${this.workerImplementation.maxElementsPerWorker.toString()} charging station(s) per worker)`
+          : ''
+      }`
+    )
+    Configuration.workerDynamicPoolInUse() &&
+      logger.warn(
+        `${this.logPrefix()} ${moduleName}.logStartSummary: Charging stations simulator is using dynamic pool mode. This is an experimental feature with known issues.\nPlease consider using fixed pool or worker set mode instead`
+      )
+    logger.info(
+      `${this.logPrefix()} ${moduleName}.logStartSummary: Worker set/pool information:`,
+      this.workerImplementation?.info
+    )
   }
 
   private messageHandler (
@@ -664,6 +668,18 @@ export class Bootstrap extends EventEmitter implements IBootstrap {
   private prepareTemplateStatistics (): void {
     this.initializeCounters()
     reconstructTemplateIndexes(this.configurationsDir, this.templateStatistics, this.logPrefix)
+  }
+
+  private registerWorkerEventListeners (): void {
+    this.on(ChargingStationWorkerMessageEvents.added, this.workerEventAdded)
+    this.on(ChargingStationWorkerMessageEvents.deleted, this.workerEventDeleted)
+    this.on(ChargingStationWorkerMessageEvents.started, this.workerEventStarted)
+    this.on(ChargingStationWorkerMessageEvents.stopped, this.workerEventStopped)
+    this.on(ChargingStationWorkerMessageEvents.updated, this.workerEventUpdated)
+    this.on(
+      ChargingStationWorkerMessageEvents.performanceStatistics,
+      this.workerEventPerformanceStatistics
+    )
   }
 
   private async restart (): Promise<void> {
