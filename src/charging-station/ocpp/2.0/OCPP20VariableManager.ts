@@ -343,65 +343,11 @@ export class OCPP20VariableManager {
     const invalidVariables = this.getInvalidVariables(stationId)
     invalidVariables.clear()
     for (const metaKey of Object.keys(VARIABLE_REGISTRY)) {
-      const variableMetadata = VARIABLE_REGISTRY[metaKey]
-      // Enforce persistent non-write-only variables across components
-      if (!isPersistent(variableMetadata)) {
-        continue
-      }
-      if (isWriteOnly(variableMetadata)) {
-        continue
-      }
-      // Instance-scoped persistent variables are also auto-created when defaultValue is defined
-      const configurationKeyName = computeConfigurationKeyName(variableMetadata)
-      const configurationKey = getConfigurationKey(chargingStation, configurationKeyName)
-      const variableKey = buildCaseInsensitiveCompositeKey(
-        variableMetadata.component,
-        variableMetadata.instance,
-        variableMetadata.variable
+      this.validatePersistentVariableMapping(
+        chargingStation,
+        VARIABLE_REGISTRY[metaKey],
+        invalidVariables
       )
-      if (configurationKey == null) {
-        // Allow size limit variables to remain intentionally unset.
-        if (
-          variableMetadata.variable ===
-            (OCPP20OptionalVariableName.ConfigurationValueSize as string) ||
-          variableMetadata.variable === (OCPP20OptionalVariableName.ValueSize as string) ||
-          variableMetadata.variable === (OCPP20OptionalVariableName.ReportingValueSize as string)
-        ) {
-          continue
-        }
-        // Skip auto-creation for instance-scoped persistent variables (e.g. MessageAttemptInterval)
-        // so that first getVariables call returns default without persisting; persistence occurs on first successful set.
-        if (variableMetadata.instance != null) {
-          continue
-        }
-        const defaultValue = variableMetadata.defaultValue
-        if (defaultValue != null) {
-          addConfigurationKey(
-            chargingStation,
-            configurationKeyName,
-            defaultValue,
-            {
-              readonly: isReadOnly(variableMetadata),
-              reboot: variableMetadata.rebootRequired === true,
-            },
-            { overwrite: false }
-          )
-          logger.info(
-            `${chargingStation.logPrefix()} Added missing configuration key for variable '${configurationKeyName}' with default '${defaultValue}'`
-          )
-        } else {
-          invalidVariables.add(variableKey)
-          if (variableMetadata.required === true) {
-            logger.error(
-              `${chargingStation.logPrefix()} Missing required configuration key mapping and no default for variable '${configurationKeyName}'`
-            )
-          } else {
-            logger.warn(
-              `${chargingStation.logPrefix()} Missing optional configuration key mapping and no default for variable '${configurationKeyName}'`
-            )
-          }
-        }
-      }
     }
     this.validatedStations.add(stationId)
   }
@@ -1287,5 +1233,70 @@ export class OCPP20VariableManager {
       component,
       variable,
     }
+  }
+
+  private validatePersistentVariableMapping (
+    chargingStation: ChargingStation,
+    variableMetadata: VariableMetadata,
+    invalidVariables: Set<string>
+  ): void {
+    // Enforce persistent non-write-only variables across components
+    if (!isPersistent(variableMetadata)) {
+      return
+    }
+    if (isWriteOnly(variableMetadata)) {
+      return
+    }
+    // Instance-scoped persistent variables are also auto-created when defaultValue is defined
+    const configurationKeyName = computeConfigurationKeyName(variableMetadata)
+    const configurationKey = getConfigurationKey(chargingStation, configurationKeyName)
+    const variableKey = buildCaseInsensitiveCompositeKey(
+      variableMetadata.component,
+      variableMetadata.instance,
+      variableMetadata.variable
+    )
+    if (configurationKey != null) {
+      return
+    }
+    // Allow size limit variables to remain intentionally unset.
+    if (
+      variableMetadata.variable === (OCPP20OptionalVariableName.ConfigurationValueSize as string) ||
+      variableMetadata.variable === (OCPP20OptionalVariableName.ValueSize as string) ||
+      variableMetadata.variable === (OCPP20OptionalVariableName.ReportingValueSize as string)
+    ) {
+      return
+    }
+    // Skip auto-creation for instance-scoped persistent variables (e.g. MessageAttemptInterval)
+    // so that first getVariables call returns default without persisting; persistence occurs on first successful set.
+    if (variableMetadata.instance != null) {
+      return
+    }
+    const defaultValue = variableMetadata.defaultValue
+    if (defaultValue == null) {
+      invalidVariables.add(variableKey)
+      if (variableMetadata.required === true) {
+        logger.error(
+          `${chargingStation.logPrefix()} Missing required configuration key mapping and no default for variable '${configurationKeyName}'`
+        )
+      } else {
+        logger.warn(
+          `${chargingStation.logPrefix()} Missing optional configuration key mapping and no default for variable '${configurationKeyName}'`
+        )
+      }
+      return
+    }
+    addConfigurationKey(
+      chargingStation,
+      configurationKeyName,
+      defaultValue,
+      {
+        readonly: isReadOnly(variableMetadata),
+        reboot: variableMetadata.rebootRequired === true,
+      },
+      { overwrite: false }
+    )
+    logger.info(
+      `${chargingStation.logPrefix()} Added missing configuration key for variable '${configurationKeyName}' with default '${defaultValue}'`
+    )
   }
 }
