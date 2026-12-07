@@ -718,22 +718,12 @@ export class OCPP20VariableManager {
     }
   }
 
-  private resolveVariableValue (
+  private resolvePersistentVariableValue (
     chargingStation: ChargingStation,
     component: ComponentType,
-    variable: VariableType
+    variableMetadata: VariableMetadata,
+    value: string
   ): string {
-    const variableMetadata = getVariableMetadata(
-      component.name,
-      variable.name,
-      variable.instance ?? component.instance
-    )
-    if (!variableMetadata) return ''
-
-    const compositeKey = buildScopedVariableKey(component, variable)
-
-    let value = resolveValue(chargingStation, variableMetadata)
-
     if (isPersistent(variableMetadata) && !isWriteOnly(variableMetadata)) {
       const evseScoped = isEvseScopedVariable(variableMetadata.component, variableMetadata.variable)
       const configurationKeyName = computeScopedConfigurationKeyName(variableMetadata, component)
@@ -763,14 +753,14 @@ export class OCPP20VariableManager {
       }
     }
 
-    if (isVolatile(variableMetadata) && !isReadOnly(variableMetadata)) {
-      const stationId = this.getStationId(chargingStation)
-      const override = this.getRuntimeOverrides(stationId).get(compositeKey)
-      if (override != null) {
-        value = override
-      }
-    }
+    return value
+  }
 
+  private resolveVariableDefaults (
+    chargingStation: ChargingStation,
+    variableMetadata: VariableMetadata,
+    value: string
+  ): string {
     if (
       variableMetadata.variable === (OCPP20OptionalVariableName.HeartbeatInterval as string) &&
       !value
@@ -789,6 +779,37 @@ export class OCPP20VariableManager {
     ) {
       value = Constants.DEFAULT_TX_UPDATED_INTERVAL_SECONDS.toString()
     }
+
+    return value
+  }
+
+  private resolveVariableValue (
+    chargingStation: ChargingStation,
+    component: ComponentType,
+    variable: VariableType
+  ): string {
+    const variableMetadata = getVariableMetadata(
+      component.name,
+      variable.name,
+      variable.instance ?? component.instance
+    )
+    if (!variableMetadata) return ''
+
+    const compositeKey = buildScopedVariableKey(component, variable)
+
+    let value = resolveValue(chargingStation, variableMetadata)
+
+    value = this.resolvePersistentVariableValue(chargingStation, component, variableMetadata, value)
+
+    if (isVolatile(variableMetadata) && !isReadOnly(variableMetadata)) {
+      const stationId = this.getStationId(chargingStation)
+      const override = this.getRuntimeOverrides(stationId).get(compositeKey)
+      if (override != null) {
+        value = override
+      }
+    }
+
+    value = this.resolveVariableDefaults(chargingStation, variableMetadata, value)
 
     value = applyPostProcess(chargingStation, variableMetadata, value)
     return value
