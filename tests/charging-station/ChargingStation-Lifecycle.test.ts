@@ -66,6 +66,8 @@ const createStaleConnection = (): NonNullable<ChargingStation['wsConnection']> =
   >
 
 const installBufferedMessageCallbackState = (target: object): void => {
+  // Real methods must resolve through the prototype chain: production dispatches intra-class calls via this.method().
+  Object.setPrototypeOf(target, ChargingStation.prototype)
   const callbackState = target as { bufferedMessageEntries?: unknown[] }
   const prototype = ChargingStation.prototype as unknown as {
     releaseAllBufferedMessageCallbacks: unknown
@@ -3216,6 +3218,7 @@ await describe('ChargingStation Lifecycle', async () => {
       t.mock.timers.enable({ apis: ['setTimeout'] })
       const transactionEventQueue: unknown[] = [{}]
       const savedQueueLengths: number[] = []
+      const shutdownEvents: string[] = []
       const stationLike = {
         bootNotificationResponse: {},
         closeWSConnection: () => undefined,
@@ -3229,6 +3232,7 @@ await describe('ChargingStation Lifecycle', async () => {
         pendingConfigurationSave: Promise.resolve(),
         saveConfiguration: () => {
           savedQueueLengths.push(transactionEventQueue.length)
+          shutdownEvents.push('saveConfiguration')
         },
         sharedLRUCache: { deleteChargingStationConfiguration: () => undefined },
         started: true,
@@ -3236,6 +3240,7 @@ await describe('ChargingStation Lifecycle', async () => {
         stopAlignedMeterValues: () => undefined,
         stopMessageSequence: () => {
           assert.deepStrictEqual(savedQueueLengths, [2])
+          shutdownEvents.push('stopMessageSequence')
           return Promise.resolve()
         },
       } as unknown as ChargingStation
@@ -3252,7 +3257,13 @@ await describe('ChargingStation Lifecycle', async () => {
         }
       ).performStop.call(stationLike)
 
-      assert.deepStrictEqual(savedQueueLengths, [2])
+      // Order is fatal here (runStopMessageSequence swallows stub errors): forced checkpoint save, stopMessageSequence, then finalizeShutdown's tail save.
+      assert.deepStrictEqual(shutdownEvents, [
+        'saveConfiguration',
+        'stopMessageSequence',
+        'saveConfiguration',
+      ])
+      assert.deepStrictEqual(savedQueueLengths, [2, 2])
     })
   })
 

@@ -2,7 +2,6 @@
  * @file Factory to construct a mock ChargingStation instance for tests.
  */
 
-import type { ChargingStation } from '../../../src/charging-station/index.js'
 import type {
   CachedRequest,
   ConnectorEntry,
@@ -20,6 +19,7 @@ import type {
   MockChargingStationResult,
 } from './StationHelpers.types.js'
 
+import { ChargingStation } from '../../../src/charging-station/ChargingStation.js'
 import { getConfigurationKey } from '../../../src/charging-station/index.js'
 import { type CoherentSession } from '../../../src/charging-station/meter-values/index.js'
 import { OCPPError } from '../../../src/exception/index.js'
@@ -873,6 +873,8 @@ export function createMockChargingStation (
     wsConnection: null as MockWebSocket | null,
     wsConnectionRetryCount: 0,
   }
+  // Real methods must resolve through the prototype chain: production dispatches intra-class calls via this.method().
+  Object.setPrototypeOf(station, ChargingStation.prototype)
 
   // Set up mock WebSocket connection
   station.wsConnection = mockWebSocket
