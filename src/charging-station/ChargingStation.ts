@@ -4110,8 +4110,8 @@ export class ChargingStation extends EventEmitter {
   }
 
   private resolveBufferedMessageIndex (): number {
-    const responseMessageIndex = this.messageQueue.findIndex(
-      bufferedMessage => this.isBufferedMessageResponse(bufferedMessage)
+    const responseMessageIndex = this.messageQueue.findIndex(bufferedMessage =>
+      this.isBufferedMessageResponse(bufferedMessage)
     )
     if (responseMessageIndex >= 0) {
       return responseMessageIndex
