@@ -3523,56 +3523,14 @@ export class OCPP20ServiceUtils {
       }
       cancellationController.abort()
       OCPP20ServiceUtils.stopTransactionOperations.delete(activeTransaction.connectorStatus)
-      let stillOwnsTransaction = false
-      try {
-        stillOwnsTransaction =
-          chargingStation.getConnectorStatus(connectorId, evseId) ===
-            activeTransaction.connectorStatus &&
-          activeTransaction.connectorStatus.transactionId?.toString() ===
-            activeTransaction.transactionId
-      } catch {
-        // A removed connector cannot still be owned by this operation.
-      }
-      let queueStateChanged = false
-      if (stillOwnsTransaction) {
-        const preDurableQueueRestored =
-          operation.durableEndedEvent == null &&
-          (operation.restorePreDurableEndedQueue?.() ?? false)
-        queueStateChanged = preDurableQueueRestored || queueStateChanged
-        delete operation.restorePreDurableEndedQueue
-        let hasDurableEnded = operation.durableEndedEvent != null
-        if (!preDurableQueueRestored) {
-          // Snapshot required: the loop removes events from the live queue
-          const transactionEventQueueSnapshot = [
-            ...(activeTransaction.connectorStatus.transactionEventQueue ?? []),
-          ]
-          for (const queuedEvent of transactionEventQueueSnapshot) {
-            if (
-              queuedEvent.request.eventType !== OCPP20TransactionEventEnumType.Ended ||
-              queuedEvent.request.transactionInfo.transactionId !== activeTransaction.transactionId
-            ) {
-              continue
-            }
-            if (operation.durableEndedEvent === queuedEvent) {
-              setTransactionEventQueueStaged(activeTransaction.connectorStatus, queuedEvent, false)
-              hasDurableEnded = true
-            } else if (isTransactionEventQueueStaged(queuedEvent)) {
-              queueStateChanged =
-                removeBoundedTransactionEvent(activeTransaction.connectorStatus, queuedEvent) ||
-                queueStateChanged
-            }
-          }
-        }
-        if (!hasDurableEnded) {
-          if (operation.restoreRetrySensitiveState == null) {
-            activeTransaction.connectorStatus.transactionEnding = transactionEndingAtEntry
-          } else {
-            operation.restoreRetrySensitiveState()
-          }
-          activeTransaction.connectorStatus.transactionRestored = true
-          queueStateChanged = true
-        }
-      }
+      const queueStateChanged = OCPP20ServiceUtils.restoreTransactionStateAfterCancel(
+        chargingStation,
+        connectorId,
+        evseId,
+        activeTransaction,
+        operation,
+        transactionEndingAtEntry
+      )
       reject(error)
       return queueStateChanged
     }
@@ -5641,6 +5599,35 @@ export class OCPP20ServiceUtils {
     )
   }
 
+  private static restoreQueuedEndedEvents (
+    activeTransaction: { connectorStatus: ConnectorStatus; transactionId: string },
+    operation: StopTransactionOperation
+  ): { hasDurableEnded: boolean; queueStateChanged: boolean } {
+    let hasDurableEnded = operation.durableEndedEvent != null
+    let queueStateChanged = false
+    // Snapshot required: the loop removes events from the live queue
+    const transactionEventQueueSnapshot = [
+      ...(activeTransaction.connectorStatus.transactionEventQueue ?? []),
+    ]
+    for (const queuedEvent of transactionEventQueueSnapshot) {
+      if (
+        queuedEvent.request.eventType !== OCPP20TransactionEventEnumType.Ended ||
+        queuedEvent.request.transactionInfo.transactionId !== activeTransaction.transactionId
+      ) {
+        continue
+      }
+      if (operation.durableEndedEvent === queuedEvent) {
+        setTransactionEventQueueStaged(activeTransaction.connectorStatus, queuedEvent, false)
+        hasDurableEnded = true
+      } else if (isTransactionEventQueueStaged(queuedEvent)) {
+        queueStateChanged =
+          removeBoundedTransactionEvent(activeTransaction.connectorStatus, queuedEvent) ||
+          queueStateChanged
+      }
+    }
+    return { hasDurableEnded, queueStateChanged }
+  }
+
   private static restoreQueuedStartedTransaction (
     chargingStation: ChargingStation,
     connectorId: number,
@@ -5701,6 +5688,53 @@ export class OCPP20ServiceUtils {
     }
     chargingStation.saveTransactionEventQueues()
     return true
+  }
+
+  private static restoreTransactionStateAfterCancel (
+    chargingStation: ChargingStation,
+    connectorId: number,
+    evseId: number | undefined,
+    activeTransaction: { connectorStatus: ConnectorStatus; transactionId: string },
+    operation: StopTransactionOperation,
+    transactionEndingAtEntry: boolean | undefined
+  ): boolean {
+    let stillOwnsTransaction = false
+    try {
+      stillOwnsTransaction =
+        chargingStation.getConnectorStatus(connectorId, evseId) ===
+          activeTransaction.connectorStatus &&
+        activeTransaction.connectorStatus.transactionId?.toString() ===
+          activeTransaction.transactionId
+    } catch {
+      // A removed connector cannot still be owned by this operation.
+    }
+    if (!stillOwnsTransaction) {
+      return false
+    }
+    let queueStateChanged = false
+    const preDurableQueueRestored =
+      operation.durableEndedEvent == null && (operation.restorePreDurableEndedQueue?.() ?? false)
+    queueStateChanged = preDurableQueueRestored || queueStateChanged
+    delete operation.restorePreDurableEndedQueue
+    let hasDurableEnded = operation.durableEndedEvent != null
+    if (!preDurableQueueRestored) {
+      const queuedEndedEvents = OCPP20ServiceUtils.restoreQueuedEndedEvents(
+        activeTransaction,
+        operation
+      )
+      queueStateChanged = queuedEndedEvents.queueStateChanged || queueStateChanged
+      hasDurableEnded = queuedEndedEvents.hasDurableEnded
+    }
+    if (!hasDurableEnded) {
+      if (operation.restoreRetrySensitiveState == null) {
+        activeTransaction.connectorStatus.transactionEnding = transactionEndingAtEntry
+      } else {
+        operation.restoreRetrySensitiveState()
+      }
+      activeTransaction.connectorStatus.transactionRestored = true
+      queueStateChanged = true
+    }
+    return queueStateChanged
   }
 
   private static resumeConnectorTransactionMeterValues (
