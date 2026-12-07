@@ -873,8 +873,7 @@ export function createMockChargingStation (
     wsConnection: null as MockWebSocket | null,
     wsConnectionRetryCount: 0,
   }
-  // Prototype-based mock: real ChargingStation methods must resolve through the
-  // prototype chain, mirroring production intra-class dispatch (this.method()).
+  // Real methods must resolve through the prototype chain: production dispatches intra-class calls via this.method().
   Object.setPrototypeOf(station, ChargingStation.prototype)
 
   // Set up mock WebSocket connection

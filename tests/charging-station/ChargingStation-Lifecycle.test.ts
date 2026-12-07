@@ -66,8 +66,7 @@ const createStaleConnection = (): NonNullable<ChargingStation['wsConnection']> =
   >
 
 const installBufferedMessageCallbackState = (target: object): void => {
-  // Prototype-based receiver: real ChargingStation methods must resolve through
-  // the prototype chain, mirroring production intra-class dispatch (this.method()).
+  // Real methods must resolve through the prototype chain: production dispatches intra-class calls via this.method().
   Object.setPrototypeOf(target, ChargingStation.prototype)
   const callbackState = target as { bufferedMessageEntries?: unknown[] }
   const prototype = ChargingStation.prototype as unknown as {
@@ -3255,8 +3254,7 @@ await describe('ChargingStation Lifecycle', async () => {
         }
       ).performStop.call(stationLike)
 
-      // First entry: the forced deferred queue checkpoint (already asserted inside
-      // stopMessageSequence). Second entry: finalizeShutdown's tail configuration save.
+      // Forced queue checkpoint (asserted in the stopMessageSequence stub above), then finalizeShutdown's tail configuration save.
       assert.deepStrictEqual(savedQueueLengths, [2, 2])
     })
   })
