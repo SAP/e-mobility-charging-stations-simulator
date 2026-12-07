@@ -1883,7 +1883,7 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       if (transactionId == null) continue
       const delivery = TransactionMeterValueDeliveryBarrier.begin(connectorStatus, transactionId)
       if (delivery == null) {
-        for (const sample of samples) sample.delivery?.settle(true)
+        this.settleSampleDeliveries(samples)
         return []
       }
       const intervalState = captureTransactionIntervalState(connectorStatus)
@@ -1916,7 +1916,7 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
         }
       } catch (error) {
         delivery.settle(true)
-        for (const sample of samples) sample.delivery?.settle(true)
+        this.settleSampleDeliveries(samples)
         logger.warn(
           `${chargingStation.logPrefix()} ${moduleName}.buildTriggeredMeterValuesTarget: ${getErrorMessage(error)}`
         )
@@ -4847,6 +4847,10 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       ...(techInfo !== undefined && { techInfo }),
     })
     this.sendQueuedSecurityEvents(chargingStation)
+  }
+
+  private settleSampleDeliveries (samples: TriggeredMeterValueSample[]): void {
+    for (const sample of samples) sample.delivery?.settle(true)
   }
 
   /**
