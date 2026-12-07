@@ -3599,63 +3599,32 @@ export class ChargingStation extends EventEmitter {
   }
 
   private async onOpen (): Promise<void> {
-    if (this.isWebSocketConnectionOpened()) {
-      this.emitChargingStationEvent(ChargingStationEvents.connected)
-      this.emitChargingStationEvent(ChargingStationEvents.updated)
-      logger.info(
-        `${this.logPrefix()} ${moduleName}.onOpen: Connection to OCPP server through ${
-          this.wsConnectionUrl.href
-        } succeeded`
-      )
-      let registrationRetryCount = 0
-      const wasAcceptedAtOpen = this.inAcceptedState()
-      if (isNotEmptyArray(this.messageQueue)) this.setIntervalFlushMessageBuffer()
-      this.flushMessageBuffer()
-      if (!wasAcceptedAtOpen) {
-        do {
-          await /* NOSONAR -- sequential by design */ this.ocppRequestService.requestHandler<
-            BootNotificationRequest,
-            BootNotificationResponse
-          >(this, RequestCommand.BOOT_NOTIFICATION, this.bootNotificationRequest, {
-            skipBufferingOnError: true,
-          })
-          if (this.bootNotificationResponse != null) {
-            this.bootNotificationResponse.currentTime =
-              convertToDate(this.bootNotificationResponse.currentTime) ?? new Date()
-          }
-          if (!this.inAcceptedState()) {
-            ++registrationRetryCount
-            await /* NOSONAR -- sequential by design */ sleep(
-              computeExponentialBackOffDelay({
-                baseDelayMs:
-                  this.bootNotificationResponse?.interval != null
-                    ? secondsToMilliseconds(this.bootNotificationResponse.interval)
-                    : Constants.DEFAULT_BOOT_NOTIFICATION_INTERVAL_MS,
-                jitterMs: Constants.DEFAULT_WS_RECONNECT_TIMEOUT_OFFSET_MS,
-                retryNumber: registrationRetryCount,
-              })
-            )
-          }
-        } while (
-          !this.inAcceptedState() &&
-          (this.stationInfo?.registrationMaxRetries === -1 ||
-            registrationRetryCount <= (this.stationInfo?.registrationMaxRetries ?? 0))
-        )
-      }
-      if (!this.inAcceptedState()) {
-        logger.error(
-          // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-          `${this.logPrefix()} ${moduleName}.onOpen: Registration failure: maximum retries reached (${registrationRetryCount.toString()}) or retry disabled (${this.stationInfo?.registrationMaxRetries?.toString()})`
-        )
-      } else if (wasAcceptedAtOpen) {
-        await this.startAlignedMeterValuesAfterReplay()
-      }
-      this.emitChargingStationEvent(ChargingStationEvents.updated)
-    } else {
+    if (!this.isWebSocketConnectionOpened()) {
       logger.warn(
         `${this.logPrefix()} ${moduleName}.onOpen: Connection to OCPP server through ${this.wsConnectionUrl.href} failed`
       )
+      return
     }
+    this.emitChargingStationEvent(ChargingStationEvents.connected)
+    this.emitChargingStationEvent(ChargingStationEvents.updated)
+    logger.info(
+      `${this.logPrefix()} ${moduleName}.onOpen: Connection to OCPP server through ${
+        this.wsConnectionUrl.href
+      } succeeded`
+    )
+    const wasAcceptedAtOpen = this.inAcceptedState()
+    if (isNotEmptyArray(this.messageQueue)) this.setIntervalFlushMessageBuffer()
+    this.flushMessageBuffer()
+    const registrationRetryCount = wasAcceptedAtOpen ? 0 : await this.registerStation()
+    if (!this.inAcceptedState()) {
+      logger.error(
+        // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
+        `${this.logPrefix()} ${moduleName}.onOpen: Registration failure: maximum retries reached (${registrationRetryCount.toString()}) or retry disabled (${this.stationInfo?.registrationMaxRetries?.toString()})`
+      )
+    } else if (wasAcceptedAtOpen) {
+      await this.startAlignedMeterValuesAfterReplay()
+    }
+    this.emitChargingStationEvent(ChargingStationEvents.updated)
   }
 
   private onPing (): void {
@@ -3970,6 +3939,40 @@ export class ChargingStation extends EventEmitter {
         `${this.logPrefix()} ${moduleName}.reconnect: WebSocket connection retries failure: maximum retries reached (${this.wsConnectionRetryCount.toString()}) or retries disabled (${this.stationInfo?.autoReconnectMaxRetries?.toString()})`
       )
     }
+  }
+
+  private async registerStation (): Promise<number> {
+    let registrationRetryCount = 0
+    do {
+      await /* NOSONAR -- sequential by design */ this.ocppRequestService.requestHandler<
+        BootNotificationRequest,
+        BootNotificationResponse
+      >(this, RequestCommand.BOOT_NOTIFICATION, this.bootNotificationRequest, {
+        skipBufferingOnError: true,
+      })
+      if (this.bootNotificationResponse != null) {
+        this.bootNotificationResponse.currentTime =
+          convertToDate(this.bootNotificationResponse.currentTime) ?? new Date()
+      }
+      if (!this.inAcceptedState()) {
+        ++registrationRetryCount
+        await /* NOSONAR -- sequential by design */ sleep(
+          computeExponentialBackOffDelay({
+            baseDelayMs:
+              this.bootNotificationResponse?.interval != null
+                ? secondsToMilliseconds(this.bootNotificationResponse.interval)
+                : Constants.DEFAULT_BOOT_NOTIFICATION_INTERVAL_MS,
+            jitterMs: Constants.DEFAULT_WS_RECONNECT_TIMEOUT_OFFSET_MS,
+            retryNumber: registrationRetryCount,
+          })
+        )
+      }
+    } while (
+      !this.inAcceptedState() &&
+      (this.stationInfo?.registrationMaxRetries === -1 ||
+        registrationRetryCount <= (this.stationInfo?.registrationMaxRetries ?? 0))
+    )
+    return registrationRetryCount
   }
 
   private rejectTransactionEventQueueSaveWaiters (
