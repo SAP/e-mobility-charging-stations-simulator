@@ -5370,42 +5370,11 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       return false
     }
 
-    const now = new Date()
-    const validFromDate = convertToDate(chargingProfile.validFrom)
-    const validToDate = convertToDate(chargingProfile.validTo)
-    if (validFromDate && validToDate) {
-      if (validFromDate >= validToDate) {
-        logger.warn(
-          `${chargingStation.logPrefix()} ${moduleName}.validateChargingProfile: validFrom must be before validTo`
-        )
-        return false
-      }
-    }
-
-    if (validToDate && validToDate <= now) {
-      logger.warn(
-        `${chargingStation.logPrefix()} ${moduleName}.validateChargingProfile: Charging profile already expired`
-      )
+    if (!this.validateChargingProfileValidityPeriod(chargingStation, chargingProfile)) {
       return false
     }
 
-    if (
-      chargingProfile.recurrencyKind &&
-      chargingProfile.chargingProfileKind !== OCPP20ChargingProfileKindEnumType.Recurring
-    ) {
-      logger.warn(
-        `${chargingStation.logPrefix()} ${moduleName}.validateChargingProfile: recurrencyKind only valid for Recurring profile kind`
-      )
-      return false
-    }
-
-    if (
-      chargingProfile.chargingProfileKind === OCPP20ChargingProfileKindEnumType.Recurring &&
-      !chargingProfile.recurrencyKind
-    ) {
-      logger.warn(
-        `${chargingStation.logPrefix()} ${moduleName}.validateChargingProfile: Recurring profile kind requires recurrencyKind`
-      )
+    if (!this.validateChargingProfileRecurrencyConsistency(chargingStation, chargingProfile)) {
       return false
     }
 
@@ -5497,6 +5466,71 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
     logger.debug(
       `${chargingStation.logPrefix()} ${moduleName}.validateChargingProfilePurpose: Purpose validation passed for profile ${chargingProfile.id.toString()}`
     )
+    return true
+  }
+
+  /**
+   * Validates charging profile recurrency consistency
+   * @param chargingStation - The charging station instance
+   * @param chargingProfile - The charging profile to validate
+   * @returns `true` if recurrency validation passes, `false` otherwise
+   */
+  private validateChargingProfileRecurrencyConsistency (
+    chargingStation: ChargingStation,
+    chargingProfile: OCPP20ChargingProfileType
+  ): boolean {
+    if (
+      chargingProfile.recurrencyKind &&
+      chargingProfile.chargingProfileKind !== OCPP20ChargingProfileKindEnumType.Recurring
+    ) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.validateChargingProfileRecurrencyConsistency: recurrencyKind only valid for Recurring profile kind`
+      )
+      return false
+    }
+
+    if (
+      chargingProfile.chargingProfileKind === OCPP20ChargingProfileKindEnumType.Recurring &&
+      !chargingProfile.recurrencyKind
+    ) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.validateChargingProfileRecurrencyConsistency: Recurring profile kind requires recurrencyKind`
+      )
+      return false
+    }
+
+    return true
+  }
+
+  /**
+   * Validates charging profile validity period
+   * @param chargingStation - The charging station instance
+   * @param chargingProfile - The charging profile to validate
+   * @returns `true` if validity period validation passes, `false` otherwise
+   */
+  private validateChargingProfileValidityPeriod (
+    chargingStation: ChargingStation,
+    chargingProfile: OCPP20ChargingProfileType
+  ): boolean {
+    const now = new Date()
+    const validFromDate = convertToDate(chargingProfile.validFrom)
+    const validToDate = convertToDate(chargingProfile.validTo)
+    if (validFromDate && validToDate) {
+      if (validFromDate >= validToDate) {
+        logger.warn(
+          `${chargingStation.logPrefix()} ${moduleName}.validateChargingProfileValidityPeriod: validFrom must be before validTo`
+        )
+        return false
+      }
+    }
+
+    if (validToDate && validToDate <= now) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.validateChargingProfileValidityPeriod: Charging profile already expired`
+      )
+      return false
+    }
+
     return true
   }
 
