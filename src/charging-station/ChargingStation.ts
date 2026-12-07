@@ -2234,6 +2234,35 @@ export class ChargingStation extends EventEmitter {
     }
   }
 
+  /**
+   * Creates the evse statuses from the template evses configuration,
+   * initializing their connectors.
+   * @param stationTemplate - Template whose evses configuration is created.
+   */
+  private createEvsesFromTemplate (stationTemplate: ChargingStationTemplate): void {
+    const templateEvses = stationTemplate.Evses ?? {}
+    for (const evseKey in templateEvses) {
+      const evseId = convertToInt(evseKey)
+      const evseStatus: EvseStatus = {
+        availability: AvailabilityType.Operative,
+        connectors: buildConnectorsMap(
+          templateEvses[evseKey].Connectors,
+          this.logPrefix(),
+          this.templateFile
+        ),
+        ...(isNotEmptyArray(templateEvses[evseKey].MeterValues) && {
+          MeterValues: clone(templateEvses[evseKey].MeterValues),
+        }),
+      }
+      this.evses.set(evseId, evseStatus)
+      initializeConnectorsMapStatus(
+        evseStatus.connectors,
+        this.logPrefix(),
+        getDefaultConnectorMaximumPower(stationTemplate)
+      )
+    }
+  }
+
   private discardPersistence (): void {
     this.persistenceDiscarded = true
     this.transactionEventQueueSaveDirty = false
@@ -3140,27 +3169,7 @@ export class ChargingStation extends EventEmitter {
       logger.error(`${this.logPrefix()} ${moduleName}.initializeEvsesFromTemplate: ${errorMsg}`)
       throw new BaseError(errorMsg)
     }
-    if (stationTemplate.Evses?.[0] == null) {
-      logger.warn(
-        `${this.logPrefix()} ${moduleName}.initializeEvsesFromTemplate: Charging station information from template ${
-          this.templateFile
-        } with no evse id 0 configuration`
-      )
-    }
-    if (stationTemplate.Evses?.[0]?.Connectors[0] == null) {
-      logger.warn(
-        `${this.logPrefix()} ${moduleName}.initializeEvsesFromTemplate: Charging station information from template ${
-          this.templateFile
-        } with evse id 0 with no connector id 0 configuration`
-      )
-    }
-    if (Object.keys(stationTemplate.Evses?.[0]?.Connectors as object).length > 1) {
-      logger.warn(
-        `${this.logPrefix()} ${moduleName}.initializeEvsesFromTemplate: Charging station information from template ${
-          this.templateFile
-        } with evse id 0 with more than one connector configuration, only connector id 0 configuration will be used`
-      )
-    }
+    this.warnTemplateEvse0Configuration(stationTemplate)
     if (stationTemplate.Evses != null) {
       const evsesConfigHash = hash(
         Constants.DEFAULT_HASH_ALGORITHM,
@@ -3174,26 +3183,7 @@ export class ChargingStation extends EventEmitter {
         this.evsesConfigurationHash = evsesConfigHash
         const templateMaxEvses = getMaxNumberOfEvses(stationTemplate.Evses)
         if (templateMaxEvses > 0) {
-          for (const evseKey in stationTemplate.Evses) {
-            const evseId = convertToInt(evseKey)
-            const evseStatus: EvseStatus = {
-              availability: AvailabilityType.Operative,
-              connectors: buildConnectorsMap(
-                stationTemplate.Evses[evseKey].Connectors,
-                this.logPrefix(),
-                this.templateFile
-              ),
-              ...(isNotEmptyArray(stationTemplate.Evses[evseKey].MeterValues) && {
-                MeterValues: clone(stationTemplate.Evses[evseKey].MeterValues),
-              }),
-            }
-            this.evses.set(evseId, evseStatus)
-            initializeConnectorsMapStatus(
-              evseStatus.connectors,
-              this.logPrefix(),
-              getDefaultConnectorMaximumPower(stationTemplate)
-            )
-          }
+          this.createEvsesFromTemplate(stationTemplate)
           this.saveEvsesStatus()
         } else {
           logger.warn(
@@ -4884,6 +4874,35 @@ export class ChargingStation extends EventEmitter {
             ).toFixed(0)} V L-N); verify template voltageOut intent.`
       logger.warn(
         `${this.logPrefix()} ${moduleName}.warnLineToLineVoltageOut: voltageOut=${voltageOut.toString()} V matches a line-to-line nominal value; the simulator treats voltageOut as line-to-neutral (phase voltage).${derivedInfo}${suggestion}`
+      )
+    }
+  }
+
+  /**
+   * Warns when the template evse 0 configuration is missing, has no
+   * connector 0 configuration or defines more than one connector.
+   * @param stationTemplate - Template whose evse 0 configuration is checked.
+   */
+  private warnTemplateEvse0Configuration (stationTemplate: ChargingStationTemplate): void {
+    if (stationTemplate.Evses?.[0] == null) {
+      logger.warn(
+        `${this.logPrefix()} ${moduleName}.warnTemplateEvse0Configuration: Charging station information from template ${
+          this.templateFile
+        } with no evse id 0 configuration`
+      )
+    }
+    if (stationTemplate.Evses?.[0]?.Connectors[0] == null) {
+      logger.warn(
+        `${this.logPrefix()} ${moduleName}.warnTemplateEvse0Configuration: Charging station information from template ${
+          this.templateFile
+        } with evse id 0 with no connector id 0 configuration`
+      )
+    }
+    if (Object.keys(stationTemplate.Evses?.[0]?.Connectors as object).length > 1) {
+      logger.warn(
+        `${this.logPrefix()} ${moduleName}.warnTemplateEvse0Configuration: Charging station information from template ${
+          this.templateFile
+        } with evse id 0 with more than one connector configuration, only connector id 0 configuration will be used`
       )
     }
   }
