@@ -666,6 +666,26 @@ export abstract class OCPPRequestService {
     return detachedWaiters
   }
 
+  private canSendMessage (
+    chargingStation: ChargingStation,
+    commandName: OCPPCommandName,
+    messageType: MessageType,
+    requestParams: RequestParams
+  ): boolean {
+    return (
+      ((chargingStation.inUnknownState() ||
+        chargingStation.inPendingState() ||
+        chargingStation.inRejectedState()) &&
+        getEnumStringValue(RequestCommand, commandName) === RequestCommand.BOOT_NOTIFICATION) ||
+      (chargingStation.stationInfo?.ocppStrictCompliance === false &&
+        chargingStation.inUnknownState()) ||
+      chargingStation.inAcceptedState() ||
+      (chargingStation.inPendingState() &&
+        (requestParams.triggerMessage === true ||
+          messageType === MessageType.CALL_RESULT_MESSAGE))
+    )
+  }
+
   private createPendingSendOperation (
     chargingStation: ChargingStation,
     messageId: string,
@@ -1214,6 +1234,27 @@ export abstract class OCPPRequestService {
     }
   }
 
+  private getCancellationErrorAfterRequestStart (
+    chargingStation: ChargingStation,
+    cancellationState: OutgoingCallCancellationState | undefined,
+    cancellationGeneration: number,
+    requestParams: RequestParams
+  ): OCPPError | undefined {
+    if (cancellationState == null) return undefined
+    const destructiveCancellation =
+      cancellationState.destructiveGeneration > cancellationGeneration
+    if (
+      destructiveCancellation ||
+      (cancellationState.generation > cancellationGeneration &&
+        !this.retainMessageOnCancellation(chargingStation, requestParams))
+    ) {
+      return destructiveCancellation
+        ? (cancellationState.destructiveError ?? cancellationState.latestError)
+        : cancellationState.latestError
+    }
+    return undefined
+  }
+
   private async internalSendMessage (
     chargingStation: ChargingStation,
     messageId: string,
@@ -1231,16 +1272,6 @@ export abstract class OCPPRequestService {
       requestParams.responseTimeoutMs != null && requestParams.responseTimeoutMs > 0
         ? requestParams.responseTimeoutMs
         : this.getDefaultResponseTimeoutMs(chargingStation)
-    const canSendMessage = (): boolean =>
-      ((chargingStation.inUnknownState() ||
-        chargingStation.inPendingState() ||
-        chargingStation.inRejectedState()) &&
-        getEnumStringValue(RequestCommand, commandName) === RequestCommand.BOOT_NOTIFICATION) ||
-      (chargingStation.stationInfo?.ocppStrictCompliance === false &&
-        chargingStation.inUnknownState()) ||
-      chargingStation.inAcceptedState() ||
-      (chargingStation.inPendingState() &&
-        (requestParams.triggerMessage === true || messageType === MessageType.CALL_RESULT_MESSAGE))
     const buildInvalidStateError = (): OCPPError =>
       new OCPPError(
         ErrorType.SECURITY_ERROR,
@@ -1248,7 +1279,9 @@ export abstract class OCPPRequestService {
         `Cannot send command ${commandName} PDU when the charging station is in ${chargingStation.bootNotificationResponse?.status} state on the central server`,
         commandName
       )
-    if (!canSendMessage()) throw buildInvalidStateError()
+    if (!this.canSendMessage(chargingStation, commandName, messageType, requestParams)) {
+      throw buildInvalidStateError()
+    }
 
     if (messageType !== MessageType.CALL_MESSAGE) {
       const operation = this.createPendingSendOperation(
@@ -1265,24 +1298,14 @@ export abstract class OCPPRequestService {
     }
 
     const cancellationStateAtStart = this.outgoingCallCancellationStates.get(chargingStation)
-    if (cancellationStateAtStart?.destructiveError != null) {
-      try {
-        requestParams.onTransportError?.(cancellationStateAtStart.destructiveError, false)
-      } catch (callbackError: unknown) {
-        logger.error(
-          `${chargingStation.logPrefix()} ${moduleName}.internalSendMessage: onTransportError callback failed after permanent cancellation for message id '${messageId}':`,
-          callbackError
-        )
-      }
-      throw cancellationStateAtStart.destructiveError
-    }
+    this.throwIfPermanentlyCancelled(
+      chargingStation,
+      messageId,
+      cancellationStateAtStart,
+      requestParams
+    )
     const cancellationGeneration =
       cancellationGenerationAtRequestStart ?? cancellationStateAtStart?.generation ?? 0
-    const retainOnCancellation = (): boolean =>
-      chargingStation.isStopping()
-        ? requestParams.bufferOnErrorDuringStationStop === true ||
-          requestParams.waitForResponseOnStationStop === true
-        : requestParams.skipBufferingOnError === false
     const operation = this.createPendingSendOperation(
       chargingStation,
       messageId,
@@ -1292,10 +1315,7 @@ export abstract class OCPPRequestService {
       requestParams,
       responseTimeoutMs
     )
-    const materializeOnCancellation =
-      requestParams.materializeOnCancellationBeforeSend === true &&
-      requestParams.bufferOnErrorDuringStationStop === true
-    if (materializeOnCancellation) {
+    if (this.shouldMaterializePreSendCall(requestParams)) {
       this.registerPreSendBufferedCall(chargingStation, messageId, operation)
     }
     try {
@@ -1306,13 +1326,10 @@ export abstract class OCPPRequestService {
           clampToSafeTimerValue(OCPPConstants.OCPP_WEBSOCKET_TIMEOUT_MS) +
             clampToSafeTimerValue(responseTimeoutMs)
         ),
-        retainOnCancellation
+        () => this.retainMessageOnCancellation(chargingStation, requestParams)
       )
     } catch (error: unknown) {
-      const transportError =
-        error instanceof OCPPError
-          ? error
-          : new OCPPError(ErrorType.GENERIC_ERROR, getErrorMessage(error), commandName)
+      const transportError = this.toTransportError(error, commandName)
       if (operation.materialized) return await operation.promise
       this.unregisterPreSendBufferedCall(chargingStation, messageId)
       operation.rejectBeforeSend(transportError, true)
@@ -1320,20 +1337,17 @@ export abstract class OCPPRequestService {
     }
     if (operation.materialized) return await operation.promise
     const cancellationState = this.outgoingCallCancellationStates.get(chargingStation)
-    const destructiveCancellation =
-      cancellationState != null && cancellationState.destructiveGeneration > cancellationGeneration
-    if (
-      cancellationState != null &&
-      (destructiveCancellation ||
-        (cancellationState.generation > cancellationGeneration && !retainOnCancellation()))
-    ) {
-      const cancellationError = destructiveCancellation
-        ? (cancellationState.destructiveError ?? cancellationState.latestError)
-        : cancellationState.latestError
+    const cancellationError = this.getCancellationErrorAfterRequestStart(
+      chargingStation,
+      cancellationState,
+      cancellationGeneration,
+      requestParams
+    )
+    if (cancellationError != null) {
       operation.rejectBeforeSend(cancellationError, true)
       return await operation.promise
     }
-    if (!canSendMessage()) {
+    if (!this.canSendMessage(chargingStation, commandName, messageType, requestParams)) {
       operation.rejectBeforeSend(buildInvalidStateError(), false)
       return await operation.promise
     }
@@ -1392,6 +1406,16 @@ export abstract class OCPPRequestService {
     })
   }
 
+  private retainMessageOnCancellation (
+    chargingStation: ChargingStation,
+    requestParams: RequestParams
+  ): boolean {
+    return chargingStation.isStopping()
+      ? requestParams.bufferOnErrorDuringStationStop === true ||
+        requestParams.waitForResponseOnStationStop === true
+      : requestParams.skipBufferingOnError === false
+  }
+
   private setCachedRequest (
     chargingStation: ChargingStation,
     params: {
@@ -1416,6 +1440,37 @@ export abstract class OCPPRequestService {
       params.onTransportLost,
       params.responseTimeoutMs,
     ])
+  }
+
+  private shouldMaterializePreSendCall (requestParams: RequestParams): boolean {
+    return (
+      requestParams.materializeOnCancellationBeforeSend === true &&
+      requestParams.bufferOnErrorDuringStationStop === true
+    )
+  }
+
+  private throwIfPermanentlyCancelled (
+    chargingStation: ChargingStation,
+    messageId: string,
+    cancellationState: OutgoingCallCancellationState | undefined,
+    requestParams: RequestParams
+  ): void {
+    if (cancellationState?.destructiveError == null) return
+    try {
+      requestParams.onTransportError?.(cancellationState.destructiveError, false)
+    } catch (callbackError: unknown) {
+      logger.error(
+        `${chargingStation.logPrefix()} ${moduleName}.throwIfPermanentlyCancelled: onTransportError callback failed after permanent cancellation for message id '${messageId}':`,
+        callbackError
+      )
+    }
+    throw cancellationState.destructiveError
+  }
+
+  private toTransportError (error: unknown, commandName: OCPPCommandName): OCPPError {
+    return error instanceof OCPPError
+      ? error
+      : new OCPPError(ErrorType.GENERIC_ERROR, getErrorMessage(error), commandName)
   }
 
   private unregisterPreSendBufferedCall (chargingStation: ChargingStation, messageId: string): void {
