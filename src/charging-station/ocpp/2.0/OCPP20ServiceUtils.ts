@@ -7092,6 +7092,22 @@ export class OCPP20ServiceUtils {
     let preparedIntervalCarry: Record<string, number> | undefined
     let preparedPublicKeySentInTransaction: boolean | undefined
     let terminalPayloadPrepared = false
+    const computeRetryIntervalCarry = (): Record<string, number> => {
+      const retryIntervalCarry = {
+        ...checkpoint.transactionEnergyActiveImportIntervalCarry,
+      }
+      if (preparedIntervalCarry != null) {
+        for (const [key, currentValue] of Object.entries(
+          connectorStatus.transactionEnergyActiveImportIntervalCarry ?? {}
+        )) {
+          const addedAfterPreparation = currentValue - (preparedIntervalCarry[key] ?? 0)
+          if (Number.isFinite(addedAfterPreparation) && addedAfterPreparation > 0) {
+            retryIntervalCarry[key] = (retryIntervalCarry[key] ?? 0) + addedAfterPreparation
+          }
+        }
+      }
+      return retryIntervalCarry
+    }
     const restoreRetrySensitiveState = (restartSamplers = true): void => {
       connectorStatus.publicKeySentInTransaction =
         terminalPayloadPrepared &&
@@ -7114,19 +7130,7 @@ export class OCPP20ServiceUtils {
           ...checkpoint.transactionEnergyActiveImportIntervalBaselines,
         }
       }
-      const retryIntervalCarry = {
-        ...checkpoint.transactionEnergyActiveImportIntervalCarry,
-      }
-      if (preparedIntervalCarry != null) {
-        for (const [key, currentValue] of Object.entries(
-          connectorStatus.transactionEnergyActiveImportIntervalCarry ?? {}
-        )) {
-          const addedAfterPreparation = currentValue - (preparedIntervalCarry[key] ?? 0)
-          if (Number.isFinite(addedAfterPreparation) && addedAfterPreparation > 0) {
-            retryIntervalCarry[key] = (retryIntervalCarry[key] ?? 0) + addedAfterPreparation
-          }
-        }
-      }
+      const retryIntervalCarry = computeRetryIntervalCarry()
       if (isEmpty(retryIntervalCarry)) {
         delete connectorStatus.transactionEnergyActiveImportIntervalCarry
       } else {
