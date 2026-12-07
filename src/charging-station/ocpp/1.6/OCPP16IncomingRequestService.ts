@@ -1008,6 +1008,60 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     }
   }
 
+  private clearAllConnectorsChargingProfiles (
+    chargingStation: ChargingStation,
+    commandPayload: OCPP16ClearChargingProfileRequest
+  ): boolean {
+    let clearedCP = false
+    for (const { connectorStatus } of chargingStation.iterateConnectors()) {
+      const clearedConnectorCP = OCPP16ServiceUtils.clearChargingProfiles(
+        chargingStation,
+        commandPayload,
+        requireOCPP16ChargingProfiles(connectorStatus.chargingProfiles)
+      )
+      if (clearedConnectorCP && !clearedCP) {
+        clearedCP = true
+      }
+    }
+    return clearedCP
+  }
+
+  private clearConnectorChargingProfiles (
+    chargingStation: ChargingStation,
+    connectorId: number,
+    commandPayload: OCPP16ClearChargingProfileRequest
+  ): OCPP16ClearChargingProfileResponse | undefined {
+    if (!chargingStation.hasConnector(connectorId)) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestClearChargingProfile: Trying to clear a charging profile(s) to a non-existent connector id ${connectorId.toString()}`
+      )
+      return OCPP16Constants.OCPP_CLEAR_CHARGING_PROFILE_RESPONSE_UNKNOWN
+    }
+    const connectorStatus = chargingStation.getConnectorStatus(connectorId)
+    if (isNotEmptyArray(connectorStatus?.chargingProfiles)) {
+      const { chargingProfilePurpose, id, stackLevel } = commandPayload
+      if (id == null && chargingProfilePurpose == null && stackLevel == null) {
+        connectorStatus.chargingProfiles = []
+        logger.debug(
+          `${chargingStation.logPrefix()} ${moduleName}.handleRequestClearChargingProfile: All charging profile(s) cleared on connector id ${connectorId.toString()}`
+        )
+        return OCPP16Constants.OCPP_CLEAR_CHARGING_PROFILE_RESPONSE_ACCEPTED
+      }
+      const clearedCP = OCPP16ServiceUtils.clearChargingProfiles(
+        chargingStation,
+        commandPayload,
+        requireOCPP16ChargingProfiles(connectorStatus.chargingProfiles)
+      )
+      if (clearedCP) {
+        logger.debug(
+          `${chargingStation.logPrefix()} ${moduleName}.handleRequestClearChargingProfile: Matching charging profile(s) cleared on connector id ${connectorId.toString()}`
+        )
+        return OCPP16Constants.OCPP_CLEAR_CHARGING_PROFILE_RESPONSE_ACCEPTED
+      }
+    }
+    return undefined
+  }
+
   private collectAllConfigurationKeys (chargingStation: ChargingStation): GetConfigurationResponse {
     const configurationKey: OCPPConfigurationKey[] = []
     for (const configKey of chargingStation.ocppConfiguration?.configurationKey ?? []) {
@@ -1307,49 +1361,14 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     }
     const { connectorId } = commandPayload
     if (connectorId != null) {
-      if (!chargingStation.hasConnector(connectorId)) {
-        logger.warn(
-          `${chargingStation.logPrefix()} ${moduleName}.handleRequestClearChargingProfile: Trying to clear a charging profile(s) to a non-existent connector id ${connectorId.toString()}`
-        )
-        return OCPP16Constants.OCPP_CLEAR_CHARGING_PROFILE_RESPONSE_UNKNOWN
-      }
-      const connectorStatus = chargingStation.getConnectorStatus(connectorId)
-      if (isNotEmptyArray(connectorStatus?.chargingProfiles)) {
-        const { chargingProfilePurpose, id, stackLevel } = commandPayload
-        if (id == null && chargingProfilePurpose == null && stackLevel == null) {
-          connectorStatus.chargingProfiles = []
-          logger.debug(
-            `${chargingStation.logPrefix()} ${moduleName}.handleRequestClearChargingProfile: All charging profile(s) cleared on connector id ${connectorId.toString()}`
-          )
-          return OCPP16Constants.OCPP_CLEAR_CHARGING_PROFILE_RESPONSE_ACCEPTED
-        }
-        const clearedCP = OCPP16ServiceUtils.clearChargingProfiles(
-          chargingStation,
-          commandPayload,
-          requireOCPP16ChargingProfiles(connectorStatus.chargingProfiles)
-        )
-        if (clearedCP) {
-          logger.debug(
-            `${chargingStation.logPrefix()} ${moduleName}.handleRequestClearChargingProfile: Matching charging profile(s) cleared on connector id ${connectorId.toString()}`
-          )
-          return OCPP16Constants.OCPP_CLEAR_CHARGING_PROFILE_RESPONSE_ACCEPTED
-        }
-      }
-    } else {
-      let clearedCP = false
-      for (const { connectorStatus } of chargingStation.iterateConnectors()) {
-        const clearedConnectorCP = OCPP16ServiceUtils.clearChargingProfiles(
-          chargingStation,
-          commandPayload,
-          requireOCPP16ChargingProfiles(connectorStatus.chargingProfiles)
-        )
-        if (clearedConnectorCP && !clearedCP) {
-          clearedCP = true
-        }
-      }
-      if (clearedCP) {
-        return OCPP16Constants.OCPP_CLEAR_CHARGING_PROFILE_RESPONSE_ACCEPTED
-      }
+      const clearedResponse = this.clearConnectorChargingProfiles(
+        chargingStation,
+        connectorId,
+        commandPayload
+      )
+      if (clearedResponse != null) return clearedResponse
+    } else if (this.clearAllConnectorsChargingProfiles(chargingStation, commandPayload)) {
+      return OCPP16Constants.OCPP_CLEAR_CHARGING_PROFILE_RESPONSE_ACCEPTED
     }
     return OCPP16Constants.OCPP_CLEAR_CHARGING_PROFILE_RESPONSE_UNKNOWN
   }
@@ -2488,6 +2507,21 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     }
   }
 
+  private async sendFirmwareStatusNotification (
+    chargingStation: ChargingStation,
+    status: OCPP16FirmwareStatus
+  ): Promise<void> {
+    await chargingStation.ocppRequestService.requestHandler<
+      OCPP16FirmwareStatusNotificationRequest,
+      OCPP16FirmwareStatusNotificationResponse
+    >(chargingStation, OCPP16RequestCommand.FIRMWARE_STATUS_NOTIFICATION, {
+      status,
+    })
+    if (chargingStation.stationInfo != null) {
+      chargingStation.stationInfo.firmwareStatus = status
+    }
+  }
+
   private async updateFirmwareSimulation (
     chargingStation: ChargingStation,
     maxDelay = 30,
@@ -2519,15 +2553,7 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
           })
         }
       }
-      await chargingStation.ocppRequestService.requestHandler<
-        OCPP16FirmwareStatusNotificationRequest,
-        OCPP16FirmwareStatusNotificationResponse
-      >(chargingStation, OCPP16RequestCommand.FIRMWARE_STATUS_NOTIFICATION, {
-        status: OCPP16FirmwareStatus.Downloading,
-      })
-      if (chargingStation.stationInfo != null) {
-        chargingStation.stationInfo.firmwareStatus = OCPP16FirmwareStatus.Downloading
-      }
+      await this.sendFirmwareStatusNotification(chargingStation, OCPP16FirmwareStatus.Downloading)
       if (
         chargingStation.stationInfo?.firmwareUpgrade?.failureStatus ===
         OCPP16FirmwareStatus.DownloadFailed
@@ -2544,58 +2570,12 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
         return
       }
       await sleep(secondsToMilliseconds(randomInt(minDelay, maxDelay + 1)))
-      await chargingStation.ocppRequestService.requestHandler<
-        OCPP16FirmwareStatusNotificationRequest,
-        OCPP16FirmwareStatusNotificationResponse
-      >(chargingStation, OCPP16RequestCommand.FIRMWARE_STATUS_NOTIFICATION, {
-        status: OCPP16FirmwareStatus.Downloaded,
-      })
-      if (chargingStation.stationInfo != null) {
-        chargingStation.stationInfo.firmwareStatus = OCPP16FirmwareStatus.Downloaded
-      }
-      let wasTransactionsStarted = false
-      let transactionsStarted: boolean
-      do {
-        const runningTransactions = chargingStation.getNumberOfRunningTransactions()
-        if (runningTransactions > 0) {
-          const waitTime = secondsToMilliseconds(15)
-          logger.debug(
-            `${chargingStation.logPrefix()} ${moduleName}.updateFirmwareSimulation: ${runningTransactions.toString()} transaction(s) in progress, waiting ${formatDurationMilliSeconds(
-              waitTime
-            )} before continuing firmware update simulation`
-          )
-          await sleep(waitTime) // NOSONAR -- sequential by design
-          transactionsStarted = true
-          wasTransactionsStarted = true
-        } else {
-          for (const { connectorId, connectorStatus } of chargingStation.iterateConnectors(true)) {
-            if (connectorStatus.status !== OCPP16ChargePointStatus.Unavailable) {
-              await /* NOSONAR -- sequential by design */ sendAndSetConnectorStatus(
-                chargingStation,
-                {
-                  connectorId,
-                  status: OCPP16ChargePointStatus.Unavailable,
-                }
-              )
-            }
-          }
-          transactionsStarted = false
-        }
-      } while (transactionsStarted)
-      !wasTransactionsStarted &&
-        (await sleep(secondsToMilliseconds(randomInt(minDelay, maxDelay + 1))))
+      await this.sendFirmwareStatusNotification(chargingStation, OCPP16FirmwareStatus.Downloaded)
+      await this.waitForTransactionsAndPause(chargingStation, minDelay, maxDelay)
       if (!checkChargingStationState(chargingStation, chargingStation.logPrefix())) {
         return
       }
-      await chargingStation.ocppRequestService.requestHandler<
-        OCPP16FirmwareStatusNotificationRequest,
-        OCPP16FirmwareStatusNotificationResponse
-      >(chargingStation, OCPP16RequestCommand.FIRMWARE_STATUS_NOTIFICATION, {
-        status: OCPP16FirmwareStatus.Installing,
-      })
-      if (chargingStation.stationInfo != null) {
-        chargingStation.stationInfo.firmwareStatus = OCPP16FirmwareStatus.Installing
-      }
+      await this.sendFirmwareStatusNotification(chargingStation, OCPP16FirmwareStatus.Installing)
       if (
         chargingStation.stationInfo?.firmwareUpgrade?.failureStatus ===
         OCPP16FirmwareStatus.InstallationFailed
@@ -2612,15 +2592,7 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
         return
       }
       await sleep(secondsToMilliseconds(randomInt(minDelay, maxDelay + 1)))
-      await chargingStation.ocppRequestService.requestHandler<
-        OCPP16FirmwareStatusNotificationRequest,
-        OCPP16FirmwareStatusNotificationResponse
-      >(chargingStation, OCPP16RequestCommand.FIRMWARE_STATUS_NOTIFICATION, {
-        status: OCPP16FirmwareStatus.Installed,
-      })
-      if (chargingStation.stationInfo != null) {
-        chargingStation.stationInfo.firmwareStatus = OCPP16FirmwareStatus.Installed
-      }
+      await this.sendFirmwareStatusNotification(chargingStation, OCPP16FirmwareStatus.Installed)
       if (chargingStation.stationInfo?.firmwareUpgrade?.reset === true) {
         await sleep(secondsToMilliseconds(randomInt(minDelay, maxDelay + 1)))
         await chargingStation.reset(OCPP16StopTransactionReason.REBOOT)
@@ -2628,5 +2600,40 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     } finally {
       stationState.firmwareUpdateInProgress = undefined
     }
+  }
+
+  private async waitForTransactionsAndPause (
+    chargingStation: ChargingStation,
+    minDelay: number,
+    maxDelay: number
+  ): Promise<void> {
+    let wasTransactionsStarted = false
+    let transactionsStarted: boolean
+    do {
+      const runningTransactions = chargingStation.getNumberOfRunningTransactions()
+      if (runningTransactions > 0) {
+        const waitTime = secondsToMilliseconds(15)
+        logger.debug(
+          `${chargingStation.logPrefix()} ${moduleName}.waitForTransactionsAndPause: ${runningTransactions.toString()} transaction(s) in progress, waiting ${formatDurationMilliSeconds(
+            waitTime
+          )} before continuing firmware update simulation`
+        )
+        await sleep(waitTime) // NOSONAR -- sequential by design
+        transactionsStarted = true
+        wasTransactionsStarted = true
+      } else {
+        for (const { connectorId, connectorStatus } of chargingStation.iterateConnectors(true)) {
+          if (connectorStatus.status !== OCPP16ChargePointStatus.Unavailable) {
+            await /* NOSONAR -- sequential by design */ sendAndSetConnectorStatus(chargingStation, {
+              connectorId,
+              status: OCPP16ChargePointStatus.Unavailable,
+            })
+          }
+        }
+        transactionsStarted = false
+      }
+    } while (transactionsStarted)
+    !wasTransactionsStarted &&
+      (await sleep(secondsToMilliseconds(randomInt(minDelay, maxDelay + 1))))
   }
 }

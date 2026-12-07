@@ -791,6 +791,30 @@ const getDistributedUpdatedRemovalCandidates = (
 }
 
 /**
+ * Registers the public keys of removed events: the first key per transaction is kept
+ * for transfer, transactions losing their raw public key are recorded.
+ * @param candidates - Removed queued events
+ * @param publicKeys - Collected first public key per transaction
+ * @param removedPublicKeyTransactionIds - Transactions losing their raw public key
+ */
+const registerRemovedPublicKeys = (
+  candidates: readonly QueuedTransactionEvent[],
+  publicKeys: Map<string, string>,
+  removedPublicKeyTransactionIds: Set<string>
+): void => {
+  for (const candidate of candidates) {
+    const transactionId = candidate.request.transactionInfo.transactionId
+    const publicKey = findPublicKey(candidate)
+    if (publicKey != null) {
+      publicKeys.set(transactionId, publicKeys.get(transactionId) ?? publicKey)
+    }
+    if (findRawPublicKey(candidate) != null) {
+      removedPublicKeyTransactionIds.add(transactionId)
+    }
+  }
+}
+
+/**
  * Compacts a durable TransactionEvent queue toward its configured targets.
  * Only Updated events and intermediate meter data from Ended events are removed.
  * Started/Ended cores and all other records remain queued even when
@@ -859,35 +883,13 @@ const boundTransactionEventQueueToLimits = (
     if (!isNotEmptyArray(candidates)) return
     const candidateSet = new Set(candidates)
     const publicKeys = new Map<string, string>()
+    registerRemovedPublicKeys(candidates, publicKeys, removedPublicKeyTransactionIds)
     for (const candidate of candidates) {
       const transactionId = candidate.request.transactionInfo.transactionId
-      const publicKey = findPublicKey(candidate)
-      if (publicKey != null) {
-        publicKeys.set(transactionId, publicKeys.get(transactionId) ?? publicKey)
-      }
-      if (findRawPublicKey(candidate) != null) {
-        removedPublicKeyTransactionIds.add(transactionId)
-      }
       removedEvents.push(candidate)
       accounting.eventBytes.delete(candidate)
       accounting.eventKeys.delete(getQueuedTransactionEventKey(transactionId, candidate.seqNo))
-      if (candidate.request.eventType === OCPP20TransactionEventEnumType.Ended) {
-        const remainingEndedEvents = (accounting.endedEventCounts.get(transactionId) ?? 1) - 1
-        if (remainingEndedEvents === 0) {
-          accounting.endedEventCounts.delete(transactionId)
-        } else {
-          accounting.endedEventCounts.set(transactionId, remainingEndedEvents)
-        }
-        if (stagedTransactionEventQueueEntries.has(candidate)) {
-          const remainingStagedEndedEvents =
-            (accounting.stagedEndedEventCounts.get(transactionId) ?? 1) - 1
-          if (remainingStagedEndedEvents === 0) {
-            accounting.stagedEndedEventCounts.delete(transactionId)
-          } else {
-            accounting.stagedEndedEventCounts.set(transactionId, remainingStagedEndedEvents)
-          }
-        }
-      }
+      decrementEndedEventCounts(accounting, candidate)
     }
     queue.splice(0, queue.length, ...queue.filter(candidate => !candidateSet.has(candidate)))
     if (transferWithinTransactions) {

@@ -706,6 +706,63 @@ const updateConnectorEnergyValues = (
   }
 }
 
+const fluctuateTemplateValue = (
+  chargingStation: ChargingStation,
+  template: SampledValueTemplate | undefined,
+  maximum: number,
+  minimum: number,
+  resultDivisor = 1
+): number | undefined => {
+  if (template == null || !isNotEmptyString(template.value)) {
+    return undefined
+  }
+  return getRandomFloatFluctuatedRounded(
+    getLimitFromSampledValueTemplateCustomValue(template.value, maximum, minimum, {
+      fallbackValue: minimum,
+      limitationEnabled: chargingStation.stationInfo?.customValueLimitationMeterValues,
+    }) / resultDivisor,
+    template.fluctuationPercent ?? Constants.DEFAULT_FLUCTUATION_PERCENT
+  )
+}
+
+const buildPerPhaseTemplates = (
+  chargingStation: ChargingStation,
+  connectorId: number,
+  measurandsKey: ConfigurationKeyType | undefined,
+  measurand: MeterValueMeasurand,
+  evseId: number | undefined,
+  phases: [MeterValuePhase, MeterValuePhase, MeterValuePhase],
+  connectorLocalFallback: boolean
+): MeasurandPerPhaseSampledValueTemplates => ({
+  L1: getSampledValueTemplate(
+    chargingStation,
+    connectorId,
+    measurandsKey,
+    measurand,
+    evseId,
+    phases[0],
+    connectorLocalFallback
+  ),
+  L2: getSampledValueTemplate(
+    chargingStation,
+    connectorId,
+    measurandsKey,
+    measurand,
+    evseId,
+    phases[1],
+    connectorLocalFallback
+  ),
+  L3: getSampledValueTemplate(
+    chargingStation,
+    connectorId,
+    measurandsKey,
+    measurand,
+    evseId,
+    phases[2],
+    connectorLocalFallback
+  ),
+})
+
 const buildPowerMeasurandValue = (
   chargingStation: ChargingStation,
   connectorId: number,
@@ -727,38 +784,18 @@ const buildPowerMeasurandValue = (
     return null
   }
 
-  let perPhaseTemplates: MeasurandPerPhaseSampledValueTemplates = {}
-  if (chargingStation.getNumberOfPhases() === 3) {
-    perPhaseTemplates = {
-      L1: getSampledValueTemplate(
+  const perPhaseTemplates: MeasurandPerPhaseSampledValueTemplates =
+    chargingStation.getNumberOfPhases() === 3
+      ? buildPerPhaseTemplates(
         chargingStation,
         connectorId,
         measurandsKey,
         MeterValueMeasurand.POWER_ACTIVE_IMPORT,
         evseId,
-        MeterValuePhase.L1_N,
+        [MeterValuePhase.L1_N, MeterValuePhase.L2_N, MeterValuePhase.L3_N],
         connectorLocalFallback
-      ),
-      L2: getSampledValueTemplate(
-        chargingStation,
-        connectorId,
-        measurandsKey,
-        MeterValueMeasurand.POWER_ACTIVE_IMPORT,
-        evseId,
-        MeterValuePhase.L2_N,
-        connectorLocalFallback
-      ),
-      L3: getSampledValueTemplate(
-        chargingStation,
-        connectorId,
-        measurandsKey,
-        MeterValueMeasurand.POWER_ACTIVE_IMPORT,
-        evseId,
-        MeterValuePhase.L3_N,
-        connectorLocalFallback
-      ),
-    }
-  }
+      )
+      : {}
 
   checkMeasurandPowerDivider(chargingStation, powerTemplate.measurand)
   const powerValues: MeasurandValues = {} as MeasurandValues
@@ -787,66 +824,31 @@ const buildPowerMeasurandValue = (
   switch (chargingStation.stationInfo?.currentOutType) {
     case CurrentType.AC:
       if (chargingStation.getNumberOfPhases() === 3) {
-        const defaultFluctuatedPowerPerPhase = isNotEmptyString(powerTemplate.value)
-          ? getRandomFloatFluctuatedRounded(
-            getLimitFromSampledValueTemplateCustomValue(
-              powerTemplate.value,
-              connectorMaximumPower / unitDivider,
-              connectorMinimumPower / unitDivider,
-              {
-                fallbackValue: connectorMinimumPower / unitDivider,
-                limitationEnabled: chargingStation.stationInfo.customValueLimitationMeterValues,
-              }
-            ) / chargingStation.getNumberOfPhases(),
-            powerTemplate.fluctuationPercent ?? Constants.DEFAULT_FLUCTUATION_PERCENT
-          )
-          : undefined
-
-        const phase1Value = isNotEmptyString(perPhaseTemplates.L1?.value)
-          ? getRandomFloatFluctuatedRounded(
-            getLimitFromSampledValueTemplateCustomValue(
-              perPhaseTemplates.L1.value,
-              connectorMaximumPowerPerPhase / unitDivider,
-              connectorMinimumPowerPerPhase / unitDivider,
-              {
-                fallbackValue: connectorMinimumPowerPerPhase / unitDivider,
-                limitationEnabled: chargingStation.stationInfo.customValueLimitationMeterValues,
-              }
-            ),
-            perPhaseTemplates.L1.fluctuationPercent ?? Constants.DEFAULT_FLUCTUATION_PERCENT
-          )
-          : undefined
-
-        const phase2Value = isNotEmptyString(perPhaseTemplates.L2?.value)
-          ? getRandomFloatFluctuatedRounded(
-            getLimitFromSampledValueTemplateCustomValue(
-              perPhaseTemplates.L2.value,
-              connectorMaximumPowerPerPhase / unitDivider,
-              connectorMinimumPowerPerPhase / unitDivider,
-              {
-                fallbackValue: connectorMinimumPowerPerPhase / unitDivider,
-                limitationEnabled: chargingStation.stationInfo.customValueLimitationMeterValues,
-              }
-            ),
-            perPhaseTemplates.L2.fluctuationPercent ?? Constants.DEFAULT_FLUCTUATION_PERCENT
-          )
-          : undefined
-
-        const phase3Value = isNotEmptyString(perPhaseTemplates.L3?.value)
-          ? getRandomFloatFluctuatedRounded(
-            getLimitFromSampledValueTemplateCustomValue(
-              perPhaseTemplates.L3.value,
-              connectorMaximumPowerPerPhase / unitDivider,
-              connectorMinimumPowerPerPhase / unitDivider,
-              {
-                fallbackValue: connectorMinimumPowerPerPhase / unitDivider,
-                limitationEnabled: chargingStation.stationInfo.customValueLimitationMeterValues,
-              }
-            ),
-            perPhaseTemplates.L3.fluctuationPercent ?? Constants.DEFAULT_FLUCTUATION_PERCENT
-          )
-          : undefined
-
+        const defaultFluctuatedPowerPerPhase = fluctuateTemplateValue(
+          chargingStation,
+          powerTemplate,
+          connectorMaximumPower / unitDivider,
+          connectorMinimumPower / unitDivider,
+          chargingStation.getNumberOfPhases()
+        )
+        const phase1Value = fluctuateTemplateValue(
+          chargingStation,
+          perPhaseTemplates.L1,
+          connectorMaximumPowerPerPhase / unitDivider,
+          connectorMinimumPowerPerPhase / unitDivider
+        )
+        const phase2Value = fluctuateTemplateValue(
+          chargingStation,
+          perPhaseTemplates.L2,
+          connectorMaximumPowerPerPhase / unitDivider,
+          connectorMinimumPowerPerPhase / unitDivider
+        )
+        const phase3Value = fluctuateTemplateValue(
+          chargingStation,
+          perPhaseTemplates.L3,
+          connectorMaximumPowerPerPhase / unitDivider,
+          connectorMinimumPowerPerPhase / unitDivider
+        )
         powerValues.L1 =
           phase1Value ??
           defaultFluctuatedPowerPerPhase ??
@@ -869,20 +871,14 @@ const buildPowerMeasurandValue = (
             connectorMaximumPowerPerPhase / unitDivider
           )
       } else {
-        powerValues.L1 = isNotEmptyString(powerTemplate.value)
-          ? getRandomFloatFluctuatedRounded(
-            getLimitFromSampledValueTemplateCustomValue(
-              powerTemplate.value,
-              connectorMaximumPower / unitDivider,
-              connectorMinimumPower / unitDivider,
-              {
-                fallbackValue: connectorMinimumPower / unitDivider,
-                limitationEnabled: chargingStation.stationInfo.customValueLimitationMeterValues,
-              }
-            ),
-            powerTemplate.fluctuationPercent ?? Constants.DEFAULT_FLUCTUATION_PERCENT
-          )
-          : getRandomFloatRounded(
+        powerValues.L1 =
+          fluctuateTemplateValue(
+            chargingStation,
+            powerTemplate,
+            connectorMaximumPower / unitDivider,
+            connectorMinimumPower / unitDivider
+          ) ??
+          getRandomFloatRounded(
             connectorMinimumPower / unitDivider,
             connectorMaximumPower / unitDivider
           )
@@ -892,20 +888,14 @@ const buildPowerMeasurandValue = (
       powerValues.allPhases = roundTo(powerValues.L1 + powerValues.L2 + powerValues.L3, 2)
       break
     case CurrentType.DC:
-      powerValues.allPhases = isNotEmptyString(powerTemplate.value)
-        ? getRandomFloatFluctuatedRounded(
-          getLimitFromSampledValueTemplateCustomValue(
-            powerTemplate.value,
-            connectorMaximumPower / unitDivider,
-            connectorMinimumPower / unitDivider,
-            {
-              fallbackValue: connectorMinimumPower / unitDivider,
-              limitationEnabled: chargingStation.stationInfo.customValueLimitationMeterValues,
-            }
-          ),
-          powerTemplate.fluctuationPercent ?? Constants.DEFAULT_FLUCTUATION_PERCENT
-        )
-        : getRandomFloatRounded(
+      powerValues.allPhases =
+        fluctuateTemplateValue(
+          chargingStation,
+          powerTemplate,
+          connectorMaximumPower / unitDivider,
+          connectorMinimumPower / unitDivider
+        ) ??
+        getRandomFloatRounded(
           connectorMinimumPower / unitDivider,
           connectorMaximumPower / unitDivider
         )
@@ -931,24 +921,6 @@ const buildPowerMeasurandValue = (
     template: powerTemplate,
     values: powerValues,
   }
-}
-
-const fluctuateTemplateValue = (
-  chargingStation: ChargingStation,
-  template: SampledValueTemplate | undefined,
-  maximum: number,
-  minimum: number
-): number | undefined => {
-  if (template == null || !isNotEmptyString(template.value)) {
-    return undefined
-  }
-  return getRandomFloatFluctuatedRounded(
-    getLimitFromSampledValueTemplateCustomValue(template.value, maximum, minimum, {
-      fallbackValue: minimum,
-      limitationEnabled: chargingStation.stationInfo?.customValueLimitationMeterValues,
-    }),
-    template.fluctuationPercent ?? Constants.DEFAULT_FLUCTUATION_PERCENT
-  )
 }
 
 const buildCurrentMeasurandValue = (
