@@ -5320,6 +5320,20 @@ export class OCPP20ServiceUtils {
     invalidateTransactionEventQueueAccounting(connectorStatus)
   }
 
+  /**
+   * @param remainingEvents - Queued events of the rejected transaction
+   * @param transactionId - Transaction the retained copy belongs to
+   * @returns Queued copy of the public key for the transaction, if any
+   */
+  private static findRetainedPublicKeyCarrier (
+    remainingEvents: QueuedTransactionEvent[],
+    transactionId: string
+  ): OCPP20TransactionEventRequest | undefined {
+    return remainingEvents.find(queuedEvent =>
+      queuedTransactionEventHasPublicKey(queuedEvent, transactionId)
+    )?.request
+  }
+
   private static getRepresentedEndedIntervalEnergyWh (
     chargingStation: ChargingStation,
     meterValues: readonly OCPP20MeterValue[] | undefined,
@@ -5377,6 +5391,18 @@ export class OCPP20ServiceUtils {
       lifecycleAbortSignal == null ||
       (chargingStation.lifecycleAbortSignal === lifecycleAbortSignal &&
         !lifecycleAbortSignal.aborted)
+    )
+  }
+
+  /**
+   * @param queuedEvent - Queued transaction event
+   * @returns Whether the event is eligible to receive the rejected public key
+   */
+  private static isPublicKeyTransferTarget (queuedEvent: QueuedTransactionEvent): boolean {
+    return (
+      queuedEvent.deliveryAttempted !== true &&
+      (!isTransactionEventQueueStaged(queuedEvent) ||
+        queuedEvent.request.eventType === OCPP20TransactionEventEnumType.Ended)
     )
   }
 
@@ -7241,6 +7267,41 @@ export class OCPP20ServiceUtils {
   }
 
   /**
+   * Copies the public key onto the first queued event able to carry it.
+   * @param connectorStatus - Connector owning the transaction queue and reservation
+   * @param transactionId - Transaction the queued events belong to
+   * @param remainingEvents - Queued events of the rejected transaction
+   * @param publicKey - Public key copied onto the selected event
+   * @param token - Exact active-transaction delivery ownership, if one exists
+   * @returns Whether a queued event completed the transfer or kept the ownership
+   */
+  private static transferPublicKeyToQueuedEvent (
+    connectorStatus: ConnectorStatus,
+    transactionId: string,
+    remainingEvents: QueuedTransactionEvent[],
+    publicKey: string,
+    token: PublicKeyDeliveryToken | undefined
+  ): boolean {
+    const reservationIsActive = connectorStatus.transactionId?.toString() === transactionId
+    for (const queuedEvent of remainingEvents) {
+      if (!this.isPublicKeyTransferTarget(queuedEvent)) continue
+      const nextSignedMeterValue = queuedEvent.request.meterValue
+        ?.flatMap(meterValue => meterValue.sampledValue)
+        .map(getMutableSignedMeterValue)
+        .find(signedMeterValue => signedMeterValue != null)
+      if (nextSignedMeterValue == null) continue
+      if (reservationIsActive && token == null) return true
+      const replacementToken = transferPublicKeyDelivery(token, queuedEvent.request)
+      if (token != null && replacementToken == null) return true
+      nextSignedMeterValue.publicKey = publicKey
+      invalidateTransactionEventQueueAccounting(connectorStatus)
+      retainPublicKeyDelivery(replacementToken)
+      return true
+    }
+    return false
+  }
+
+  /**
    * Preserves a definitively rejected OncePerTransaction public key exactly once: an
    * existing queued copy wins, otherwise the next valid signed event receives it. Malformed
    * signing metadata is never copied; its active transaction reservation is reopened instead.
@@ -7269,13 +7330,10 @@ export class OCPP20ServiceUtils {
     }
 
     const transactionId = rejectedRequest.transactionInfo.transactionId
-    const reservationIsActive = connectorStatus.transactionId?.toString() === transactionId
     const remainingEvents = (connectorStatus.transactionEventQueue ?? []).filter(
       queuedEvent => queuedEvent.request.transactionInfo.transactionId === transactionId
     )
-    const retainedCarrier = remainingEvents.find(queuedEvent =>
-      queuedTransactionEventHasPublicKey(queuedEvent, transactionId)
-    )?.request
+    const retainedCarrier = this.findRetainedPublicKeyCarrier(remainingEvents, transactionId)
     if (retainedCarrier != null) {
       if (token != null) {
         retainPublicKeyDelivery(transferPublicKeyDelivery(token, retainedCarrier))
@@ -7287,31 +7345,17 @@ export class OCPP20ServiceUtils {
       return
     }
 
-    for (const queuedEvent of remainingEvents) {
-      const stagedTransferTarget =
-        isTransactionEventQueueStaged(queuedEvent) &&
-        queuedEvent.request.eventType === OCPP20TransactionEventEnumType.Ended &&
-        queuedEvent.deliveryAttempted !== true
-      if (
-        queuedEvent.deliveryAttempted === true ||
-        (isTransactionEventQueueStaged(queuedEvent) && !stagedTransferTarget)
-      ) {
-        continue
-      }
-      const nextSignedMeterValue = queuedEvent.request.meterValue
-        ?.flatMap(meterValue => meterValue.sampledValue)
-        .map(getMutableSignedMeterValue)
-        .find(signedMeterValue => signedMeterValue != null)
-      if (nextSignedMeterValue == null) continue
-      if (reservationIsActive && token == null) return
-      const replacementToken = transferPublicKeyDelivery(token, queuedEvent.request)
-      if (token != null && replacementToken == null) return
-      nextSignedMeterValue.publicKey = publicKey
-      invalidateTransactionEventQueueAccounting(connectorStatus)
-      retainPublicKeyDelivery(replacementToken)
-      return
+    if (
+      !this.transferPublicKeyToQueuedEvent(
+        connectorStatus,
+        transactionId,
+        remainingEvents,
+        publicKey,
+        token
+      )
+    ) {
+      releasePublicKeyDelivery(token)
     }
-    releasePublicKeyDelivery(token)
   }
 }
 
