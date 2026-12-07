@@ -791,31 +791,17 @@ const getDistributedUpdatedRemovalCandidates = (
 }
 
 /**
- * Decrements a per-transaction event count, removing the entry at zero.
- * @param counts - Per-transaction event counts
- * @param transactionId - Transaction whose count decreases
- */
-function decrementEventCount (counts: Map<string, number>, transactionId: string): void {
-  const remaining = (counts.get(transactionId) ?? 1) - 1
-  if (remaining === 0) {
-    counts.delete(transactionId)
-  } else {
-    counts.set(transactionId, remaining)
-  }
-}
-
-/**
  * Registers the public keys of removed events: the first key per transaction is kept
  * for transfer, transactions losing their raw public key are recorded.
  * @param candidates - Removed queued events
  * @param publicKeys - Collected first public key per transaction
  * @param removedPublicKeyTransactionIds - Transactions losing their raw public key
  */
-function registerRemovedPublicKeys (
+const registerRemovedPublicKeys = (
   candidates: readonly QueuedTransactionEvent[],
   publicKeys: Map<string, string>,
   removedPublicKeyTransactionIds: Set<string>
-): void {
+): void => {
   for (const candidate of candidates) {
     const transactionId = candidate.request.transactionInfo.transactionId
     const publicKey = findPublicKey(candidate)
@@ -903,12 +889,7 @@ const boundTransactionEventQueueToLimits = (
       removedEvents.push(candidate)
       accounting.eventBytes.delete(candidate)
       accounting.eventKeys.delete(getQueuedTransactionEventKey(transactionId, candidate.seqNo))
-      if (candidate.request.eventType === OCPP20TransactionEventEnumType.Ended) {
-        decrementEventCount(accounting.endedEventCounts, transactionId)
-        if (stagedTransactionEventQueueEntries.has(candidate)) {
-          decrementEventCount(accounting.stagedEndedEventCounts, transactionId)
-        }
-      }
+      decrementEndedEventCounts(accounting, candidate)
     }
     queue.splice(0, queue.length, ...queue.filter(candidate => !candidateSet.has(candidate)))
     if (transferWithinTransactions) {
