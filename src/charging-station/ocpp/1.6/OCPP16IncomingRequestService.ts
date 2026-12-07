@@ -2548,10 +2548,7 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
           })
         }
       }
-      await this.sendFirmwareStatusNotification(
-        chargingStation,
-        OCPP16FirmwareStatus.Downloading
-      )
+      await this.sendFirmwareStatusNotification(chargingStation, OCPP16FirmwareStatus.Downloading)
       if (
         await this.simulateFirmwareStageFailure(
           chargingStation,
@@ -2563,18 +2560,12 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
         return
       }
       await sleep(secondsToMilliseconds(randomInt(minDelay, maxDelay + 1)))
-      await this.sendFirmwareStatusNotification(
-        chargingStation,
-        OCPP16FirmwareStatus.Downloaded
-      )
+      await this.sendFirmwareStatusNotification(chargingStation, OCPP16FirmwareStatus.Downloaded)
       await this.waitForTransactionsAndPause(chargingStation, minDelay, maxDelay)
       if (!checkChargingStationState(chargingStation, chargingStation.logPrefix())) {
         return
       }
-      await this.sendFirmwareStatusNotification(
-        chargingStation,
-        OCPP16FirmwareStatus.Installing
-      )
+      await this.sendFirmwareStatusNotification(chargingStation, OCPP16FirmwareStatus.Installing)
       if (
         await this.simulateFirmwareStageFailure(
           chargingStation,
@@ -2586,10 +2577,7 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
         return
       }
       await sleep(secondsToMilliseconds(randomInt(minDelay, maxDelay + 1)))
-      await this.sendFirmwareStatusNotification(
-        chargingStation,
-        OCPP16FirmwareStatus.Installed
-      )
+      await this.sendFirmwareStatusNotification(chargingStation, OCPP16FirmwareStatus.Installed)
       if (chargingStation.stationInfo?.firmwareUpgrade?.reset === true) {
         await sleep(secondsToMilliseconds(randomInt(minDelay, maxDelay + 1)))
         await chargingStation.reset(OCPP16StopTransactionReason.REBOOT)
@@ -2621,13 +2609,10 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
       } else {
         for (const { connectorId, connectorStatus } of chargingStation.iterateConnectors(true)) {
           if (connectorStatus.status !== OCPP16ChargePointStatus.Unavailable) {
-            await /* NOSONAR -- sequential by design */ sendAndSetConnectorStatus(
-              chargingStation,
-              {
-                connectorId,
-                status: OCPP16ChargePointStatus.Unavailable,
-              }
-            )
+            await /* NOSONAR -- sequential by design */ sendAndSetConnectorStatus(chargingStation, {
+              connectorId,
+              status: OCPP16ChargePointStatus.Unavailable,
+            })
           }
         }
         transactionsStarted = false
