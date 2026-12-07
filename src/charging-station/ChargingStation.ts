@@ -1273,16 +1273,10 @@ export class ChargingStation extends EventEmitter {
     if (this.hasEvses) {
       for (const [evseId, evseStatus] of this.evses) {
         if (skipZero && evseId === 0) continue
-        for (const [connectorId, connectorStatus] of evseStatus.connectors) {
-          if (skipZero && connectorId === 0) continue
-          yield { connectorId, connectorStatus, evseId }
-        }
+        yield * this.iterateConnectorEntries(evseStatus.connectors, evseId, skipZero)
       }
     } else {
-      for (const [connectorId, connectorStatus] of this.connectors) {
-        if (skipZero && connectorId === 0) continue
-        yield { connectorId, connectorStatus, evseId: undefined }
-      }
+      yield * this.iterateConnectorEntries(this.connectors, undefined, skipZero)
     }
   }
 
@@ -3383,6 +3377,17 @@ export class ChargingStation extends EventEmitter {
     this.stopHeartbeat()
     if (this.automaticTransactionGenerator?.started === true) {
       this.stopAutomaticTransactionGenerator()
+    }
+  }
+
+  private * iterateConnectorEntries (
+    connectors: Map<number, ConnectorStatus>,
+    evseId: number | undefined,
+    skipZero: boolean
+  ): Generator<ConnectorEntry> {
+    for (const [connectorId, connectorStatus] of connectors) {
+      if (skipZero && connectorId === 0) continue
+      yield { connectorId, connectorStatus, evseId }
     }
   }
 
