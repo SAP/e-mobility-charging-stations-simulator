@@ -1037,10 +1037,7 @@ export abstract class OCPPRequestService {
         PerformanceStatistics.endMeasure(commandName, beginId)
         clearSendTimeout()
         if (sendErrorHandled) return
-        if (
-          messageType === MessageType.CALL_MESSAGE &&
-          !chargingStation.requests.has(messageId)
-        ) {
+        if (messageType === MessageType.CALL_MESSAGE && !chargingStation.requests.has(messageId)) {
           return
         }
         if (error == null) {
