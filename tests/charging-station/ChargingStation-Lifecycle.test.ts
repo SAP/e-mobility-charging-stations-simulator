@@ -3258,7 +3258,11 @@ await describe('ChargingStation Lifecycle', async () => {
       ).performStop.call(stationLike)
 
       // Order is fatal here (runStopMessageSequence swallows stub errors): forced checkpoint save, stopMessageSequence, then finalizeShutdown's tail save.
-      assert.deepStrictEqual(shutdownEvents, ['saveConfiguration', 'stopMessageSequence', 'saveConfiguration'])
+      assert.deepStrictEqual(shutdownEvents, [
+        'saveConfiguration',
+        'stopMessageSequence',
+        'saveConfiguration',
+      ])
       assert.deepStrictEqual(savedQueueLengths, [2, 2])
     })
   })
