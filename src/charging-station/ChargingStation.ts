@@ -570,11 +570,7 @@ export class ChargingStation extends EventEmitter {
       messageIndex--
     ) {
       if (this.bufferedMessageEntries[messageIndex]?.callbacks == null) continue
-      const callbacks = ChargingStation.prototype.removeBufferedMessageEntry.call(
-        this,
-        messageIndex,
-        false
-      )
+      const callbacks = this.removeBufferedMessageEntry(messageIndex, false)
       if (callbacks != null) discardedCallbacks.unshift(callbacks)
     }
     const reservations = [...this.bufferedMessageCallbackReservations]
@@ -650,7 +646,7 @@ export class ChargingStation extends EventEmitter {
       this.messageQueue.push(message)
       this.bufferedMessageEntries.push(entry)
     }
-    ChargingStation.prototype.preemptInFlightCall.call(this, message)
+    this.preemptInFlightCall(message)
     this.setIntervalFlushMessageBuffer()
     return true
   }
@@ -779,12 +775,12 @@ export class ChargingStation extends EventEmitter {
     // Deletion is single-flight: concurrent callers join the same bounded stop
     // and cleanup instead of cancelling lifecycle requests started by the first.
     this.deletePromise ??= Promise.resolve().then(() =>
-      ChargingStation.prototype.performDelete.call(this)
+      this.performDelete()
     )
     if (!deleteConfiguration) return this.deletePromise
     return this.deletePromise.finally(() => {
-      ChargingStation.prototype.discardPersistence.call(this)
-      ChargingStation.prototype.performDeleteConfiguration.call(this)
+      this.discardPersistence()
+      this.performDeleteConfiguration()
     })
   }
 
@@ -1482,7 +1478,7 @@ export class ChargingStation extends EventEmitter {
   public removeBufferedMessage (message: string): boolean {
     const messageIndex = this.messageQueue.indexOf(message)
     if (messageIndex === -1) return this.acknowledgedBufferedMessages.delete(message)
-    ChargingStation.prototype.removeBufferedMessageEntry.call(this, messageIndex, true)
+    this.removeBufferedMessageEntry(messageIndex, true)
     return true
   }
 
@@ -1503,7 +1499,7 @@ export class ChargingStation extends EventEmitter {
       }
     })
     if (messageIndex >= 0) {
-      ChargingStation.prototype.removeBufferedMessageEntry.call(this, messageIndex, true)
+      this.removeBufferedMessageEntry(messageIndex, true)
       return true
     }
     for (const message of this.acknowledgedBufferedMessages) {
@@ -1742,8 +1738,7 @@ export class ChargingStation extends EventEmitter {
       ) {
         continue
       }
-      ChargingStation.prototype.settlePreviousIntervalMeterValue.call(
-        this,
+      this.settlePreviousIntervalMeterValue(
         connectorId,
         evseId,
         kind,
@@ -1821,7 +1816,7 @@ export class ChargingStation extends EventEmitter {
     if (this.persistenceDiscarded) return
     this.transactionEventQueueMutationVersion += 1
     this.transactionEventQueueSaveDirty = true
-    ChargingStation.prototype.startTransactionEventQueueSave.call(this, deferred)
+    this.startTransactionEventQueueSave(deferred)
   }
 
   /**
@@ -2286,9 +2281,8 @@ export class ChargingStation extends EventEmitter {
     this.persistenceDiscarded = true
     this.transactionEventQueueSaveDirty = false
     this.transactionEventQueueSaveImmediate = false
-    ChargingStation.prototype.releaseTransactionEventQueueSaveDelay.call(this)
-    ChargingStation.prototype.rejectTransactionEventQueueSaveWaiters.call(
-      this,
+    this.releaseTransactionEventQueueSaveDelay()
+    this.rejectTransactionEventQueueSaveWaiters(
       new TransactionEventQueuePersistenceDiscardedError(
         'TransactionEvent queue persistence was discarded by station deletion'
       )
@@ -2301,7 +2295,7 @@ export class ChargingStation extends EventEmitter {
     let saveError: Error | undefined
     while (this.transactionEventQueueSaveDirty && generationIsCurrent()) {
       if (!this.transactionEventQueueSaveImmediate) {
-        await ChargingStation.prototype.waitForTransactionEventQueueSaveDelay.call(this)
+        await this.waitForTransactionEventQueueSaveDelay()
         if (!generationIsCurrent()) break
       }
       const savedVersion = this.transactionEventQueueMutationVersion
@@ -2315,18 +2309,14 @@ export class ChargingStation extends EventEmitter {
       saveError = currentSaveError
       if (currentSaveError != null) {
         this.transactionEventQueueSaveDirty = true
-        ChargingStation.prototype.rejectTransactionEventQueueSaveWaiters.call(
-          this,
-          currentSaveError,
-          savedVersion
-        )
+        this.rejectTransactionEventQueueSaveWaiters(currentSaveError, savedVersion)
         break
       }
       this.transactionEventQueueCommittedVersion = Math.max(
         this.transactionEventQueueCommittedVersion,
         savedVersion
       )
-      ChargingStation.prototype.resolveTransactionEventQueueSaveWaiters.call(this, savedVersion)
+      this.resolveTransactionEventQueueSaveWaiters(savedVersion)
       if (!generationIsCurrent()) break
     }
     return saveError
@@ -2338,21 +2328,13 @@ export class ChargingStation extends EventEmitter {
     const lifecycleSignal = this.lifecycleAbortSignal
     const generationIsCurrent = (): boolean =>
       this.lifecycleAbortSignal === lifecycleSignal && !this.persistenceDiscarded
-    let saveError = await ChargingStation.prototype.drainTransactionEventQueueSaveLoop.call(
-      this,
-      generationIsCurrent
-    )
+    let saveError = await this.drainTransactionEventQueueSaveLoop(generationIsCurrent)
     if (!generationIsCurrent() && !this.persistenceDiscarded) {
       this.transactionEventQueueSaveDirty = true
       saveError ??= new TransactionEventQueuePersistenceSupersededError(
         'TransactionEvent queue persistence lifecycle generation was superseded'
       )
-      ChargingStation.prototype.rejectTransactionEventQueueSaveWaiters.call(
-        this,
-        saveError,
-        undefined,
-        lifecycleSignal
-      )
+      this.rejectTransactionEventQueueSaveWaiters(saveError, undefined, lifecycleSignal)
     }
     if (this.persistenceDiscarded && saveError == null) {
       saveError = new TransactionEventQueuePersistenceDiscardedError(
@@ -2363,10 +2345,7 @@ export class ChargingStation extends EventEmitter {
       delete this.transactionEventQueueSaveOwner
       delete this.transactionEventQueueSavePromise
       if (this.transactionEventQueueSaveDirty && !this.persistenceDiscarded) {
-        ChargingStation.prototype.startTransactionEventQueueSave.call(
-          this,
-          !this.transactionEventQueueSaveImmediate
-        )
+        this.startTransactionEventQueueSave(!this.transactionEventQueueSaveImmediate)
       }
     }
     return saveError == null ? {} : { error: saveError }
@@ -3783,9 +3762,9 @@ export class ChargingStation extends EventEmitter {
       }
     }
     if (this.deleteConfigurationRequested) {
-      ChargingStation.prototype.discardPersistence.call(this)
+      this.discardPersistence()
     }
-    ChargingStation.prototype.releaseTransactionEventQueueSaveDelay.call(this)
+    this.releaseTransactionEventQueueSaveDelay()
     let persistenceError: Error | undefined
     if (!this.persistenceDiscarded) {
       try {
@@ -3799,8 +3778,8 @@ export class ChargingStation extends EventEmitter {
     // A failed final checkpoint has already armed a deferred retry. Seal all
     // persistence before clearing the topology so no continuation can overwrite
     // the retained configuration with an empty snapshot.
-    ChargingStation.prototype.discardPersistence.call(this)
-    ChargingStation.prototype.releaseStationResources.call(this)
+    this.discardPersistence()
+    this.releaseStationResources()
     this.connectors.clear()
     this.evses.clear()
     this.clearMessageBuffer()
@@ -3881,7 +3860,7 @@ export class ChargingStation extends EventEmitter {
         shutdownLifecycleSignal && !shutdownLifecycleSignal.aborted
     let awaitedTransactionEventQueueSave: Promise<TransactionEventQueueSaveOutcome> | undefined
     const flushTransactionEventQueues = async (): Promise<void> => {
-      ChargingStation.prototype.releaseTransactionEventQueueSaveDelay.call(this)
+      this.releaseTransactionEventQueueSaveDelay()
       if (this.transactionEventQueueSaveDirty) {
         const persistence = this.persistTransactionEventQueues()
         awaitedTransactionEventQueueSave = this.transactionEventQueueSavePromise
@@ -4093,7 +4072,7 @@ export class ChargingStation extends EventEmitter {
       }
     }
     if (isEmpty(this.messageQueue)) {
-      ChargingStation.prototype.clearIntervalFlushMessageBuffer.call(this)
+      this.clearIntervalFlushMessageBuffer()
     }
     return callbacks
   }
@@ -4365,7 +4344,7 @@ export class ChargingStation extends EventEmitter {
           `${this.logPrefix()} ${moduleName}.sendMessageBuffer: Error while parsing buffered OCPP message '${message}' to JSON:`,
           error
         )
-        ChargingStation.prototype.removeBufferedMessageEntry.call(this, messageIndex, true)
+        this.removeBufferedMessageEntry(messageIndex, true)
         this.sendMessageBuffer(onCompleteCallback, messageIdx)
         return
       }
@@ -4446,11 +4425,7 @@ export class ChargingStation extends EventEmitter {
               const currentMessageIndex = this.bufferedMessageEntries.indexOf(entry)
               const callbacks =
                 currentMessageIndex >= 0
-                  ? ChargingStation.prototype.removeBufferedMessageEntry.call(
-                    this,
-                    currentMessageIndex,
-                    false
-                  )
+                  ? this.removeBufferedMessageEntry(currentMessageIndex, false)
                   : undefined
               if (isRequest) this.acknowledgedBufferedMessages.add(messageToSend)
               try {
@@ -4736,13 +4711,13 @@ export class ChargingStation extends EventEmitter {
 
   private startTransactionEventQueueSave (deferred: boolean): void {
     if (!deferred) {
-      ChargingStation.prototype.releaseTransactionEventQueueSaveDelay.call(this)
+      this.releaseTransactionEventQueueSaveDelay()
     }
     if (this.transactionEventQueueSavePromise == null) {
       const owner = {}
       this.transactionEventQueueSaveOwner = owner
       this.transactionEventQueueSavePromise =
-        ChargingStation.prototype.drainTransactionEventQueueSaves.call(this, owner)
+        this.drainTransactionEventQueueSaves(owner)
     }
   }
 
@@ -4830,7 +4805,7 @@ export class ChargingStation extends EventEmitter {
     await new Promise<void>(resolve => {
       this.transactionEventQueueSaveDelayResolve = resolve
       this.transactionEventQueueSaveSetTimeout = setTimeout(() => {
-        ChargingStation.prototype.releaseTransactionEventQueueSaveDelay.call(this)
+        this.releaseTransactionEventQueueSaveDelay()
       }, TRANSACTION_EVENT_QUEUE_CHECKPOINT_INTERVAL_MS)
       this.transactionEventQueueSaveSetTimeout.unref()
     })
