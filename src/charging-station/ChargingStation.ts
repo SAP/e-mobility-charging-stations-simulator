@@ -4089,9 +4089,7 @@ export class ChargingStation extends EventEmitter {
     this.setIntervalFlushMessageBuffer()
   }
 
-  private restorePersistedTransactionEventQueues (
-    restorePersistedTransactions: boolean
-  ): void {
+  private restorePersistedTransactionEventQueues (restorePersistedTransactions: boolean): void {
     if (!restorePersistedTransactions) {
       return
     }
