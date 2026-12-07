@@ -205,6 +205,16 @@ interface BufferedMessageEntry {
   reservation?: BufferedMessageCallbackReservation
 }
 
+interface BufferedMessageInFlight {
+  entry: BufferedMessageEntry
+  isRequest: boolean
+  message: string
+  messageId?: string
+  retracted: boolean
+  stopDrain?: boolean
+  waitingForCallGate: boolean
+}
+
 interface ConfigurationSaveRequest {
   readonly configurationHash: string
   readonly lifecycleSignal: AbortSignal
@@ -304,15 +314,7 @@ export class ChargingStation extends EventEmitter {
 
   private readonly bufferedMessageEntries: BufferedMessageEntry[] = []
 
-  private bufferedMessageInFlight?: {
-    entry: BufferedMessageEntry
-    isRequest: boolean
-    message: string
-    messageId?: string
-    retracted: boolean
-    stopDrain?: boolean
-    waitingForCallGate: boolean
-  }
+  private bufferedMessageInFlight?: BufferedMessageInFlight
 
   private readonly chargingStationWorkerBroadcastChannel: ChargingStationWorkerBroadcastChannel
   private configurationFile: string
@@ -2330,6 +2332,44 @@ export class ChargingStation extends EventEmitter {
     return saveError == null ? {} : { error: saveError }
   }
 
+  private finalizeBufferedSendSuccess (
+    bufferedMessageInFlight: BufferedMessageInFlight,
+    replayConnection: WebSocket,
+    messageType: MessageType
+  ): void {
+    if (!bufferedMessageInFlight.retracted && replayConnection === this.wsConnection) {
+      const { entry, isRequest, messageId } = bufferedMessageInFlight
+      const messageToSend = bufferedMessageInFlight.message
+      if (isRequest && messageId != null) {
+        try {
+          this.requests.get(messageId)?.[5]?.()
+        } catch (error: unknown) {
+          logger.error(
+            `${this.logPrefix()} ${moduleName}.sendMessageBuffer: onMessageSent callback failed for buffered message id '${messageId}':`,
+            error
+          )
+        }
+      }
+      logger.debug(
+        `${this.logPrefix()} ${moduleName}.sendMessageBuffer: >> Buffered ${getMessageTypeString(messageType)} OCPP message sent '${messageToSend}'`
+      )
+      const currentMessageIndex = this.bufferedMessageEntries.indexOf(entry)
+      const callbacks =
+        currentMessageIndex >= 0
+          ? this.removeBufferedMessageEntry(currentMessageIndex, false)
+          : undefined
+      if (isRequest) this.acknowledgedBufferedMessages.add(messageToSend)
+      try {
+        callbacks?.onSent?.()
+      } catch (error: unknown) {
+        logger.error(
+          `${this.logPrefix()} ${moduleName}.sendMessageBuffer: Buffered message sent callback failed:`,
+          error
+        )
+      }
+    }
+  }
+
   private flushMessageBuffer (): void {
     if (
       !this.isStopping() &&
@@ -3347,6 +3387,15 @@ export class ChargingStation extends EventEmitter {
     }
   }
 
+  private isBufferedMessageResponse (bufferedMessage: string): boolean {
+    try {
+      const [messageType] = JSON.parse(bufferedMessage) as MessageParsed
+      return messageType !== MessageType.CALL_MESSAGE
+    } catch {
+      return true
+    }
+  }
+
   private * iterateConnectorEntries (
     connectors: Map<number, ConnectorStatus>,
     evseId: number | undefined,
@@ -3614,6 +3663,22 @@ export class ChargingStation extends EventEmitter {
     logger.debug(
       `${this.logPrefix()} ${moduleName}.onPong: Received a WS pong (rfc6455) from the server`
     )
+  }
+
+  private parseBufferedMessage (message: string): MessageParsed | undefined {
+    try {
+      const parsedBufferedMessage: unknown = JSON.parse(message)
+      if (!Array.isArray(parsedBufferedMessage)) {
+        throw new TypeError('Buffered OCPP message is not an array')
+      }
+      return parsedBufferedMessage as MessageParsed
+    } catch (error) {
+      logger.error(
+        `${this.logPrefix()} ${moduleName}.sendMessageBuffer: Error while parsing buffered OCPP message '${message}' to JSON:`,
+        error
+      )
+      return undefined
+    }
   }
 
   /**
@@ -4044,6 +4109,16 @@ export class ChargingStation extends EventEmitter {
     return callbacks
   }
 
+  private resolveBufferedMessageIndex (): number {
+    const responseMessageIndex = this.messageQueue.findIndex(
+      bufferedMessage => this.isBufferedMessageResponse(bufferedMessage)
+    )
+    if (responseMessageIndex >= 0) {
+      return responseMessageIndex
+    }
+    return this.inAcceptedState() ? 0 : -1
+  }
+
   private resolveTransactionEventQueueSaveWaiters (throughVersion: number): void {
     const waitersByVersion = (
       this as unknown as {
@@ -4279,6 +4354,35 @@ export class ChargingStation extends EventEmitter {
     }
   }
 
+  private scheduleBufferedReplay (
+    onCompleteCallback: () => void,
+    messageIdx: number | undefined,
+    replayLifecycleSignal: AbortSignal | undefined
+  ): void {
+    sleep(
+      computeExponentialBackOffDelay({
+        baseDelayMs: Constants.DEFAULT_EXPONENTIAL_BACKOFF_BASE_DELAY_MS,
+        jitterPercent: Constants.DEFAULT_RECONNECT_JITTER_PERCENT,
+        retryNumber: messageIdx ?? 0,
+      })
+    )
+      .then(() => {
+        if (replayLifecycleSignal?.aborted === true) {
+          onCompleteCallback()
+          this.flushMessageBuffer()
+          return undefined
+        }
+        if (messageIdx != null) {
+          ++messageIdx
+        }
+        this.sendMessageBuffer(onCompleteCallback, messageIdx)
+        return undefined
+      })
+      .catch((error: unknown) => {
+        throw error
+      })
+  }
+
   private sendMessageBuffer (onCompleteCallback: () => void, messageIdx?: number): void {
     if (this.bufferedMessageEntries.length < this.messageQueue.length) {
       this.bufferedMessageEntries.push(
@@ -4294,20 +4398,7 @@ export class ChargingStation extends EventEmitter {
     }
     const replayLifecycleSignal = this.lifecycleAbortController?.signal
     if (isNotEmptyArray<string>(this.messageQueue)) {
-      const responseMessageIndex = this.messageQueue.findIndex(bufferedMessage => {
-        try {
-          const [messageType] = JSON.parse(bufferedMessage) as MessageParsed
-          return messageType !== MessageType.CALL_MESSAGE
-        } catch {
-          return true
-        }
-      })
-      let messageIndex: number
-      if (responseMessageIndex >= 0) {
-        messageIndex = responseMessageIndex
-      } else {
-        messageIndex = this.inAcceptedState() ? 0 : -1
-      }
+      const messageIndex = this.resolveBufferedMessageIndex()
       if (messageIndex < 0) {
         onCompleteCallback()
         return
@@ -4317,19 +4408,9 @@ export class ChargingStation extends EventEmitter {
       this.bufferedMessageEntries[messageIndex] = entry
       let commandName: RequestCommand | undefined
       let messageId: string | undefined
-      let parsedMessage: MessageParsed
       messageIdx ??= 0
-      try {
-        const parsedBufferedMessage: unknown = JSON.parse(message)
-        if (!Array.isArray(parsedBufferedMessage)) {
-          throw new TypeError('Buffered OCPP message is not an array')
-        }
-        parsedMessage = parsedBufferedMessage as MessageParsed
-      } catch (error) {
-        logger.error(
-          `${this.logPrefix()} ${moduleName}.sendMessageBuffer: Error while parsing buffered OCPP message '${message}' to JSON:`,
-          error
-        )
+      const parsedMessage = this.parseBufferedMessage(message)
+      if (parsedMessage === undefined) {
         this.removeBufferedMessageEntry(messageIndex, true)
         this.sendMessageBuffer(onCompleteCallback, messageIdx)
         return
@@ -4343,15 +4424,7 @@ export class ChargingStation extends EventEmitter {
       if (parsedMessage[0] === MessageType.CALL_MESSAGE) {
         ;[, messageId, commandName] = parsedMessage
       }
-      const bufferedMessageInFlight: {
-        entry: BufferedMessageEntry
-        isRequest: boolean
-        message: string
-        messageId?: string
-        retracted: boolean
-        stopDrain?: boolean
-        waitingForCallGate: boolean
-      } = {
+      const bufferedMessageInFlight: BufferedMessageInFlight = {
         entry,
         isRequest,
         message,
@@ -4394,35 +4467,7 @@ export class ChargingStation extends EventEmitter {
             delete this.bufferedMessageInFlight
           }
           if (error == null) {
-            if (!bufferedMessageInFlight.retracted && replayConnection === this.wsConnection) {
-              if (isRequest && messageId != null) {
-                try {
-                  this.requests.get(messageId)?.[5]?.()
-                } catch (error: unknown) {
-                  logger.error(
-                    `${this.logPrefix()} ${moduleName}.sendMessageBuffer: onMessageSent callback failed for buffered message id '${messageId}':`,
-                    error
-                  )
-                }
-              }
-              logger.debug(
-                `${this.logPrefix()} ${moduleName}.sendMessageBuffer: >> Buffered ${getMessageTypeString(messageType)} OCPP message sent '${messageToSend}'`
-              )
-              const currentMessageIndex = this.bufferedMessageEntries.indexOf(entry)
-              const callbacks =
-                currentMessageIndex >= 0
-                  ? this.removeBufferedMessageEntry(currentMessageIndex, false)
-                  : undefined
-              if (isRequest) this.acknowledgedBufferedMessages.add(messageToSend)
-              try {
-                callbacks?.onSent?.()
-              } catch (error: unknown) {
-                logger.error(
-                  `${this.logPrefix()} ${moduleName}.sendMessageBuffer: Buffered message sent callback failed:`,
-                  error
-                )
-              }
-            }
+            this.finalizeBufferedSendSuccess(bufferedMessageInFlight, replayConnection, messageType)
           } else {
             logger.error(
               `${this.logPrefix()} ${moduleName}.sendMessageBuffer: Error while sending buffered ${getMessageTypeString(messageType)} OCPP message '${messageToSend}':`,
@@ -4434,29 +4479,7 @@ export class ChargingStation extends EventEmitter {
             this.flushMessageBuffer()
             return
           }
-          // eslint-disable-next-line promise/no-promise-in-callback -- exponential-backoff sleep inside a WebSocket callback; failures on the outer send are surfaced separately
-          sleep(
-            computeExponentialBackOffDelay({
-              baseDelayMs: Constants.DEFAULT_EXPONENTIAL_BACKOFF_BASE_DELAY_MS,
-              jitterPercent: Constants.DEFAULT_RECONNECT_JITTER_PERCENT,
-              retryNumber: messageIdx ?? 0,
-            })
-          )
-            .then(() => {
-              if (replayLifecycleSignal?.aborted === true) {
-                onCompleteCallback()
-                this.flushMessageBuffer()
-                return undefined
-              }
-              if (messageIdx != null) {
-                ++messageIdx
-              }
-              this.sendMessageBuffer(onCompleteCallback, messageIdx)
-              return undefined
-            })
-            .catch((error: unknown) => {
-              throw error
-            })
+          this.scheduleBufferedReplay(onCompleteCallback, messageIdx, replayLifecycleSignal)
         }
         const sendTimeout = setTimeout(() => {
           settleBufferedSend(
@@ -4509,14 +4532,9 @@ export class ChargingStation extends EventEmitter {
               this.isWebSocketConnectionOpened() &&
               isNotEmptyArray(this.messageQueue)
             ) {
-              const hasBufferedResponse = this.messageQueue.some(bufferedMessage => {
-                try {
-                  const [bufferedMessageType] = JSON.parse(bufferedMessage) as MessageParsed
-                  return bufferedMessageType !== MessageType.CALL_MESSAGE
-                } catch {
-                  return true
-                }
-              })
+              const hasBufferedResponse = this.messageQueue.some(bufferedMessage =>
+                this.isBufferedMessageResponse(bufferedMessage)
+              )
               if (hasBufferedResponse) this.flushMessageBuffer()
               else this.setIntervalFlushMessageBuffer()
             }
