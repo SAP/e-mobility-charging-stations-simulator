@@ -1819,52 +1819,13 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       return meterValue == null ? undefined : { evseId, samples: [{ meterValue }] }
     }
 
-    const samples: TriggeredMeterValueSample[] = []
-    for (const [connectorId, connectorStatus] of activeConnectors) {
-      const transactionId = connectorStatus.transactionId?.toString()
-      if (transactionId == null) continue
-      const delivery = TransactionMeterValueDeliveryBarrier.begin(connectorStatus, transactionId)
-      if (delivery == null) {
-        for (const sample of samples) sample.delivery?.settle(true)
-        return
-      }
-      const intervalState = captureTransactionIntervalState(connectorStatus)
-      try {
-        const meterValue = buildClockAlignedConnectorMeterValue(
-          chargingStation,
-          {
-            advanceEnergy: true,
-            commitState: false,
-            connectorId,
-            evseId,
-            timestamp,
-            transactionId,
-          },
-          0,
-          alignedMeasurandsKey,
-          OCPP20ReadingContextEnumType.TRIGGER
-        )
-        if (isNotEmptyArray(meterValue.sampledValue)) {
-          samples.push({
-            connectorId,
-            delivery,
-            intervalBaselineKey: alignedMeasurandsKey,
-            intervalState,
-            meterValue,
-            transactionId,
-          })
-        } else {
-          delivery.settle(true)
-        }
-      } catch (error) {
-        delivery.settle(true)
-        for (const sample of samples) sample.delivery?.settle(true)
-        logger.warn(
-          `${chargingStation.logPrefix()} ${moduleName}.buildTriggeredMeterValuesTarget: ${getErrorMessage(error)}`
-        )
-        return
-      }
-    }
+    const samples = this.collectTriggeredMeterValueSamples(
+      chargingStation,
+      evseId,
+      activeConnectors,
+      alignedMeasurandsKey,
+      timestamp
+    )
     return isNotEmptyArray(samples) ? { evseId, samples } : undefined
   }
 
@@ -1907,6 +1868,62 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
         `${chargingStation.logPrefix()} ${moduleName}.clearActiveLogUpload: Ignoring completion for superseded requestId ${requestId.toString()} (active: ${stationState.activeLogUploadRequestId.toString()})`
       )
     }
+  }
+
+  private collectTriggeredMeterValueSamples (
+    chargingStation: ChargingStation,
+    evseId: number,
+    activeConnectors: [number, ConnectorStatus][],
+    alignedMeasurandsKey: string,
+    timestamp: Date
+  ): TriggeredMeterValueSample[] {
+    const samples: TriggeredMeterValueSample[] = []
+    for (const [connectorId, connectorStatus] of activeConnectors) {
+      const transactionId = connectorStatus.transactionId?.toString()
+      if (transactionId == null) continue
+      const delivery = TransactionMeterValueDeliveryBarrier.begin(connectorStatus, transactionId)
+      if (delivery == null) {
+        this.settleSampleDeliveries(samples)
+        return []
+      }
+      const intervalState = captureTransactionIntervalState(connectorStatus)
+      try {
+        const meterValue = buildClockAlignedConnectorMeterValue(
+          chargingStation,
+          {
+            advanceEnergy: true,
+            commitState: false,
+            connectorId,
+            evseId,
+            timestamp,
+            transactionId,
+          },
+          0,
+          alignedMeasurandsKey,
+          OCPP20ReadingContextEnumType.TRIGGER
+        )
+        if (isNotEmptyArray(meterValue.sampledValue)) {
+          samples.push({
+            connectorId,
+            delivery,
+            intervalBaselineKey: alignedMeasurandsKey,
+            intervalState,
+            meterValue,
+            transactionId,
+          })
+        } else {
+          delivery.settle(true)
+        }
+      } catch (error) {
+        delivery.settle(true)
+        this.settleSampleDeliveries(samples)
+        logger.warn(
+          `${chargingStation.logPrefix()} ${moduleName}.buildTriggeredMeterValuesTarget: ${getErrorMessage(error)}`
+        )
+        return []
+      }
+    }
+    return samples
   }
 
   private connectorHasPendingTransactionEvents (
@@ -4830,6 +4847,10 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       ...(techInfo !== undefined && { techInfo }),
     })
     this.sendQueuedSecurityEvents(chargingStation)
+  }
+
+  private settleSampleDeliveries (samples: TriggeredMeterValueSample[]): void {
+    for (const sample of samples) sample.delivery?.settle(true)
   }
 
   /**
