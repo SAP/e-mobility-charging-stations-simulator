@@ -1008,6 +1008,60 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     }
   }
 
+  private clearAllConnectorsChargingProfiles (
+    chargingStation: ChargingStation,
+    commandPayload: OCPP16ClearChargingProfileRequest
+  ): boolean {
+    let clearedCP = false
+    for (const { connectorStatus } of chargingStation.iterateConnectors()) {
+      const clearedConnectorCP = OCPP16ServiceUtils.clearChargingProfiles(
+        chargingStation,
+        commandPayload,
+        requireOCPP16ChargingProfiles(connectorStatus.chargingProfiles)
+      )
+      if (clearedConnectorCP && !clearedCP) {
+        clearedCP = true
+      }
+    }
+    return clearedCP
+  }
+
+  private clearConnectorChargingProfiles (
+    chargingStation: ChargingStation,
+    connectorId: number,
+    commandPayload: OCPP16ClearChargingProfileRequest
+  ): OCPP16ClearChargingProfileResponse | undefined {
+    if (!chargingStation.hasConnector(connectorId)) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestClearChargingProfile: Trying to clear a charging profile(s) to a non-existent connector id ${connectorId.toString()}`
+      )
+      return OCPP16Constants.OCPP_CLEAR_CHARGING_PROFILE_RESPONSE_UNKNOWN
+    }
+    const connectorStatus = chargingStation.getConnectorStatus(connectorId)
+    if (isNotEmptyArray(connectorStatus?.chargingProfiles)) {
+      const { chargingProfilePurpose, id, stackLevel } = commandPayload
+      if (id == null && chargingProfilePurpose == null && stackLevel == null) {
+        connectorStatus.chargingProfiles = []
+        logger.debug(
+          `${chargingStation.logPrefix()} ${moduleName}.handleRequestClearChargingProfile: All charging profile(s) cleared on connector id ${connectorId.toString()}`
+        )
+        return OCPP16Constants.OCPP_CLEAR_CHARGING_PROFILE_RESPONSE_ACCEPTED
+      }
+      const clearedCP = OCPP16ServiceUtils.clearChargingProfiles(
+        chargingStation,
+        commandPayload,
+        requireOCPP16ChargingProfiles(connectorStatus.chargingProfiles)
+      )
+      if (clearedCP) {
+        logger.debug(
+          `${chargingStation.logPrefix()} ${moduleName}.handleRequestClearChargingProfile: Matching charging profile(s) cleared on connector id ${connectorId.toString()}`
+        )
+        return OCPP16Constants.OCPP_CLEAR_CHARGING_PROFILE_RESPONSE_ACCEPTED
+      }
+    }
+    return undefined
+  }
+
   private collectAllConfigurationKeys (chargingStation: ChargingStation): GetConfigurationResponse {
     const configurationKey: OCPPConfigurationKey[] = []
     for (const configKey of chargingStation.ocppConfiguration?.configurationKey ?? []) {
@@ -1307,49 +1361,14 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     }
     const { connectorId } = commandPayload
     if (connectorId != null) {
-      if (!chargingStation.hasConnector(connectorId)) {
-        logger.warn(
-          `${chargingStation.logPrefix()} ${moduleName}.handleRequestClearChargingProfile: Trying to clear a charging profile(s) to a non-existent connector id ${connectorId.toString()}`
-        )
-        return OCPP16Constants.OCPP_CLEAR_CHARGING_PROFILE_RESPONSE_UNKNOWN
-      }
-      const connectorStatus = chargingStation.getConnectorStatus(connectorId)
-      if (isNotEmptyArray(connectorStatus?.chargingProfiles)) {
-        const { chargingProfilePurpose, id, stackLevel } = commandPayload
-        if (id == null && chargingProfilePurpose == null && stackLevel == null) {
-          connectorStatus.chargingProfiles = []
-          logger.debug(
-            `${chargingStation.logPrefix()} ${moduleName}.handleRequestClearChargingProfile: All charging profile(s) cleared on connector id ${connectorId.toString()}`
-          )
-          return OCPP16Constants.OCPP_CLEAR_CHARGING_PROFILE_RESPONSE_ACCEPTED
-        }
-        const clearedCP = OCPP16ServiceUtils.clearChargingProfiles(
-          chargingStation,
-          commandPayload,
-          requireOCPP16ChargingProfiles(connectorStatus.chargingProfiles)
-        )
-        if (clearedCP) {
-          logger.debug(
-            `${chargingStation.logPrefix()} ${moduleName}.handleRequestClearChargingProfile: Matching charging profile(s) cleared on connector id ${connectorId.toString()}`
-          )
-          return OCPP16Constants.OCPP_CLEAR_CHARGING_PROFILE_RESPONSE_ACCEPTED
-        }
-      }
-    } else {
-      let clearedCP = false
-      for (const { connectorStatus } of chargingStation.iterateConnectors()) {
-        const clearedConnectorCP = OCPP16ServiceUtils.clearChargingProfiles(
-          chargingStation,
-          commandPayload,
-          requireOCPP16ChargingProfiles(connectorStatus.chargingProfiles)
-        )
-        if (clearedConnectorCP && !clearedCP) {
-          clearedCP = true
-        }
-      }
-      if (clearedCP) {
-        return OCPP16Constants.OCPP_CLEAR_CHARGING_PROFILE_RESPONSE_ACCEPTED
-      }
+      const clearedResponse = this.clearConnectorChargingProfiles(
+        chargingStation,
+        connectorId,
+        commandPayload
+      )
+      if (clearedResponse != null) return clearedResponse
+    } else if (this.clearAllConnectorsChargingProfiles(chargingStation, commandPayload)) {
+      return OCPP16Constants.OCPP_CLEAR_CHARGING_PROFILE_RESPONSE_ACCEPTED
     }
     return OCPP16Constants.OCPP_CLEAR_CHARGING_PROFILE_RESPONSE_UNKNOWN
   }
