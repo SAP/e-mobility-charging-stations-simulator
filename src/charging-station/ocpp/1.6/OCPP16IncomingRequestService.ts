@@ -2503,20 +2503,6 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     }
   }
 
-  private async simulateFirmwareStageFailure (
-    chargingStation: ChargingStation,
-    failureStatus: OCPP16FirmwareStatus,
-    minDelay: number,
-    maxDelay: number
-  ): Promise<boolean> {
-    if (chargingStation.stationInfo?.firmwareUpgrade?.failureStatus !== failureStatus) {
-      return false
-    }
-    await sleep(secondsToMilliseconds(randomInt(minDelay, maxDelay + 1)))
-    await this.sendFirmwareStatusNotification(chargingStation, failureStatus)
-    return true
-  }
-
   private async updateFirmwareSimulation (
     chargingStation: ChargingStation,
     maxDelay = 30,
@@ -2550,13 +2536,18 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
       }
       await this.sendFirmwareStatusNotification(chargingStation, OCPP16FirmwareStatus.Downloading)
       if (
-        await this.simulateFirmwareStageFailure(
-          chargingStation,
-          OCPP16FirmwareStatus.DownloadFailed,
-          minDelay,
-          maxDelay
-        )
+        chargingStation.stationInfo?.firmwareUpgrade?.failureStatus ===
+        OCPP16FirmwareStatus.DownloadFailed
       ) {
+        await sleep(secondsToMilliseconds(randomInt(minDelay, maxDelay + 1)))
+        await chargingStation.ocppRequestService.requestHandler<
+          OCPP16FirmwareStatusNotificationRequest,
+          OCPP16FirmwareStatusNotificationResponse
+        >(chargingStation, OCPP16RequestCommand.FIRMWARE_STATUS_NOTIFICATION, {
+          status: chargingStation.stationInfo.firmwareUpgrade.failureStatus,
+        })
+        chargingStation.stationInfo.firmwareStatus =
+          chargingStation.stationInfo.firmwareUpgrade.failureStatus
         return
       }
       await sleep(secondsToMilliseconds(randomInt(minDelay, maxDelay + 1)))
@@ -2567,13 +2558,18 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
       }
       await this.sendFirmwareStatusNotification(chargingStation, OCPP16FirmwareStatus.Installing)
       if (
-        await this.simulateFirmwareStageFailure(
-          chargingStation,
-          OCPP16FirmwareStatus.InstallationFailed,
-          minDelay,
-          maxDelay
-        )
+        chargingStation.stationInfo?.firmwareUpgrade?.failureStatus ===
+        OCPP16FirmwareStatus.InstallationFailed
       ) {
+        await sleep(secondsToMilliseconds(randomInt(minDelay, maxDelay + 1)))
+        await chargingStation.ocppRequestService.requestHandler<
+          OCPP16FirmwareStatusNotificationRequest,
+          OCPP16FirmwareStatusNotificationResponse
+        >(chargingStation, OCPP16RequestCommand.FIRMWARE_STATUS_NOTIFICATION, {
+          status: chargingStation.stationInfo.firmwareUpgrade.failureStatus,
+        })
+        chargingStation.stationInfo.firmwareStatus =
+          chargingStation.stationInfo.firmwareUpgrade.failureStatus
         return
       }
       await sleep(secondsToMilliseconds(randomInt(minDelay, maxDelay + 1)))
