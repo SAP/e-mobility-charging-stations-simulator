@@ -681,8 +681,7 @@ export abstract class OCPPRequestService {
         chargingStation.inUnknownState()) ||
       chargingStation.inAcceptedState() ||
       (chargingStation.inPendingState() &&
-        (requestParams.triggerMessage === true ||
-          messageType === MessageType.CALL_RESULT_MESSAGE))
+        (requestParams.triggerMessage === true || messageType === MessageType.CALL_RESULT_MESSAGE))
     )
   }
 
@@ -1241,8 +1240,7 @@ export abstract class OCPPRequestService {
     requestParams: RequestParams
   ): OCPPError | undefined {
     if (cancellationState == null) return undefined
-    const destructiveCancellation =
-      cancellationState.destructiveGeneration > cancellationGeneration
+    const destructiveCancellation = cancellationState.destructiveGeneration > cancellationGeneration
     if (
       destructiveCancellation ||
       (cancellationState.generation > cancellationGeneration &&
@@ -1412,7 +1410,7 @@ export abstract class OCPPRequestService {
   ): boolean {
     return chargingStation.isStopping()
       ? requestParams.bufferOnErrorDuringStationStop === true ||
-        requestParams.waitForResponseOnStationStop === true
+          requestParams.waitForResponseOnStationStop === true
       : requestParams.skipBufferingOnError === false
   }
 
