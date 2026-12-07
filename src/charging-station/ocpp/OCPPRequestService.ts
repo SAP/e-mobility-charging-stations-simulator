@@ -1009,35 +1009,149 @@ export abstract class OCPPRequestService {
             }
           : undefined
 
+      const onResponseDeliveryCancelled = (): void => {
+        const cancellationError = new OCPPError(
+          ErrorType.GENERIC_ERROR,
+          `Response delivery cancelled for message id '${messageId}'`,
+          commandName
+        )
+        if (!transportStarted) {
+          rejectBeforeSend(cancellationError, false)
+          return
+        }
+        if (terminalResponseHandled) return
+        // Once the response has been handed to the transport, delivery is
+        // ambiguous. Preserve its accepted side effects instead of routing
+        // it through the definite-unsent rollback path.
+        everTransportAmbiguous = true
+        sendErrorHandled = true
+        terminalResponseHandled = true
+        clearResponseTimeout()
+        clearSendTimeout()
+        releaseResponseCallbackReservation()
+        notifyMessageSent()
+        resolve(messagePayload)
+      }
+
+      const onTransportSendComplete = (error: Error | undefined, beginId: string): void => {
+        PerformanceStatistics.endMeasure(commandName, beginId)
+        clearSendTimeout()
+        if (sendErrorHandled) return
+        if (messageType === MessageType.CALL_MESSAGE && !chargingStation.requests.has(messageId)) {
+          return
+        }
+        if (error == null) {
+          sendErrorHandled = true
+          if (messageType === MessageType.CALL_MESSAGE) {
+            this.setCachedRequest(chargingStation, {
+              cancelPendingSend,
+              commandName: requireOCPPCommand(RequestCommand, commandName),
+              errorCallback,
+              messageId,
+              messagePayload: messagePayload as JsonType,
+              onMessageSent: notifyMessageSent,
+              onTransportLost: clearResponseTimeout,
+              responseCallback,
+              responseTimeoutMs,
+            })
+          }
+          logger.debug(
+            `${chargingStation.logPrefix()} ${moduleName}.internalSendMessage: >> Command '${commandName}' sent ${getMessageTypeString(
+              messageType
+            )} payload: ${messageToSend}`
+          )
+          if (messageType === MessageType.CALL_MESSAGE) {
+            notifyMessageSent()
+          } else {
+            // Resolve response
+            releaseResponseCallbackReservation()
+            resolve(messagePayload)
+            notifyMessageSent()
+          }
+        } else {
+          handleSendError(
+            new OCPPError(
+              ErrorType.GENERIC_ERROR,
+              `WebSocket errored for ${
+                shouldBufferOnError() ? '' : 'non '
+              }buffered message id '${messageId}' with content '${messageToSend}'`,
+              commandName,
+              {
+                message: error.message,
+                name: error.name,
+                stack: error.stack,
+              }
+            ),
+            true
+          )
+        }
+      }
+
+      const sendOverWebSocketTransport = (): void => {
+        if (!chargingStation.isWebSocketConnectionOpened()) {
+          handleSendError(
+            new OCPPError(
+              ErrorType.GENERIC_ERROR,
+              `WebSocket closed for ${
+                shouldBufferOnError() ? '' : 'non '
+              }buffered message id '${messageId}' with content '${messageToSend}'`,
+              commandName,
+              messagePayload instanceof OCPPError ? messagePayload.details : undefined
+            ),
+            false
+          )
+          return
+        }
+        const beginId = PerformanceStatistics.beginMeasure(commandName)
+        sendTimeout = setTimeout(() => {
+          handleSendError(
+            new OCPPError(
+              ErrorType.GENERIC_ERROR,
+              `Timeout ${formatDurationMilliSeconds(
+                OCPPConstants.OCPP_WEBSOCKET_TIMEOUT_MS
+              )} reached for ${
+                shouldBufferOnError() ? '' : 'non '
+              }buffered message id '${messageId}' with content '${messageToSend}'`,
+              commandName,
+              messagePayload instanceof OCPPError ? messagePayload.details : undefined
+            ),
+            true
+          )
+        }, OCPPConstants.OCPP_WEBSOCKET_TIMEOUT_MS)
+        try {
+          transportStarted = true
+          chargingStation.wsConnection?.send(messageToSend, (error?: Error) => {
+            onTransportSendComplete(error, beginId)
+          })
+        } catch (error: unknown) {
+          PerformanceStatistics.endMeasure(commandName, beginId)
+          clearSendTimeout()
+          const sendError = ensureError(error)
+          handleSendError(
+            new OCPPError(
+              ErrorType.GENERIC_ERROR,
+              `WebSocket errored for ${
+                shouldBufferOnError() ? '' : 'non '
+              }buffered message id '${messageId}' with content '${messageToSend}'`,
+              commandName,
+              {
+                message: sendError.message,
+                name: sendError.name,
+                stack: sendError.stack,
+              }
+            ),
+            false
+          )
+        }
+      }
+
       start = (): void => {
         if (started || materialized) return
         started = true
         if (messageType !== MessageType.CALL_MESSAGE) {
           responseCallbackReservation = chargingStation.reserveBufferedMessageCallbacks(
             bufferedResponseBytes,
-            () => {
-              const cancellationError = new OCPPError(
-                ErrorType.GENERIC_ERROR,
-                `Response delivery cancelled for message id '${messageId}'`,
-                commandName
-              )
-              if (!transportStarted) {
-                rejectBeforeSend(cancellationError, false)
-                return
-              }
-              if (terminalResponseHandled) return
-              // Once the response has been handed to the transport, delivery is
-              // ambiguous. Preserve its accepted side effects instead of routing
-              // it through the definite-unsent rollback path.
-              everTransportAmbiguous = true
-              sendErrorHandled = true
-              terminalResponseHandled = true
-              clearResponseTimeout()
-              clearSendTimeout()
-              releaseResponseCallbackReservation()
-              notifyMessageSent()
-              resolve(messagePayload)
-            }
+            onResponseDeliveryCancelled
           )
           if (responseCallbackReservation == null) {
             rejectBeforeSend(
@@ -1079,114 +1193,7 @@ export abstract class OCPPRequestService {
             return
           }
         }
-        if (chargingStation.isWebSocketConnectionOpened()) {
-          const beginId = PerformanceStatistics.beginMeasure(commandName)
-          sendTimeout = setTimeout(() => {
-            handleSendError(
-              new OCPPError(
-                ErrorType.GENERIC_ERROR,
-                `Timeout ${formatDurationMilliSeconds(
-                  OCPPConstants.OCPP_WEBSOCKET_TIMEOUT_MS
-                )} reached for ${
-                  shouldBufferOnError() ? '' : 'non '
-                }buffered message id '${messageId}' with content '${messageToSend}'`,
-                commandName,
-                messagePayload instanceof OCPPError ? messagePayload.details : undefined
-              ),
-              true
-            )
-          }, OCPPConstants.OCPP_WEBSOCKET_TIMEOUT_MS)
-          try {
-            transportStarted = true
-            chargingStation.wsConnection?.send(messageToSend, (error?: Error) => {
-              PerformanceStatistics.endMeasure(commandName, beginId)
-              clearSendTimeout()
-              if (sendErrorHandled) return
-              if (
-                messageType === MessageType.CALL_MESSAGE &&
-                !chargingStation.requests.has(messageId)
-              ) {
-                return
-              }
-              if (error == null) {
-                sendErrorHandled = true
-                if (messageType === MessageType.CALL_MESSAGE) {
-                  this.setCachedRequest(chargingStation, {
-                    cancelPendingSend,
-                    commandName: requireOCPPCommand(RequestCommand, commandName),
-                    errorCallback,
-                    messageId,
-                    messagePayload: messagePayload as JsonType,
-                    onMessageSent: notifyMessageSent,
-                    onTransportLost: clearResponseTimeout,
-                    responseCallback,
-                    responseTimeoutMs,
-                  })
-                }
-                logger.debug(
-                  `${chargingStation.logPrefix()} ${moduleName}.internalSendMessage: >> Command '${commandName}' sent ${getMessageTypeString(
-                    messageType
-                  )} payload: ${messageToSend}`
-                )
-                if (messageType === MessageType.CALL_MESSAGE) {
-                  notifyMessageSent()
-                } else {
-                  // Resolve response
-                  releaseResponseCallbackReservation()
-                  resolve(messagePayload)
-                  notifyMessageSent()
-                }
-              } else {
-                handleSendError(
-                  new OCPPError(
-                    ErrorType.GENERIC_ERROR,
-                    `WebSocket errored for ${
-                      shouldBufferOnError() ? '' : 'non '
-                    }buffered message id '${messageId}' with content '${messageToSend}'`,
-                    commandName,
-                    {
-                      message: error.message,
-                      name: error.name,
-                      stack: error.stack,
-                    }
-                  ),
-                  true
-                )
-              }
-            })
-          } catch (error: unknown) {
-            PerformanceStatistics.endMeasure(commandName, beginId)
-            clearSendTimeout()
-            const sendError = ensureError(error)
-            handleSendError(
-              new OCPPError(
-                ErrorType.GENERIC_ERROR,
-                `WebSocket errored for ${
-                  shouldBufferOnError() ? '' : 'non '
-                }buffered message id '${messageId}' with content '${messageToSend}'`,
-                commandName,
-                {
-                  message: sendError.message,
-                  name: sendError.name,
-                  stack: sendError.stack,
-                }
-              ),
-              false
-            )
-          }
-        } else {
-          handleSendError(
-            new OCPPError(
-              ErrorType.GENERIC_ERROR,
-              `WebSocket closed for ${
-                shouldBufferOnError() ? '' : 'non '
-              }buffered message id '${messageId}' with content '${messageToSend}'`,
-              commandName,
-              messagePayload instanceof OCPPError ? messagePayload.details : undefined
-            ),
-            false
-          )
-        }
+        sendOverWebSocketTransport()
       }
     })
     promise.catch(() => undefined)
