@@ -570,10 +570,7 @@ export class ChargingStation extends EventEmitter {
       messageIndex--
     ) {
       if (this.bufferedMessageEntries[messageIndex]?.callbacks == null) continue
-      const callbacks = this.removeBufferedMessageEntry(
-        messageIndex,
-        false
-      )
+      const callbacks = this.removeBufferedMessageEntry(messageIndex, false)
       if (callbacks != null) discardedCallbacks.unshift(callbacks)
     }
     const reservations = [...this.bufferedMessageCallbackReservations]
@@ -777,9 +774,7 @@ export class ChargingStation extends EventEmitter {
     this.deleteAbortController.abort()
     // Deletion is single-flight: concurrent callers join the same bounded stop
     // and cleanup instead of cancelling lifecycle requests started by the first.
-    this.deletePromise ??= Promise.resolve().then(() =>
-      this.performDelete()
-    )
+    this.deletePromise ??= Promise.resolve().then(() => this.performDelete())
     if (!deleteConfiguration) return this.deletePromise
     return this.deletePromise.finally(() => {
       this.discardPersistence()
@@ -2293,10 +2288,7 @@ export class ChargingStation extends EventEmitter {
       saveError = currentSaveError
       if (currentSaveError != null) {
         this.transactionEventQueueSaveDirty = true
-        this.rejectTransactionEventQueueSaveWaiters(
-          currentSaveError,
-          savedVersion
-        )
+        this.rejectTransactionEventQueueSaveWaiters(currentSaveError, savedVersion)
         break
       }
       this.transactionEventQueueCommittedVersion = Math.max(
@@ -2315,19 +2307,13 @@ export class ChargingStation extends EventEmitter {
     const lifecycleSignal = this.lifecycleAbortSignal
     const generationIsCurrent = (): boolean =>
       this.lifecycleAbortSignal === lifecycleSignal && !this.persistenceDiscarded
-    let saveError = await this.drainTransactionEventQueueSaveLoop(
-      generationIsCurrent
-    )
+    let saveError = await this.drainTransactionEventQueueSaveLoop(generationIsCurrent)
     if (!generationIsCurrent() && !this.persistenceDiscarded) {
       this.transactionEventQueueSaveDirty = true
       saveError ??= new TransactionEventQueuePersistenceSupersededError(
         'TransactionEvent queue persistence lifecycle generation was superseded'
       )
-      this.rejectTransactionEventQueueSaveWaiters(
-        saveError,
-        undefined,
-        lifecycleSignal
-      )
+      this.rejectTransactionEventQueueSaveWaiters(saveError, undefined, lifecycleSignal)
     }
     if (this.persistenceDiscarded && saveError == null) {
       saveError = new TransactionEventQueuePersistenceDiscardedError(
@@ -2338,9 +2324,7 @@ export class ChargingStation extends EventEmitter {
       delete this.transactionEventQueueSaveOwner
       delete this.transactionEventQueueSavePromise
       if (this.transactionEventQueueSaveDirty && !this.persistenceDiscarded) {
-        this.startTransactionEventQueueSave(
-          !this.transactionEventQueueSaveImmediate
-        )
+        this.startTransactionEventQueueSave(!this.transactionEventQueueSaveImmediate)
       }
     }
     return saveError == null ? {} : { error: saveError }
@@ -4424,10 +4408,7 @@ export class ChargingStation extends EventEmitter {
               const currentMessageIndex = this.bufferedMessageEntries.indexOf(entry)
               const callbacks =
                 currentMessageIndex >= 0
-                  ? this.removeBufferedMessageEntry(
-                    currentMessageIndex,
-                    false
-                  )
+                  ? this.removeBufferedMessageEntry(currentMessageIndex, false)
                   : undefined
               if (isRequest) this.acknowledgedBufferedMessages.add(messageToSend)
               try {
@@ -4743,8 +4724,7 @@ export class ChargingStation extends EventEmitter {
     if (this.transactionEventQueueSavePromise == null) {
       const owner = {}
       this.transactionEventQueueSaveOwner = owner
-      this.transactionEventQueueSavePromise =
-        this.drainTransactionEventQueueSaves(owner)
+      this.transactionEventQueueSavePromise = this.drainTransactionEventQueueSaves(owner)
     }
   }
 
