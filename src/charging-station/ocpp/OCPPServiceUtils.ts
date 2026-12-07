@@ -1180,6 +1180,95 @@ interface VersionedSampledValueDispatch {
 }
 
 /**
+ * Resolves the OCPP 2.0 sampled-value signing configuration for the given
+ * reading context, or `undefined` when signing is disabled.
+ * @param chargingStation - Target charging station.
+ * @param context - MeterValue reading context.
+ * @param signReadingsComponent - Device Model controller whose signing policy applies.
+ * @param transactionId - Active transaction identifier, if any.
+ * @param connectorId - Resolved connector id.
+ * @param evseId - Resolved EVSE id.
+ * @returns The signing configuration, or `undefined` when signing is off.
+ */
+const resolveOCPP20SigningConfig = (
+  chargingStation: ChargingStation,
+  context: MeterValueContext | undefined,
+  signReadingsComponent: OCPP20ComponentName,
+  transactionId: number | string | undefined,
+  connectorId: number,
+  evseId: number
+): SampledValueSigningConfig | undefined => {
+  const signReadings = isOCPP20FlagEnabled(
+    chargingStation,
+    signReadingsComponent,
+    StandardParametersKey.SignReadings
+  )
+  // Standard SignReadings applies to every configured aligned sample,
+  // including station/EVSE readings that have no transaction identity.
+  if (!signReadings) return undefined
+  let signingEnabledForContext = true
+  if (
+    context === OCPP20ReadingContextEnumType.TRANSACTION_BEGIN &&
+    signReadingsComponent === OCPP20ComponentName.SampledDataCtrlr
+  ) {
+    signingEnabledForContext = isOCPP20FlagEnabled(
+      chargingStation,
+      OCPP20ComponentName.SampledDataCtrlr,
+      VendorParametersKey.SignStartedReadings
+    )
+  } else if (
+    context == null ||
+    context === OCPP20ReadingContextEnumType.SAMPLE_PERIODIC ||
+    (context === OCPP20ReadingContextEnumType.SAMPLE_CLOCK && transactionId != null)
+  ) {
+    signingEnabledForContext = isOCPP20FlagEnabled(
+      chargingStation,
+      signReadingsComponent,
+      VendorParametersKey.SignUpdatedReadings
+    )
+  }
+  if (!signingEnabledForContext) return undefined
+
+  const publicKeyWithSignedMeterValueStr = getConfigurationKey(
+    chargingStation,
+    buildConfigKey(
+      OCPP20ComponentName.OCPPCommCtrlr,
+      StandardParametersKey.PublicKeyWithSignedMeterValue
+    )
+  )?.value
+  const publicKeyHex = getConfigurationKey(
+    chargingStation,
+    buildConfigKey(OCPP20ComponentName.FiscalMetering, VendorParametersKey.PublicKey)
+  )?.value
+  const configuredSigningMethod = getConfigurationKey(
+    chargingStation,
+    buildConfigKey(OCPP20ComponentName.FiscalMetering, VendorParametersKey.SigningMethod)
+  )?.value
+
+  const prerequisiteResult = validateSigningPrerequisites(publicKeyHex, configuredSigningMethod)
+  if (!prerequisiteResult.enabled) {
+    logger.warn(
+      `${chargingStation.logPrefix()} ${moduleName}.resolveOCPP20SigningConfig: Signed meter values disabled: ${prerequisiteResult.reason}`
+    )
+    return undefined
+  }
+  return {
+    enabled: true,
+    meterSerialNumber: chargingStation.stationInfo?.meterSerialNumber ?? 'UNKNOWN',
+    publicKeyHex,
+    publicKeySentInTransaction:
+      chargingStation.getConnectorStatus(connectorId, evseId)?.publicKeySentInTransaction ?? false,
+    publicKeyWithSignedMeterValue: parsePublicKeyWithSignedMeterValue(
+      publicKeyWithSignedMeterValueStr
+    ),
+    signingMethod: prerequisiteResult.signingMethod,
+    transactionId:
+      transactionId ??
+      `${chargingStation.stationInfo?.chargingStationId ?? 'UNKNOWN'}:${evseId.toString()}:${connectorId.toString()}`,
+  }
+}
+
+/**
  * Resolves the connector/EVSE ids and constructs the OCPP-version dispatcher
  * used by {@link buildIdentifiedMeterValue}, the shared builder behind {@link buildMeterValue} and {@link buildClockAlignedConnectorMeterValue}.
  * The identity is either transaction-derived (legacy callers) or provided
@@ -1233,109 +1322,40 @@ const createVersionedSampledValueDispatcher = (
           RequestCommand.METER_VALUES
         )
       }
-      {
-        const signReadings = isOCPP20FlagEnabled(
-          chargingStation,
-          signReadingsComponent,
-          StandardParametersKey.SignReadings
+      signingConfig = resolveOCPP20SigningConfig(
+        chargingStation,
+        context,
+        signReadingsComponent,
+        transactionId,
+        connectorId,
+        evseId
+      )
+
+      buildVersionedSampledValue = (
+        sampledValueTemplate: SampledValueTemplate,
+        value: number,
+        ctx?: MeterValueContext,
+        phase?: MeterValuePhase
+      ) => {
+        const result = buildOCPP20SampledValue(
+          sampledValueTemplate,
+          value,
+          ctx,
+          phase,
+          signingConfig
         )
-
-        // Standard SignReadings applies to every configured aligned sample,
-        // including station/EVSE readings that have no transaction identity.
-        if (signReadings) {
-          let signingEnabledForContext = true
-          if (
-            context === OCPP20ReadingContextEnumType.TRANSACTION_BEGIN &&
-            signReadingsComponent === OCPP20ComponentName.SampledDataCtrlr
-          ) {
-            signingEnabledForContext = isOCPP20FlagEnabled(
-              chargingStation,
-              OCPP20ComponentName.SampledDataCtrlr,
-              VendorParametersKey.SignStartedReadings
-            )
-          } else if (
-            context == null ||
-            context === OCPP20ReadingContextEnumType.SAMPLE_PERIODIC ||
-            (context === OCPP20ReadingContextEnumType.SAMPLE_CLOCK && transactionId != null)
-          ) {
-            signingEnabledForContext = isOCPP20FlagEnabled(
-              chargingStation,
-              signReadingsComponent,
-              VendorParametersKey.SignUpdatedReadings
-            )
-          }
-
-          if (signingEnabledForContext) {
-            const publicKeyWithSignedMeterValueStr = getConfigurationKey(
-              chargingStation,
-              buildConfigKey(
-                OCPP20ComponentName.OCPPCommCtrlr,
-                StandardParametersKey.PublicKeyWithSignedMeterValue
-              )
-            )?.value
-            const publicKeyHex = getConfigurationKey(
-              chargingStation,
-              buildConfigKey(OCPP20ComponentName.FiscalMetering, VendorParametersKey.PublicKey)
-            )?.value
-            const configuredSigningMethod = getConfigurationKey(
-              chargingStation,
-              buildConfigKey(OCPP20ComponentName.FiscalMetering, VendorParametersKey.SigningMethod)
-            )?.value
-
-            const prerequisiteResult = validateSigningPrerequisites(
-              publicKeyHex,
-              configuredSigningMethod
-            )
-            if (prerequisiteResult.enabled) {
-              signingConfig = {
-                enabled: true,
-                meterSerialNumber: chargingStation.stationInfo.meterSerialNumber ?? 'UNKNOWN',
-                publicKeyHex,
-                publicKeySentInTransaction:
-                  chargingStation.getConnectorStatus(connectorId, evseId)
-                    ?.publicKeySentInTransaction ?? false,
-                publicKeyWithSignedMeterValue: parsePublicKeyWithSignedMeterValue(
-                  publicKeyWithSignedMeterValueStr
-                ),
-                signingMethod: prerequisiteResult.signingMethod,
-                transactionId:
-                  transactionId ??
-                  `${chargingStation.stationInfo.chargingStationId ?? 'UNKNOWN'}:${evseId.toString()}:${connectorId.toString()}`,
-              }
-            } else {
-              logger.warn(
-                `${chargingStation.logPrefix()} ${moduleName}.createVersionedSampledValueDispatcher: Signed meter values disabled: ${prerequisiteResult.reason}`
-              )
-            }
-          }
+        if (result.publicKeyIncluded) {
+          signingState.publicKeyIncluded = true
+          if (signingConfig != null) signingConfig.publicKeySentInTransaction = true
         }
-
-        buildVersionedSampledValue = (
-          sampledValueTemplate: SampledValueTemplate,
-          value: number,
-          ctx?: MeterValueContext,
-          phase?: MeterValuePhase
-        ) => {
-          const result = buildOCPP20SampledValue(
-            sampledValueTemplate,
-            value,
-            ctx,
-            phase,
-            signingConfig
-          )
-          if (result.publicKeyIncluded) {
-            signingState.publicKeyIncluded = true
-            if (signingConfig != null) signingConfig.publicKeySentInTransaction = true
-          }
-          return result.sampledValue
-        }
-        buildUnsignedVersionedSampledValue = (
-          sampledValueTemplate: SampledValueTemplate,
-          value: number,
-          ctx?: MeterValueContext,
-          phase?: MeterValuePhase
-        ) => buildOCPP20SampledValue(sampledValueTemplate, value, ctx, phase).sampledValue
+        return result.sampledValue
       }
+      buildUnsignedVersionedSampledValue = (
+        sampledValueTemplate: SampledValueTemplate,
+        value: number,
+        ctx?: MeterValueContext,
+        phase?: MeterValuePhase
+      ) => buildOCPP20SampledValue(sampledValueTemplate, value, ctx, phase).sampledValue
       break
     default:
       throw new OCPPError(
