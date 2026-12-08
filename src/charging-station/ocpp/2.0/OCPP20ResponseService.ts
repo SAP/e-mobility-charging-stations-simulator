@@ -624,8 +624,7 @@ export class OCPP20ResponseService extends OCPPResponseService {
       connectorStatus.transactionStarted !== true &&
       connectorStatus.transactionEventQueue?.[0]?.request === requestPayload
     const ownsActiveStart =
-      connectorStatus?.transactionId?.toString() ===
-        requestPayload.transactionInfo.transactionId &&
+      connectorStatus?.transactionId?.toString() === requestPayload.transactionInfo.transactionId &&
       (connectorStatus.transactionStarting === true ||
         connectorStatus.transactionPending === true ||
         ownsRestoredQueuedStart)
