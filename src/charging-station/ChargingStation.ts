@@ -2877,37 +2877,7 @@ export class ChargingStation extends EventEmitter {
     warnOnOCPP16TemplateKeys(this)
     this.initializeOcppConfiguration()
     this.initializeOcppServices()
-    const transactionEventRequestValidator = isOCPP20x(this.stationInfo.ocppVersion)
-      ? (request: OCPP20TransactionEventRequest): boolean => {
-          try {
-            return this.ocppRequestService.validateRequestPayload(
-              this,
-              RequestCommand.TRANSACTION_EVENT,
-              request,
-              { forceValidation: true }
-            )
-          } catch {
-            return false
-          }
-        }
-      : undefined
-    const queueNormalizationPhaseCount = Math.max(1, this.getNumberOfPhases())
-    const queueInletToOutputEfficiency =
-      this.stationInfo.currentOutType === CurrentType.DC
-        ? (this.stationInfo.conversionEfficiency ?? 1)
-        : 1
-    if (restorePersistedTransactions) {
-      for (const { connectorId, connectorStatus, evseId } of this.iterateConnectors()) {
-        preparePersistedTransactionEventQueue(
-          connectorStatus,
-          transactionEventRequestValidator,
-          evseId ?? connectorId,
-          connectorId,
-          queueNormalizationPhaseCount,
-          queueInletToOutputEfficiency
-        )
-      }
-    }
+    this.restorePersistedTransactionEventQueues(restorePersistedTransactions)
     if (this.stationInfo.autoRegister === true) {
       this.bootNotificationResponse = {
         currentTime: new Date(),
@@ -4094,6 +4064,41 @@ export class ChargingStation extends EventEmitter {
     )
     this.acknowledgedBufferedMessages.clear()
     this.setIntervalFlushMessageBuffer()
+  }
+
+  private restorePersistedTransactionEventQueues (restorePersistedTransactions: boolean): void {
+    if (!restorePersistedTransactions) {
+      return
+    }
+    const transactionEventRequestValidator = isOCPP20x(this.stationInfo?.ocppVersion)
+      ? (request: OCPP20TransactionEventRequest): boolean => {
+          try {
+            return this.ocppRequestService.validateRequestPayload(
+              this,
+              RequestCommand.TRANSACTION_EVENT,
+              request,
+              { forceValidation: true }
+            )
+          } catch {
+            return false
+          }
+        }
+      : undefined
+    const queueNormalizationPhaseCount = Math.max(1, this.getNumberOfPhases())
+    const queueInletToOutputEfficiency =
+      this.stationInfo?.currentOutType === CurrentType.DC
+        ? (this.stationInfo.conversionEfficiency ?? 1)
+        : 1
+    for (const { connectorId, connectorStatus, evseId } of this.iterateConnectors()) {
+      preparePersistedTransactionEventQueue(
+        connectorStatus,
+        transactionEventRequestValidator,
+        evseId ?? connectorId,
+        connectorId,
+        queueNormalizationPhaseCount,
+        queueInletToOutputEfficiency
+      )
+    }
   }
 
   private saveAutomaticTransactionGeneratorConfiguration (): void {
