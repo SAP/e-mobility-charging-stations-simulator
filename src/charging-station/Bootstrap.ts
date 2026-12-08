@@ -367,7 +367,7 @@ export class Bootstrap extends EventEmitter implements IBootstrap {
   private async addConfiguredChargingStations (): Promise<void> {
     // Start ChargingStation object instance in worker thread
     for (const stationTemplateUrl of Configuration.getStationTemplateUrls() ?? []) {
-      await this.addChargingStationsFromTemplate(stationTemplateUrl)
+      await this.addChargingStationsFromTemplate(stationTemplateUrl) // NOSONAR -- sequential by design
     }
   }
 
