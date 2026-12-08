@@ -121,6 +121,8 @@ const phaseFamily = (
   return configuredFamily ?? 'Unsupported'
 }
 
+type PhaseFamily = 'Aggregate' | 'LineToLine' | 'LineToNeutral' | 'Neutral' | 'Unsupported'
+
 /**
  * Emit order across measurands, mirroring the `getSampledValueTemplate`
  * path (SoC → Voltage → Power → Current → Energy). Preserved so downstream
@@ -136,6 +138,11 @@ const MEASURAND_EMIT_ORDER = [
 ] as const satisfies readonly MeterValueMeasurand[]
 
 const PHYSICAL_MEASURANDS: ReadonlySet<MeterValueMeasurand> = new Set(MEASURAND_EMIT_ORDER)
+
+const isMeasurandEnabled = (
+  enabledMeasurands: ReadonlySet<MeterValueMeasurand> | undefined,
+  measurand: MeterValueMeasurand
+): boolean => enabledMeasurands == null || enabledMeasurands.has(measurand)
 
 /**
  * Within-measurand phase order for deterministic per-phase emission:
@@ -269,6 +276,177 @@ const applyRegisterValuesWithoutPhases = (
 }
 
 /**
+ * Synthesizes `Energy.Active.Import.Interval` templates from the
+ * `Energy.Active.Import.Register` bucket when the interval measurand is
+ * enabled but has no explicit template of matching identity: each register
+ * template whose emitted identity has no interval counterpart is re-tagged
+ * as an interval template and appended to the interval bucket. No-op when
+ * the interval measurand is not enabled or every register template already
+ * has an interval counterpart.
+ * @param groups - Grouped templates map (mutated in-place).
+ * @param enabledMeasurands - Configured measurand allow-list.
+ * @param context - Caller-selected context that overrides template context.
+ * @param ocppVersion - Station OCPP version (identity resolution).
+ */
+const applyEnergyIntervalFallbacks = (
+  groups: Map<MeterValueMeasurand, SampledValueTemplate[]>,
+  enabledMeasurands: ReadonlySet<MeterValueMeasurand> | undefined,
+  context: MeterValueContext | undefined,
+  ocppVersion: OCPPVersion | undefined
+): void => {
+  if (enabledMeasurands?.has(MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL) !== true) return
+  const intervalMeasurand =
+    ocppVersion === OCPPVersion.VERSION_16
+      ? OCPP16MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL
+      : OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL
+  const intervalTemplates =
+    groups.get(MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL) ?? []
+  const intervalTemplateIdentities = new Set(
+    intervalTemplates.map(template =>
+      energyIntervalFallbackIdentity(template, context, ocppVersion)
+    )
+  )
+  const intervalFallbacks = (
+    groups.get(MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER) ?? []
+  )
+    .filter(template => {
+      const intervalTemplate = {
+        ...template,
+        measurand: intervalMeasurand,
+      }
+      return !intervalTemplateIdentities.has(
+        energyIntervalFallbackIdentity(intervalTemplate, context, ocppVersion)
+      )
+    })
+    .map(template => ({
+      ...template,
+      measurand: intervalMeasurand,
+    }))
+  if (isNotEmptyArray(intervalFallbacks)) {
+    groups.set(MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL, [
+      ...intervalTemplates,
+      ...intervalFallbacks,
+    ])
+  }
+}
+
+interface PhasedValueOptions {
+  connectorStatus: ConnectorStatus
+  currentType: CurrentType
+  energyIntervalWhOverride?: number
+  energyRegisterWhOverride?: number
+  numberOfPhases: number
+}
+
+/**
+ * Whether the phase family is physically unsupported for the connector
+ * topology: unknown phase, line-to-neutral phases on a non-AC connector or
+ * with an unresolvable/out-of-range line index, or neutral on a non-AC
+ * connector.
+ * @param family - Phase family.
+ * @param phase - Template phase (line index resolution).
+ * @param currentType - Connector current topology.
+ * @param numberOfPhases - Session phase count.
+ * @returns Whether the family is unsupported for the topology.
+ */
+const isUnsupportedPhasedFamily = (
+  family: PhaseFamily,
+  phase: MeterValuePhase | undefined,
+  currentType: CurrentType,
+  numberOfPhases: number
+): boolean => {
+  if (family === 'Unsupported') return true
+  if (family === 'Neutral' && currentType !== CurrentType.AC) return true
+  if (family === 'LineToNeutral') {
+    const linePhaseIndex = resolveLinePhaseIndex(phase)
+    if (
+      currentType !== CurrentType.AC ||
+      linePhaseIndex == null ||
+      linePhaseIndex > numberOfPhases
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
+const resolveCurrentImportValue = (
+  family: PhaseFamily,
+  sample: CoherentSample
+): number | undefined => {
+  if (family === 'LineToLine') return undefined
+  if (family === 'Neutral') return 0
+  return sample.currentA
+}
+
+const resolveEnergyIntervalValue = (
+  family: PhaseFamily,
+  sample: CoherentSample,
+  options: PhasedValueOptions
+): number | undefined => {
+  const { energyIntervalWhOverride, numberOfPhases } = options
+  if (family === 'LineToLine' || family === 'Neutral') return undefined
+  if (family === 'LineToNeutral') {
+    if (numberOfPhases <= 0) return undefined
+    return (energyIntervalWhOverride ?? sample.deltaEnergyWh) / numberOfPhases
+  }
+  return energyIntervalWhOverride ?? sample.deltaEnergyWh
+}
+
+const resolveEnergyRegisterValue = (
+  family: PhaseFamily,
+  options: PhasedValueOptions
+): number | undefined => {
+  const { connectorStatus, energyRegisterWhOverride, numberOfPhases } = options
+  if (family === 'LineToLine' || family === 'Neutral') return undefined
+  const register = Math.max(
+    0,
+    energyRegisterWhOverride ?? connectorStatus.energyActiveImportRegisterValue ?? 0
+  )
+  if (family === 'LineToNeutral') {
+    if (numberOfPhases <= 0) return undefined
+    return register / numberOfPhases
+  }
+  return register
+}
+
+const resolvePowerActiveImportValue = (
+  family: PhaseFamily,
+  sample: CoherentSample,
+  options: PhasedValueOptions
+): number | undefined => {
+  const { numberOfPhases } = options
+  if (family === 'LineToLine' || family === 'Neutral') return undefined
+  if (family === 'LineToNeutral') {
+    if (numberOfPhases <= 0) return undefined
+    return sample.powerW / numberOfPhases
+  }
+  return sample.powerW
+}
+
+const resolveStateOfChargeValue = (
+  family: PhaseFamily,
+  sample: CoherentSample
+): number | undefined => {
+  if (family !== 'Aggregate') return undefined
+  return sample.socPercent
+}
+
+const resolveVoltageValue = (
+  family: PhaseFamily,
+  sample: CoherentSample,
+  options: PhasedValueOptions
+): number | undefined => {
+  const { numberOfPhases } = options
+  if (family === 'Neutral') return 0
+  if (family === 'LineToLine') {
+    if (numberOfPhases !== 3) return undefined
+    return Math.sqrt(3) * sample.voltageV
+  }
+  return sample.voltageV
+}
+
+/**
  * Resolves the exact physical value to emit for a template given the
  * coherent sample. Returns `undefined` for unsupported `(measurand, phase)`
  * pairs so the caller can log-and-skip. Rounding is deferred to the emit
@@ -319,75 +497,25 @@ const resolvePhasedValue = (
   measurand: MeterValueMeasurand,
   phase: MeterValuePhase | undefined,
   sample: CoherentSample,
-  options: {
-    connectorStatus: ConnectorStatus
-    currentType: CurrentType
-    energyIntervalWhOverride?: number
-    energyRegisterWhOverride?: number
-    numberOfPhases: number
-  }
+  options: PhasedValueOptions
 ): number | undefined => {
-  const {
-    connectorStatus,
-    currentType,
-    energyIntervalWhOverride,
-    energyRegisterWhOverride,
-    numberOfPhases,
-  } = options
   const family = phaseFamily(phase)
-  if (family === 'Unsupported') return undefined
-  if (family === 'LineToNeutral') {
-    const linePhaseIndex = resolveLinePhaseIndex(phase)
-    if (
-      currentType !== CurrentType.AC ||
-      linePhaseIndex == null ||
-      linePhaseIndex > numberOfPhases
-    ) {
-      return undefined
-    }
+  if (isUnsupportedPhasedFamily(family, phase, options.currentType, options.numberOfPhases)) {
+    return undefined
   }
-  if (family === 'Neutral' && currentType !== CurrentType.AC) return undefined
   switch (measurand) {
     case MeterValueMeasurand.CURRENT_IMPORT:
-      if (family === 'LineToLine') return undefined
-      if (family === 'Neutral') return 0
-      return sample.currentA
+      return resolveCurrentImportValue(family, sample)
     case MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL:
-      if (family === 'LineToLine' || family === 'Neutral') return undefined
-      if (family === 'LineToNeutral') {
-        if (numberOfPhases <= 0) return undefined
-        return (energyIntervalWhOverride ?? sample.deltaEnergyWh) / numberOfPhases
-      }
-      return energyIntervalWhOverride ?? sample.deltaEnergyWh
-    case MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER: {
-      if (family === 'LineToLine' || family === 'Neutral') return undefined
-      const register = Math.max(
-        0,
-        energyRegisterWhOverride ?? connectorStatus.energyActiveImportRegisterValue ?? 0
-      )
-      if (family === 'LineToNeutral') {
-        if (numberOfPhases <= 0) return undefined
-        return register / numberOfPhases
-      }
-      return register
-    }
+      return resolveEnergyIntervalValue(family, sample, options)
+    case MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER:
+      return resolveEnergyRegisterValue(family, options)
     case MeterValueMeasurand.POWER_ACTIVE_IMPORT:
-      if (family === 'LineToLine' || family === 'Neutral') return undefined
-      if (family === 'LineToNeutral') {
-        if (numberOfPhases <= 0) return undefined
-        return sample.powerW / numberOfPhases
-      }
-      return sample.powerW
+      return resolvePowerActiveImportValue(family, sample, options)
     case MeterValueMeasurand.STATE_OF_CHARGE:
-      if (family !== 'Aggregate') return undefined
-      return sample.socPercent
+      return resolveStateOfChargeValue(family, sample)
     case MeterValueMeasurand.VOLTAGE:
-      if (family === 'Neutral') return 0
-      if (family === 'LineToLine') {
-        if (numberOfPhases !== 3) return undefined
-        return Math.sqrt(3) * sample.voltageV
-      }
-      return sample.voltageV
+      return resolveVoltageValue(family, sample, options)
     default:
       return undefined
   }
@@ -475,6 +603,201 @@ const projectEnergyRegisterWh = (
   )
 
 /**
+ * Connector/sample state shared by the physical-template emission helpers.
+ * `context` is the charging-station context; `meterValueContext` is the
+ * optional OCPP MeterValue reading context.
+ */
+interface EmissionContext {
+  connectorStatus: ConnectorStatus
+  context: ICoherentContext
+  currentType: CurrentType
+  enabledMeasurands?: ReadonlySet<MeterValueMeasurand>
+  energyIntervalWhOverride?: number
+  energyRegisterWhOverride?: number
+  evseId: number | undefined
+  meterValueContext?: MeterValueContext
+  numberOfPhases: number
+}
+
+/**
+ * Resolves, projects, and scales one physical template's value, or
+ * `undefined` when the combination is unsupported (the caller skips the
+ * template). DC inlet current/voltage templates are excluded on DC
+ * connectors; power and interval values are projected onto the template's
+ * physical side; rounding happens once here so unit-conversion divisions
+ * round a single time.
+ * @param measurand - Target measurand.
+ * @param template - Template being emitted.
+ * @param sample - Coherent sample (source of aggregate values).
+ * @param buildVersionedSampledValue - OCPP-version sampled-value builder.
+ * @param emission - Connector/sample state (see {@link EmissionContext}).
+ * @returns The sampled value, or `undefined` when the combination is unsupported.
+ */
+const resolvePhysicalTemplateSampledValue = (
+  measurand: MeterValueMeasurand,
+  template: SampledValueTemplate,
+  sample: CoherentSample,
+  buildVersionedSampledValue: BuildVersionedSampledValue,
+  emission: EmissionContext
+): SampledValue | undefined => {
+  const {
+    connectorStatus,
+    context,
+    currentType,
+    energyIntervalWhOverride,
+    energyRegisterWhOverride,
+    evseId,
+    meterValueContext,
+    numberOfPhases,
+  } = emission
+  if (
+    currentType === CurrentType.DC &&
+    evseId !== 0 &&
+    template.location === MeterValueLocation.INLET &&
+    (measurand === MeterValueMeasurand.CURRENT_IMPORT ||
+      measurand === MeterValueMeasurand.VOLTAGE)
+  ) {
+    return undefined
+  }
+  const templateEnergyRegisterWh =
+    measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER
+      ? projectEnergyRegisterWh(
+        context,
+        currentType,
+        evseId,
+        template,
+        connectorStatus,
+        energyRegisterWhOverride
+      )
+      : undefined
+  const raw = resolvePhasedValue(measurand, template.phase, sample, {
+    connectorStatus,
+    currentType,
+    energyIntervalWhOverride,
+    energyRegisterWhOverride: templateEnergyRegisterWh,
+    numberOfPhases,
+  })
+  if (raw == null) {
+    logger.warn(
+      `${context.logPrefix()} ${moduleName}.resolvePhysicalTemplateSampledValue: unsupported (${measurand}, phase=${String(template.phase)}) - template skipped`
+    )
+    return undefined
+  }
+  const physicalValue =
+    measurand === MeterValueMeasurand.POWER_ACTIVE_IMPORT ||
+    measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL
+      ? projectDcOutputValue(context, currentType, evseId, template, raw)
+      : raw
+  const unitDivider = resolveMeterValueUnitDivider(measurand, template.unit)
+  const scaled =
+    measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL
+      ? truncateTransactionIntervalValue(physicalValue / unitDivider)
+      : roundTo(physicalValue / unitDivider, ROUNDING_SCALE)
+  return buildVersionedSampledValue(template, scaled, meterValueContext)
+}
+
+/**
+ * Resolves one fixed (non-physical) template's configured value with
+ * fluctuation applied, or `undefined` when the configured value is absent
+ * or non-finite (the caller skips the template).
+ * @param measurand - Target measurand.
+ * @param template - Template being emitted.
+ * @param buildVersionedSampledValue - OCPP-version sampled-value builder.
+ * @param emission - Connector/sample state (see {@link EmissionContext}).
+ * @returns The sampled value, or `undefined` when the configured value is absent or non-finite.
+ */
+const resolveFixedTemplateSampledValue = (
+  measurand: MeterValueMeasurand,
+  template: SampledValueTemplate,
+  buildVersionedSampledValue: BuildVersionedSampledValue,
+  emission: EmissionContext
+): SampledValue | undefined => {
+  const { context, meterValueContext } = emission
+  if (!isNotEmptyString(template.value)) {
+    logger.warn(
+      `${context.logPrefix()} ${moduleName}.resolveFixedTemplateSampledValue: unsupported dynamic (${measurand}, phase=${String(template.phase)}) - template skipped`
+    )
+    return undefined
+  }
+  const configuredValue = Number(template.value)
+  if (!Number.isFinite(configuredValue)) {
+    logger.warn(
+      `${context.logPrefix()} ${moduleName}.resolveFixedTemplateSampledValue: non-finite fixed (${measurand}, phase=${String(template.phase)}) - template skipped`
+    )
+    return undefined
+  }
+  const value = getRandomFloatFluctuatedRounded(
+    configuredValue,
+    template.fluctuationPercent ?? Constants.DEFAULT_FLUCTUATION_PERCENT
+  )
+  return buildVersionedSampledValue(template, value, meterValueContext, template.phase)
+}
+
+/**
+ * Appends physical-template sampled values in measurand/phase emit order.
+ * @param sampledValue - Accumulator (mutated in-place).
+ * @param groups - Grouped templates map.
+ * @param sample - Coherent sample.
+ * @param buildVersionedSampledValue - OCPP-version sampled-value builder.
+ * @param emission - Connector/sample state (see {@link EmissionContext}).
+ */
+const appendPhysicalSampledValues = (
+  sampledValue: SampledValue[],
+  groups: Map<MeterValueMeasurand, SampledValueTemplate[]>,
+  sample: CoherentSample,
+  buildVersionedSampledValue: BuildVersionedSampledValue,
+  emission: EmissionContext
+): void => {
+  for (const measurand of MEASURAND_EMIT_ORDER) {
+    if (!isMeasurandEnabled(emission.enabledMeasurands, measurand)) continue
+    const bucket = groups.get(measurand)
+    if (bucket == null) continue
+    for (const template of bucket) {
+      const value = resolvePhysicalTemplateSampledValue(
+        measurand,
+        template,
+        sample,
+        buildVersionedSampledValue,
+        emission
+      )
+      if (value != null) sampledValue.push(value)
+    }
+  }
+}
+
+/**
+ * Appends fixed (non-physical) template sampled values in group order.
+ * @param sampledValue - Accumulator (mutated in-place).
+ * @param groups - Grouped templates map.
+ * @param buildVersionedSampledValue - OCPP-version sampled-value builder.
+ * @param emission - Connector/sample state (see {@link EmissionContext}).
+ */
+const appendFixedSampledValues = (
+  sampledValue: SampledValue[],
+  groups: Map<MeterValueMeasurand, SampledValueTemplate[]>,
+  buildVersionedSampledValue: BuildVersionedSampledValue,
+  emission: EmissionContext
+): void => {
+  for (const [measurand, bucket] of groups) {
+    if (
+      PHYSICAL_MEASURANDS.has(measurand) ||
+      !isMeasurandEnabled(emission.enabledMeasurands, measurand)
+    ) {
+      continue
+    }
+    for (const template of bucket) {
+      const value = resolveFixedTemplateSampledValue(
+        measurand,
+        template,
+        buildVersionedSampledValue,
+        emission
+      )
+      if (value != null) sampledValue.push(value)
+    }
+  }
+}
+
+/**
  * Projects a coherent physical sample onto every configured template.
  * @param context - Charging-station context.
  * @param connectorId - Source connector identifier.
@@ -527,124 +850,29 @@ const serializeCoherentMeterValue = (
   }
   const templates = resolveTemplates(context, connectorId, connectorStatus, evseIdOverride)
   const groups = groupTemplatesByMeasurand(templates)
-  if (enabledMeasurands?.has(MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL) === true) {
-    const intervalMeasurand =
-      context.stationInfo?.ocppVersion === OCPPVersion.VERSION_16
-        ? OCPP16MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL
-        : OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL
-    const intervalTemplates = groups.get(MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL) ?? []
-    const intervalTemplateIdentities = new Set(
-      intervalTemplates.map(template =>
-        energyIntervalFallbackIdentity(template, mvContext, context.stationInfo?.ocppVersion)
-      )
-    )
-    const intervalFallbacks = (groups.get(MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER) ?? [])
-      .filter(template => {
-        const intervalTemplate = {
-          ...template,
-          measurand: intervalMeasurand,
-        }
-        return !intervalTemplateIdentities.has(
-          energyIntervalFallbackIdentity(
-            intervalTemplate,
-            mvContext,
-            context.stationInfo?.ocppVersion
-          )
-        )
-      })
-      .map(template => ({
-        ...template,
-        measurand: intervalMeasurand,
-      }))
-    if (isNotEmptyArray(intervalFallbacks)) {
-      groups.set(MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL, [
-        ...intervalTemplates,
-        ...intervalFallbacks,
-      ])
-    }
-  }
+  applyEnergyIntervalFallbacks(
+    groups,
+    enabledMeasurands,
+    mvContext,
+    context.stationInfo?.ocppVersion
+  )
   if (registerValuesWithoutPhases === true) {
     applyRegisterValuesWithoutPhases(groups, mvContext)
   }
   const sampledValue: SampledValue[] = []
-  const effectiveEvseId = evseIdOverride ?? context.getEvseIdByConnectorId(connectorId)
-  const isEnabled = (measurand: MeterValueMeasurand): boolean =>
-    enabledMeasurands == null || enabledMeasurands.has(measurand)
-
-  for (const measurand of MEASURAND_EMIT_ORDER) {
-    if (!isEnabled(measurand)) continue
-    const bucket = groups.get(measurand)
-    if (bucket == null) continue
-    for (const template of bucket) {
-      if (
-        currentType === CurrentType.DC &&
-        effectiveEvseId !== 0 &&
-        template.location === MeterValueLocation.INLET &&
-        (measurand === MeterValueMeasurand.CURRENT_IMPORT ||
-          measurand === MeterValueMeasurand.VOLTAGE)
-      ) {
-        continue
-      }
-      const templateEnergyRegisterWh =
-        measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER
-          ? projectEnergyRegisterWh(
-            context,
-            currentType,
-            effectiveEvseId,
-            template,
-            connectorStatus,
-            energyRegisterWhOverride
-          )
-          : undefined
-      const raw = resolvePhasedValue(measurand, template.phase, sample, {
-        connectorStatus,
-        currentType,
-        energyIntervalWhOverride,
-        energyRegisterWhOverride: templateEnergyRegisterWh,
-        numberOfPhases,
-      })
-      if (raw == null) {
-        logger.warn(
-          `${context.logPrefix()} ${moduleName}.serializeCoherentMeterValue: unsupported (${measurand}, phase=${String(template.phase)}) - template skipped`
-        )
-        continue
-      }
-      const physicalValue =
-        measurand === MeterValueMeasurand.POWER_ACTIVE_IMPORT ||
-        measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL
-          ? projectDcOutputValue(context, currentType, effectiveEvseId, template, raw)
-          : raw
-      const unitDivider = resolveMeterValueUnitDivider(measurand, template.unit)
-      const scaled =
-        measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL
-          ? truncateTransactionIntervalValue(physicalValue / unitDivider)
-          : roundTo(physicalValue / unitDivider, ROUNDING_SCALE)
-      sampledValue.push(buildVersionedSampledValue(template, scaled, mvContext))
-    }
+  const emission: EmissionContext = {
+    connectorStatus,
+    context,
+    currentType,
+    enabledMeasurands,
+    energyIntervalWhOverride,
+    energyRegisterWhOverride,
+    evseId: evseIdOverride ?? context.getEvseIdByConnectorId(connectorId),
+    meterValueContext: mvContext,
+    numberOfPhases,
   }
-  for (const [measurand, bucket] of groups) {
-    if (PHYSICAL_MEASURANDS.has(measurand) || !isEnabled(measurand)) continue
-    for (const template of bucket) {
-      if (!isNotEmptyString(template.value)) {
-        logger.warn(
-          `${context.logPrefix()} ${moduleName}.serializeCoherentMeterValue: unsupported dynamic (${measurand}, phase=${String(template.phase)}) - template skipped`
-        )
-        continue
-      }
-      const configuredValue = Number(template.value)
-      if (!Number.isFinite(configuredValue)) {
-        logger.warn(
-          `${context.logPrefix()} ${moduleName}.serializeCoherentMeterValue: non-finite fixed (${measurand}, phase=${String(template.phase)}) - template skipped`
-        )
-        continue
-      }
-      const value = getRandomFloatFluctuatedRounded(
-        configuredValue,
-        template.fluctuationPercent ?? Constants.DEFAULT_FLUCTUATION_PERCENT
-      )
-      sampledValue.push(buildVersionedSampledValue(template, value, mvContext, template.phase))
-    }
-  }
+  appendPhysicalSampledValues(sampledValue, groups, sample, buildVersionedSampledValue, emission)
+  appendFixedSampledValues(sampledValue, groups, buildVersionedSampledValue, emission)
   return { sampledValue, timestamp } as MeterValue
 }
 
