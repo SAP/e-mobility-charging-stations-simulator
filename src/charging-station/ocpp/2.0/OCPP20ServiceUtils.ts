@@ -4184,14 +4184,11 @@ export class OCPP20ServiceUtils {
     if (connectorStatus?.transactionPending === true && connectorStatus.remoteStartId != null) {
       return { accepted: false }
     }
-    let transactionId = connectorStatus?.transactionId as string | undefined
-    if (transactionId == null) {
-      transactionId = generateUUID()
-      if (connectorStatus != null) {
-        connectorStatus.transactionId = transactionId
-      }
-      OCPP20ServiceUtils.resetTransactionSequenceNumber(chargingStation, connectorId)
-    }
+    const transactionId = OCPP20ServiceUtils.resolveTransactionId(
+      chargingStation,
+      connectorId,
+      connectorStatus
+    )
     // Create coherent session BEFORE building the Transaction.Started MeterValue
     // so the coherent gate in `buildMeterValue` runs against a live session
     // (E02.FR.09 measurands from a physics-consistent initial state).
@@ -4223,64 +4220,27 @@ export class OCPP20ServiceUtils {
       if (error instanceof TransactionEventDeliveryError && error.outcome === 'ownership-lost') {
         return { accepted: false }
       }
-      const durableStarted = connectorStatus?.transactionEventQueue?.find(
-        queuedEvent =>
-          queuedEvent.request.eventType === OCPP20TransactionEventEnumType.Started &&
-          queuedEvent.request.transactionInfo.transactionId === transactionId
+      OCPP20ServiceUtils.recoverFailedTransactionStart(
+        chargingStation,
+        connectorId,
+        connectorStatus,
+        transactionId
       )
-      if (connectorStatus != null && durableStarted != null) {
-        OCPP20ServiceUtils.restoreQueuedStartedTransaction(
-          chargingStation,
-          connectorId,
-          connectorStatus,
-          durableStarted,
-          transactionId,
-          chargingStation.getEvseIdByConnectorId(connectorId)
-        )
-      } else {
-        // A failed Started delivery without a durable replay record must not
-        // leak identity or sequence state into the next transaction attempt.
-        resetConnectorStatus(connectorStatus)
-        chargingStation.destroyCoherentSession(transactionId)
-      }
       throw error
     } finally {
       if (connectorStatus?.transactionId?.toString() === transactionId) {
         connectorStatus.transactionStarting = false
       }
     }
-    const accepted =
-      response.idTokenInfo == null ||
-      response.idTokenInfo.status === OCPP20AuthorizationStatusEnumType.Accepted
-    if (
-      accepted &&
-      chargingStation.started &&
-      !OCPP20ServiceUtils.isChargingStationStopping(chargingStation) &&
-      connectorStatus != null &&
-      connectorStatus.transactionStarted !== true
-    ) {
-      const evseId = chargingStation.getEvseIdByConnectorId(connectorId)
-      connectorStatus.transactionStarted = true
-      connectorStatus.transactionPending = false
-      connectorStatus.transactionIdTag ??= idTag
-      connectorStatus.transactionStart ??= new Date()
-      connectorStatus.transactionEnergyActiveImportRegisterValue ??= 0
-      connectorStatus.locked = true
-      connectorStatus.status = OCPP20ConnectorStatusEnumType.Occupied
-      OCPP20ServiceUtils.startUpdatedMeterValues(
+    return {
+      accepted: OCPP20ServiceUtils.finalizeTransactionStart(
         chargingStation,
         connectorId,
-        OCPP20ServiceUtils.getTxUpdatedInterval(chargingStation),
-        evseId
-      )
-      OCPP20ServiceUtils.startEndedMeterValues(
-        chargingStation,
-        connectorId,
-        OCPP20ServiceUtils.getTxEndedInterval(chargingStation),
-        evseId
-      )
+        connectorStatus,
+        response,
+        idTag
+      ),
     }
-    return { accepted }
   }
 
   /**
@@ -5278,6 +5238,47 @@ export class OCPP20ServiceUtils {
     invalidateTransactionEventQueueAccounting(connectorStatus)
   }
 
+  private static finalizeTransactionStart (
+    chargingStation: ChargingStation,
+    connectorId: number,
+    connectorStatus: ConnectorStatus | undefined,
+    response: OCPP20TransactionEventResponse,
+    idTag?: string
+  ): boolean {
+    const accepted =
+      response.idTokenInfo == null ||
+      response.idTokenInfo.status === OCPP20AuthorizationStatusEnumType.Accepted
+    if (
+      accepted &&
+      chargingStation.started &&
+      !OCPP20ServiceUtils.isChargingStationStopping(chargingStation) &&
+      connectorStatus != null &&
+      connectorStatus.transactionStarted !== true
+    ) {
+      const evseId = chargingStation.getEvseIdByConnectorId(connectorId)
+      connectorStatus.transactionStarted = true
+      connectorStatus.transactionPending = false
+      connectorStatus.transactionIdTag ??= idTag
+      connectorStatus.transactionStart ??= new Date()
+      connectorStatus.transactionEnergyActiveImportRegisterValue ??= 0
+      connectorStatus.locked = true
+      connectorStatus.status = OCPP20ConnectorStatusEnumType.Occupied
+      OCPP20ServiceUtils.startUpdatedMeterValues(
+        chargingStation,
+        connectorId,
+        OCPP20ServiceUtils.getTxUpdatedInterval(chargingStation),
+        evseId
+      )
+      OCPP20ServiceUtils.startEndedMeterValues(
+        chargingStation,
+        connectorId,
+        OCPP20ServiceUtils.getTxEndedInterval(chargingStation),
+        evseId
+      )
+    }
+    return accepted
+  }
+
   /**
    * @param remainingEvents - Queued events of the rejected transaction
    * @param transactionId - Transaction the retained copy belongs to
@@ -5571,6 +5572,34 @@ export class OCPP20ServiceUtils {
     return true
   }
 
+  private static recoverFailedTransactionStart (
+    chargingStation: ChargingStation,
+    connectorId: number,
+    connectorStatus: ConnectorStatus | undefined,
+    transactionId: string
+  ): void {
+    const durableStarted = connectorStatus?.transactionEventQueue?.find(
+      queuedEvent =>
+        queuedEvent.request.eventType === OCPP20TransactionEventEnumType.Started &&
+        queuedEvent.request.transactionInfo.transactionId === transactionId
+    )
+    if (connectorStatus != null && durableStarted != null) {
+      OCPP20ServiceUtils.restoreQueuedStartedTransaction(
+        chargingStation,
+        connectorId,
+        connectorStatus,
+        durableStarted,
+        transactionId,
+        chargingStation.getEvseIdByConnectorId(connectorId)
+      )
+    } else {
+      // A failed Started delivery without a durable replay record must not
+      // leak identity or sequence state into the next transaction attempt.
+      resetConnectorStatus(connectorStatus)
+      chargingStation.destroyCoherentSession(transactionId)
+    }
+  }
+
   private static resolveActiveTransaction (
     chargingStation: ChargingStation,
     connectorId: number,
@@ -5603,6 +5632,22 @@ export class OCPP20ServiceUtils {
       ErrorType.PROPERTY_CONSTRAINT_VIOLATION,
       `No active transaction on connector ${connectorId.toString()}`
     )
+  }
+
+  private static resolveTransactionId (
+    chargingStation: ChargingStation,
+    connectorId: number,
+    connectorStatus: ConnectorStatus | undefined
+  ): string {
+    let transactionId = connectorStatus?.transactionId as string | undefined
+    if (transactionId == null) {
+      transactionId = generateUUID()
+      if (connectorStatus != null) {
+        connectorStatus.transactionId = transactionId
+      }
+      OCPP20ServiceUtils.resetTransactionSequenceNumber(chargingStation, connectorId)
+    }
+    return transactionId
   }
 
   private static restoreNextQueuedStartedTransaction (
