@@ -5590,16 +5590,6 @@ export class OCPP20ServiceUtils {
     return true
   }
 
-  private static registrationAllowsClockAlignedSend (
-    chargingStation: ChargingStation,
-    pending: PendingClockAlignedMeterValuesRequest
-  ): boolean {
-    return (
-      chargingStation.inAcceptedState() ||
-      (pending.triggerMessage === true && chargingStation.inPendingState())
-    )
-  }
-
   private static recoverFailedTransactionStart (
     chargingStation: ChargingStation,
     connectorId: number,
@@ -5626,6 +5616,16 @@ export class OCPP20ServiceUtils {
       resetConnectorStatus(connectorStatus)
       chargingStation.destroyCoherentSession(transactionId)
     }
+  }
+
+  private static registrationAllowsClockAlignedSend (
+    chargingStation: ChargingStation,
+    pending: PendingClockAlignedMeterValuesRequest
+  ): boolean {
+    return (
+      chargingStation.inAcceptedState() ||
+      (pending.triggerMessage === true && chargingStation.inPendingState())
+    )
   }
 
   private static resetConnectorStatusIfTransactionOwnershipHolds (
