@@ -2749,6 +2749,66 @@ export class ChargingStation extends EventEmitter {
     errorCallback(new OCPPError(errorType, errorMessage, requestCommandName, errorDetails))
   }
 
+  private async handleIncomingCommandError (
+    request: ErrorResponse | IncomingRequest | Response,
+    messageType: MessageType | undefined,
+    error: unknown,
+    data: RawData,
+    messageLifecycleIsCurrent: () => boolean,
+    messageSourceIsCurrent: () => boolean
+  ): Promise<void> {
+    let commandName: string | undefined
+    let requestCommandName: string | undefined
+    let errorCallback: ErrorCallback
+    const [, messageId] = request
+    const ocppError =
+      error instanceof OCPPError ? error : new OCPPError(ErrorType.INTERNAL_ERROR, getErrorMessage(error))
+    switch (messageType) {
+      case MessageType.CALL_ERROR_MESSAGE:
+      case MessageType.CALL_RESULT_MESSAGE:
+        if (this.requests.has(messageId)) {
+          const cachedRequest = this.getCachedRequest(messageType, messageId)
+          if (cachedRequest != null) {
+            ;[, errorCallback, requestCommandName] = cachedRequest
+            // Reject the deferred promise in case of error at response handling (rejecting an already fulfilled promise is a no-op)
+            errorCallback(ocppError, false)
+          }
+        } else {
+          this.requests.delete(messageId)
+        }
+        break
+      case MessageType.CALL_MESSAGE: {
+        if (!messageLifecycleIsCurrent() || !messageSourceIsCurrent()) return
+        const [, , rawCommandName] = request
+        commandName = typeof rawCommandName === 'string' ? rawCommandName : undefined
+        await this.ocppRequestService.sendError(this, messageId, ocppError, ocppError.command)
+        break
+      }
+    }
+    if (!(error instanceof OCPPError)) {
+      logger.warn(
+        `${this.logPrefix()} ${moduleName}.handleIncomingCommandError: Error thrown at incoming OCPP command ${
+          commandName ?? requestCommandName ?? OCPPConstants.UNKNOWN_OCPP_COMMAND
+          // eslint-disable-next-line @typescript-eslint/no-base-to-string
+        } message '${data.toString()}' handling is not an OCPPError:`,
+        error
+      )
+    }
+    logger.error(
+      `${this.logPrefix()} ${moduleName}.handleIncomingCommandError: Incoming OCPP command '${
+        commandName ?? requestCommandName ?? OCPPConstants.UNKNOWN_OCPP_COMMAND
+        // eslint-disable-next-line @typescript-eslint/no-base-to-string
+      }' message '${data.toString()}'${
+        this.requests.has(messageId)
+          ? ` matching cached request '${JSON.stringify(
+              this.getCachedRequest(messageType, messageId)
+            )}'`
+          : ''
+      } processing error:`,
+      error
+    )
+  }
+
   private async handleIncomingMessage (
     request: IncomingRequest,
     messageLifecycleSignal: AbortSignal,
@@ -2780,6 +2840,44 @@ export class ChargingStation extends EventEmitter {
       messageSourceIsCurrent
     )
     this.emitChargingStationEvent(ChargingStationEvents.updated)
+  }
+
+  private async handleIncomingMessageParseError (
+    request: ErrorResponse | IncomingRequest | Response | undefined,
+    data: RawData,
+    error: unknown,
+    messageLifecycleIsCurrent: () => boolean,
+    messageSourceIsCurrent: () => boolean
+  ): Promise<void> {
+    if (!messageLifecycleIsCurrent() || !messageSourceIsCurrent()) return
+    const e = ensureError(error)
+    logger.error(
+      // eslint-disable-next-line @typescript-eslint/no-base-to-string, @typescript-eslint/restrict-template-expressions
+      `${this.logPrefix()} ${moduleName}.handleIncomingMessageParseError: Incoming message '${request}' parsing error:`,
+      e
+    )
+    // OCPP 2.0.1 §4.2.3: respond with CALLERROR using messageId "-1"
+    if (this.stationInfo?.ocppVersion !== OCPPVersion.VERSION_16) {
+      await this.ocppRequestService
+        .sendError(
+          this,
+          '-1',
+          new OCPPError(
+            ErrorType.RPC_FRAMEWORK_ERROR,
+            'Incoming message is not a valid JSON or not an array',
+            undefined,
+            // eslint-disable-next-line @typescript-eslint/no-base-to-string
+            { rawMessage: typeof data === 'string' ? data : data.toString() }
+          ),
+          OCPPConstants.UNKNOWN_OCPP_COMMAND
+        )
+        .catch((sendError: unknown) => {
+          logger.error(
+            `${this.logPrefix()} ${moduleName}.handleIncomingMessageParseError: Error sending RpcFrameworkError CALLERROR:`,
+            sendError
+          )
+        })
+    }
   }
 
   private handleResponseMessage (response: Response): void {
@@ -3443,153 +3541,86 @@ export class ChargingStation extends EventEmitter {
     try {
       // eslint-disable-next-line @typescript-eslint/no-base-to-string
       request = JSON.parse(data.toString()) as ErrorResponse | IncomingRequest | Response
-      if (Array.isArray(request)) {
-        const [parsedMessageType] = request
-        if (
-          this.isStopping() &&
-          parsedMessageType !== MessageType.CALL_RESULT_MESSAGE &&
-          parsedMessageType !== MessageType.CALL_ERROR_MESSAGE
-        ) {
-          return
-        }
-        switch (parsedMessageType) {
-          // Error Message
-          case MessageType.CALL_ERROR_MESSAGE:
-            messageType = MessageType.CALL_ERROR_MESSAGE
-            this.handleErrorMessage(request)
-            break
-          // Incoming Message
-          case MessageType.CALL_MESSAGE: {
-            messageType = MessageType.CALL_MESSAGE
-            if (!messageLifecycleIsCurrent()) return
-            const commandName = getEnumStringValue(IncomingRequestCommand, request[2])
-            if (commandName == null) {
-              throw new OCPPError(
-                ErrorType.NOT_IMPLEMENTED,
-                `Unknown OCPP command '${request[2]}'`,
-                OCPPConstants.UNKNOWN_OCPP_COMMAND,
-                { command: request[2] }
-              )
-            }
-            await this.handleIncomingMessage(
-              [parsedMessageType, request[1], commandName, request[3]],
-              messageLifecycleSignal,
-              messageLifecycleIsCurrent,
-              messageSourceIsCurrent
-            )
-            break
-          }
-          // Response Message
-          case MessageType.CALL_RESULT_MESSAGE:
-            messageType = MessageType.CALL_RESULT_MESSAGE
-            this.handleResponseMessage(request)
-            break
-          // Unknown Message
-          default:
-            errorMsg = `Wrong message type ${String(parsedMessageType)}`
-            logger.error(`${this.logPrefix()} ${moduleName}.onMessage: ${errorMsg}`)
-            throw new OCPPError(
-              this.stationInfo?.ocppVersion !== OCPPVersion.VERSION_16
-                ? ErrorType.MESSAGE_TYPE_NOT_SUPPORTED
-                : ErrorType.PROTOCOL_ERROR,
-              errorMsg
-            )
-        }
-      } else {
+      if (!Array.isArray(request)) {
         throw new OCPPError(
           ErrorType.PROTOCOL_ERROR,
           'Incoming message is not an array',
           undefined,
           {
-            request,
+            request
           }
         )
+      }
+      const [parsedMessageType] = request
+      if (
+        this.isStopping() &&
+        parsedMessageType !== MessageType.CALL_RESULT_MESSAGE &&
+        parsedMessageType !== MessageType.CALL_ERROR_MESSAGE
+      ) {
+        return
+      }
+      switch (parsedMessageType) {
+        // Error Message
+        case MessageType.CALL_ERROR_MESSAGE:
+          messageType = MessageType.CALL_ERROR_MESSAGE
+          this.handleErrorMessage(request)
+          break
+        // Incoming Message
+        case MessageType.CALL_MESSAGE: {
+          messageType = MessageType.CALL_MESSAGE
+          if (!messageLifecycleIsCurrent()) return
+          const commandName = getEnumStringValue(IncomingRequestCommand, request[2])
+          if (commandName == null) {
+            throw new OCPPError(
+              ErrorType.NOT_IMPLEMENTED,
+              `Unknown OCPP command '${request[2]}'`,
+              OCPPConstants.UNKNOWN_OCPP_COMMAND,
+              { command: request[2] }
+            )
+          }
+          await this.handleIncomingMessage(
+            [parsedMessageType, request[1], commandName, request[3]],
+            messageLifecycleSignal,
+            messageLifecycleIsCurrent,
+            messageSourceIsCurrent
+          )
+          break
+        }
+        // Response Message
+        case MessageType.CALL_RESULT_MESSAGE:
+          messageType = MessageType.CALL_RESULT_MESSAGE
+          this.handleResponseMessage(request)
+          break
+        // Unknown Message
+        default:
+          errorMsg = `Wrong message type ${String(parsedMessageType)}`
+          logger.error(`${this.logPrefix()} ${moduleName}.onMessage: ${errorMsg}`)
+          throw new OCPPError(
+            this.stationInfo?.ocppVersion !== OCPPVersion.VERSION_16
+              ? ErrorType.MESSAGE_TYPE_NOT_SUPPORTED
+              : ErrorType.PROTOCOL_ERROR,
+            errorMsg
+          )
       }
     } catch (error) {
       if (this.isStopping()) return
       if (!Array.isArray(request)) {
-        if (!messageLifecycleIsCurrent() || !messageSourceIsCurrent()) return
-        const e = ensureError(error)
-        logger.error(
-          // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-          `${this.logPrefix()} ${moduleName}.onMessage: Incoming message '${request}' parsing error:`,
-          e
+        await this.handleIncomingMessageParseError(
+          request,
+          data,
+          error,
+          messageLifecycleIsCurrent,
+          messageSourceIsCurrent
         )
-        // OCPP 2.0.1 §4.2.3: respond with CALLERROR using messageId "-1"
-        if (this.stationInfo?.ocppVersion !== OCPPVersion.VERSION_16) {
-          await this.ocppRequestService
-            .sendError(
-              this,
-              '-1',
-              new OCPPError(
-                ErrorType.RPC_FRAMEWORK_ERROR,
-                'Incoming message is not a valid JSON or not an array',
-                undefined,
-                // eslint-disable-next-line @typescript-eslint/no-base-to-string
-                { rawMessage: typeof data === 'string' ? data : data.toString() }
-              ),
-              OCPPConstants.UNKNOWN_OCPP_COMMAND
-            )
-            .catch((sendError: unknown) => {
-              logger.error(
-                `${this.logPrefix()} ${moduleName}.onMessage: Error sending RpcFrameworkError CALLERROR:`,
-                sendError
-              )
-            })
-        }
         return
       }
-      let commandName: string | undefined
-      let requestCommandName: string | undefined
-      let errorCallback: ErrorCallback
-      const [, messageId] = request
-      const ocppError =
-        error instanceof OCPPError
-          ? error
-          : new OCPPError(ErrorType.INTERNAL_ERROR, getErrorMessage(error))
-      switch (messageType) {
-        case MessageType.CALL_ERROR_MESSAGE:
-        case MessageType.CALL_RESULT_MESSAGE:
-          if (this.requests.has(messageId)) {
-            const cachedRequest = this.getCachedRequest(messageType, messageId)
-            if (cachedRequest != null) {
-              ;[, errorCallback, requestCommandName] = cachedRequest
-              // Reject the deferred promise in case of error at response handling (rejecting an already fulfilled promise is a no-op)
-              errorCallback(ocppError, false)
-            }
-          } else {
-            this.requests.delete(messageId)
-          }
-          break
-        case MessageType.CALL_MESSAGE: {
-          if (!messageLifecycleIsCurrent() || !messageSourceIsCurrent()) return
-          const [, , rawCommandName] = request
-          commandName = typeof rawCommandName === 'string' ? rawCommandName : undefined
-          await this.ocppRequestService.sendError(this, messageId, ocppError, ocppError.command)
-          break
-        }
-      }
-      if (!(error instanceof OCPPError)) {
-        logger.warn(
-          `${this.logPrefix()} ${moduleName}.onMessage: Error thrown at incoming OCPP command ${
-            commandName ?? requestCommandName ?? OCPPConstants.UNKNOWN_OCPP_COMMAND
-            // eslint-disable-next-line @typescript-eslint/no-base-to-string
-          } message '${data.toString()}' handling is not an OCPPError:`,
-          error
-        )
-      }
-      logger.error(
-        `${this.logPrefix()} ${moduleName}.onMessage: Incoming OCPP command '${
-          commandName ?? requestCommandName ?? OCPPConstants.UNKNOWN_OCPP_COMMAND
-          // eslint-disable-next-line @typescript-eslint/no-base-to-string
-        }' message '${data.toString()}'${
-          this.requests.has(messageId)
-            ? ` matching cached request '${JSON.stringify(
-                this.getCachedRequest(messageType, messageId)
-              )}'`
-            : ''
-        } processing error:`,
-        error
+      await this.handleIncomingCommandError(
+        request,
+        messageType,
+        error,
+        data,
+        messageLifecycleIsCurrent,
+        messageSourceIsCurrent
       )
     }
   }
