@@ -2762,7 +2762,9 @@ export class ChargingStation extends EventEmitter {
     let errorCallback: ErrorCallback
     const [, messageId] = request
     const ocppError =
-      error instanceof OCPPError ? error : new OCPPError(ErrorType.INTERNAL_ERROR, getErrorMessage(error))
+      error instanceof OCPPError
+        ? error
+        : new OCPPError(ErrorType.INTERNAL_ERROR, getErrorMessage(error))
     switch (messageType) {
       case MessageType.CALL_ERROR_MESSAGE:
       case MessageType.CALL_RESULT_MESSAGE:
@@ -3547,7 +3549,7 @@ export class ChargingStation extends EventEmitter {
           'Incoming message is not an array',
           undefined,
           {
-            request
+            request,
           }
         )
       }
