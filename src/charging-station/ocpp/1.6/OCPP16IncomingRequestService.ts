@@ -1030,11 +1030,11 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
         identity: {
           advanceEnergy: true,
           connectorId: candidate.connectorId,
-          snapshot: true
+          snapshot: true,
         },
         interval: 0,
         measurandsKey: OCPP16StandardParametersKey.MeterValuesSampledData,
-        transactionId: candidate.transactionId
+        transactionId: candidate.transactionId,
       })
       assertMeterValueBuilderResult(builtMeterValue, OCPPVersion.VERSION_16)
       const meterValue = builtMeterValue
@@ -1056,7 +1056,7 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
       const request: OCPP16MeterValuesRequest = {
         connectorId: candidate.connectorId,
         meterValue: [meterValue],
-        ...(candidate.transactionId != null && { transactionId: candidate.transactionId })
+        ...(candidate.transactionId != null && { transactionId: candidate.transactionId }),
       }
       return {
         connectorStatus: candidate.connectorStatus,
@@ -1065,7 +1065,7 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
         publicKeyIncluded,
         request,
         transactionId: candidate.transactionId,
-        triggerRequest: commandPayload
+        triggerRequest: commandPayload,
       }
     } catch {
       delivery?.settle(true)
@@ -2281,10 +2281,7 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     commandPayload: OCPP16TriggerMessageRequest
   ): OCPP16TriggerMessageResponse {
     const { connectorId } = commandPayload
-    const resolvedCandidates = this.resolveTriggerMeterValueCandidates(
-      chargingStation,
-      connectorId
-    )
+    const resolvedCandidates = this.resolveTriggerMeterValueCandidates(chargingStation, connectorId)
     if (resolvedCandidates == null) {
       return OCPP16Constants.OCPP_TRIGGER_MESSAGE_RESPONSE_REJECTED
     }
@@ -2486,10 +2483,7 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     const resolvedCandidates: ResolvedTriggerMeterValueCandidate[] = []
     try {
       for (const target of candidates) {
-        if (
-          target.connectorStatus == null ||
-          target.connectorStatus.transactionEnding === true
-        ) {
+        if (target.connectorStatus == null || target.connectorStatus.transactionEnding === true) {
           return null
         }
         const transactionId =
@@ -2510,7 +2504,7 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
         resolvedCandidates.push({
           connectorId: target.connectorId,
           connectorStatus: target.connectorStatus,
-          transactionId
+          transactionId,
         })
       }
     } catch {
@@ -2562,9 +2556,7 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     }
   }
 
-  private settleTriggeredMeterValueTargets (
-    targets: readonly TriggeredMeterValueTarget[]
-  ): void {
+  private settleTriggeredMeterValueTargets (targets: readonly TriggeredMeterValueTarget[]): void {
     for (const target of targets) {
       target.delivery?.settle(true)
     }
