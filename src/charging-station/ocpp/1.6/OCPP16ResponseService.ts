@@ -20,6 +20,7 @@ import {
   type OCPP16BootNotificationResponse,
   OCPP16ChargePointStatus,
   type OCPP16IncomingRequestCommand,
+  type OCPP16MeterValue,
   type OCPP16MeterValuesRequest,
   type OCPP16MeterValuesResponse,
   OCPP16RequestCommand,
@@ -191,6 +192,120 @@ export class OCPP16ResponseService extends OCPPResponseService {
     return isRequestCommandSupported(chargingStation, commandName)
   }
 
+  private async finalizeTransactionStart (
+    chargingStation: ChargingStation,
+    connectorStatus: ConnectorStatus,
+    transactionBeginMeterValue: OCPP16MeterValue,
+    payload: OCPP16StartTransactionResponse,
+    requestPayload: OCPP16StartTransactionRequest
+  ): Promise<void> {
+    const connectorId = requestPayload.connectorId
+    // Whitepaper §3.3.4 composition: send only when the built begin
+    // MeterValue carries at least one SampledValue. When
+    // `StartTxnSampledData` is set, `buildTransactionBeginMeterValue`
+    // uses it; when absent it falls back to `MeterValuesSampledData`.
+    // Both empty ⇒ no send (avoids empty sampledValue array in
+    // `MeterValues.req`).
+    if (
+      chargingStation.stationInfo?.beginEndMeterValues === true &&
+      isNotEmptyArray(transactionBeginMeterValue.sampledValue)
+    ) {
+      await chargingStation.ocppRequestService.requestHandler<
+        OCPP16MeterValuesRequest,
+        OCPP16MeterValuesResponse
+      >(chargingStation, OCPP16RequestCommand.METER_VALUES, {
+        connectorId,
+        meterValue: [transactionBeginMeterValue],
+        transactionId: payload.transactionId,
+      } satisfies OCPP16MeterValuesRequest)
+    }
+    await sendAndSetConnectorStatus(chargingStation, {
+      connectorId,
+      status: OCPP16ChargePointStatus.Charging,
+    })
+    logger.info(
+      `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: Transaction with id ${payload.transactionId.toString()} STARTED on ${
+        // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
+        chargingStation.stationInfo?.chargingStationId
+      }#${connectorId.toString()} for idTag '${truncateId(requestPayload.idTag)}'`
+    )
+    if (chargingStation.stationInfo?.powerSharedByConnectors === true) {
+      if (chargingStation.powerDivider != null) {
+        ++chargingStation.powerDivider
+      } else {
+        logger.error(
+          `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: powerDivider is undefined, cannot increment`
+        )
+      }
+    }
+    const configuredMeterValueSampleInterval = getConfigurationKey(
+      chargingStation,
+      OCPP16StandardParametersKey.MeterValueSampleInterval
+    )
+    OCPP16ServiceUtils.startUpdatedMeterValues(
+      chargingStation,
+      connectorId,
+      configuredMeterValueSampleInterval != null
+        ? secondsToMilliseconds(convertToInt(configuredMeterValueSampleInterval.value))
+        : Constants.DEFAULT_METER_VALUES_INTERVAL_MS
+    )
+  }
+
+  private findOtherConnectorStartedTransaction (
+    chargingStation: ChargingStation,
+    connectorId: number
+  ): undefined | { connectorId: number; evseId: number; transactionIdTag: string | undefined } {
+    if (!chargingStation.hasEvses) {
+      return undefined
+    }
+    for (const { evseId, evseStatus } of chargingStation.iterateEvses()) {
+      if (evseStatus.connectors.size > 1) {
+        for (const [id, status] of evseStatus.connectors) {
+          if (id !== connectorId && status.transactionStarted === true) {
+            return { connectorId: id, evseId, transactionIdTag: status.transactionIdTag }
+          }
+        }
+      }
+    }
+    return undefined
+  }
+
+  private async handleReservedTransactionStart (
+    chargingStation: ChargingStation,
+    payload: OCPP16StartTransactionResponse,
+    requestPayload: OCPP16StartTransactionRequest
+  ): Promise<void> {
+    if (requestPayload.reservationId == null) {
+      return
+    }
+    const reservation = chargingStation.getReservationBy(
+      'reservationId',
+      requestPayload.reservationId
+    )
+    if (reservation == null) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: Reserved transaction ${payload.transactionId.toString()} started with unknown reservation ${requestPayload.reservationId.toString()}`
+      )
+      return
+    }
+    if (reservation.idTag !== requestPayload.idTag) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: Reserved transaction ${payload.transactionId.toString()} started with a different idTag '${truncateId(
+          requestPayload.idTag
+        )}' than the reservation one '${truncateId(reservation.idTag)}'`
+      )
+    }
+    if (hasReservationExpired(reservation)) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: Reserved transaction ${payload.transactionId.toString()} started with expired reservation ${requestPayload.reservationId.toString()} (expiry date: ${reservation.expiryDate.toISOString()}))`
+      )
+    }
+    await chargingStation.removeReservation(
+      reservation,
+      ReservationTerminationReason.TRANSACTION_STARTED
+    )
+  }
+
   private handleResponseAuthorize (
     chargingStation: ChargingStation,
     payload: OCPP16AuthorizeResponse,
@@ -300,98 +415,18 @@ export class OCPP16ResponseService extends OCPPResponseService {
     requestPayload: OCPP16StartTransactionRequest
   ): Promise<void> {
     const { connectorId } = requestPayload
-    if (connectorId === 0 || !chargingStation.hasConnector(connectorId)) {
-      logger.warn(
-        `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: Trying to start a transaction on a non-existent connector id ${connectorId.toString()}`
-      )
+    const validation = this.validateStartTransactionRequest(
+      chargingStation,
+      connectorId,
+      requestPayload
+    )
+    if (!validation.valid) {
+      if (validation.reset) {
+        await this.resetConnectorOnStartTransactionError(chargingStation, connectorId)
+      }
       return
     }
     const connectorStatus = chargingStation.getConnectorStatus(connectorId)
-    if (
-      connectorStatus?.transactionRemoteStarted === true &&
-      chargingStation.getAuthorizeRemoteTxRequests() &&
-      chargingStation.getLocalAuthListEnabled() &&
-      chargingStation.hasIdTags() &&
-      connectorStatus.idTagLocalAuthorized === false
-    ) {
-      logger.warn(
-        `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: Trying to start a transaction with a not local authorized idTag '${truncateId(
-          connectorStatus.localAuthorizeIdTag ?? ''
-        )}' on connector id ${connectorId.toString()}`
-      )
-      await this.resetConnectorOnStartTransactionError(chargingStation, connectorId)
-      return
-    }
-    if (
-      connectorStatus?.transactionRemoteStarted === true &&
-      chargingStation.getAuthorizeRemoteTxRequests() &&
-      chargingStation.stationInfo?.remoteAuthorization === true &&
-      connectorStatus.idTagLocalAuthorized === false &&
-      connectorStatus.idTagAuthorized === false
-    ) {
-      logger.warn(
-        `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: Trying to start a transaction with a not authorized idTag '${truncateId(
-          connectorStatus.authorizeIdTag ?? ''
-        )}' on connector id ${connectorId.toString()}`
-      )
-      await this.resetConnectorOnStartTransactionError(chargingStation, connectorId)
-      return
-    }
-    if (
-      connectorStatus?.idTagAuthorized === true &&
-      connectorStatus.authorizeIdTag != null &&
-      connectorStatus.authorizeIdTag !== requestPayload.idTag
-    ) {
-      logger.warn(
-        `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: Trying to start a transaction with an idTag '${truncateId(
-          requestPayload.idTag
-        )}' different from the authorize request one '${truncateId(
-          connectorStatus.authorizeIdTag ?? ''
-        )}' on connector id ${connectorId.toString()}`
-      )
-      await this.resetConnectorOnStartTransactionError(chargingStation, connectorId)
-      return
-    }
-    if (
-      connectorStatus?.idTagLocalAuthorized === true &&
-      connectorStatus.localAuthorizeIdTag != null &&
-      connectorStatus.localAuthorizeIdTag !== requestPayload.idTag
-    ) {
-      logger.warn(
-        `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: Trying to start a transaction with an idTag '${truncateId(
-          requestPayload.idTag
-        )}' different from the local authorized one '${truncateId(
-          connectorStatus.localAuthorizeIdTag ?? ''
-        )}' on connector id ${connectorId.toString()}`
-      )
-      await this.resetConnectorOnStartTransactionError(chargingStation, connectorId)
-      return
-    }
-    if (connectorStatus?.transactionStarted === true) {
-      logger.warn(
-        `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: Trying to start a transaction on an already used connector id ${connectorId.toString()} by idTag '${truncateId(
-          connectorStatus.transactionIdTag ?? ''
-        )}'`
-      )
-      return
-    }
-    if (chargingStation.hasEvses) {
-      for (const { evseId, evseStatus } of chargingStation.iterateEvses()) {
-        if (evseStatus.connectors.size > 1) {
-          for (const [id, status] of evseStatus.connectors) {
-            if (id !== connectorId && status.transactionStarted === true) {
-              logger.warn(
-                `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: Trying to start a transaction on an already used evse id ${evseId.toString()} by connector id ${id.toString()} with idTag '${truncateId(
-                  status.transactionIdTag ?? ''
-                )}'`
-              )
-              await this.resetConnectorOnStartTransactionError(chargingStation, connectorId)
-              return
-            }
-          }
-        }
-      }
-    }
     if (
       connectorStatus?.status !== OCPP16ChargePointStatus.Available &&
       connectorStatus?.status !== OCPP16ChargePointStatus.Preparing
@@ -441,92 +476,23 @@ export class OCPP16ResponseService extends OCPPResponseService {
       connectorStatus.transactionIdTag = requestPayload.idTag
       connectorStatus.transactionEnergyActiveImportRegisterValue = 0
       connectorStatus.locked = true
+      chargingStation.createCoherentSession(payload.transactionId, connectorId)
       // Session must exist before buildTransactionBeginMeterValue so the
       // coherent-mode branch inside it can route through buildMeterValue.
       // No-op when coherent mode is off or the EV profile pool is absent.
-      chargingStation.createCoherentSession(payload.transactionId, connectorId)
-      connectorStatus.transactionBeginMeterValue =
-        OCPP16ServiceUtils.buildTransactionBeginMeterValue(
-          chargingStation,
-          connectorId,
-          requestPayload.meterStart
-        )
-      if (requestPayload.reservationId != null) {
-        const reservation = chargingStation.getReservationBy(
-          'reservationId',
-          requestPayload.reservationId
-        )
-        if (reservation != null) {
-          if (reservation.idTag !== requestPayload.idTag) {
-            logger.warn(
-              `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: Reserved transaction ${payload.transactionId.toString()} started with a different idTag '${truncateId(
-                requestPayload.idTag
-              )}' than the reservation one '${truncateId(reservation.idTag)}'`
-            )
-          }
-          if (hasReservationExpired(reservation)) {
-            logger.warn(
-              `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: Reserved transaction ${payload.transactionId.toString()} started with expired reservation ${requestPayload.reservationId.toString()} (expiry date: ${reservation.expiryDate.toISOString()}))`
-            )
-          }
-          await chargingStation.removeReservation(
-            reservation,
-            ReservationTerminationReason.TRANSACTION_STARTED
-          )
-        } else {
-          logger.warn(
-            `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: Reserved transaction ${payload.transactionId.toString()} started with unknown reservation ${requestPayload.reservationId.toString()}`
-          )
-        }
-      }
-      // Whitepaper §3.3.4 composition: send only when the built begin
-      // MeterValue carries at least one SampledValue. When
-      // `StartTxnSampledData` is set, `buildTransactionBeginMeterValue`
-      // uses it; when absent it falls back to `MeterValuesSampledData`.
-      // Both empty ⇒ no send (avoids empty sampledValue array in
-      // `MeterValues.req`).
-      if (
-        chargingStation.stationInfo?.beginEndMeterValues === true &&
-        isNotEmptyArray(connectorStatus.transactionBeginMeterValue.sampledValue)
-      ) {
-        await chargingStation.ocppRequestService.requestHandler<
-          OCPP16MeterValuesRequest,
-          OCPP16MeterValuesResponse
-        >(chargingStation, OCPP16RequestCommand.METER_VALUES, {
-          connectorId,
-          meterValue: [connectorStatus.transactionBeginMeterValue],
-          transactionId: payload.transactionId,
-        } satisfies OCPP16MeterValuesRequest)
-      }
-      await sendAndSetConnectorStatus(chargingStation, {
-        connectorId,
-        status: OCPP16ChargePointStatus.Charging,
-      })
-      logger.info(
-        `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: Transaction with id ${payload.transactionId.toString()} STARTED on ${
-          // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-          chargingStation.stationInfo?.chargingStationId
-        }#${connectorId.toString()} for idTag '${truncateId(requestPayload.idTag)}'`
-      )
-      if (chargingStation.stationInfo?.powerSharedByConnectors === true) {
-        if (chargingStation.powerDivider != null) {
-          ++chargingStation.powerDivider
-        } else {
-          logger.error(
-            `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: powerDivider is undefined, cannot increment`
-          )
-        }
-      }
-      const configuredMeterValueSampleInterval = getConfigurationKey(
-        chargingStation,
-        OCPP16StandardParametersKey.MeterValueSampleInterval
-      )
-      OCPP16ServiceUtils.startUpdatedMeterValues(
+      const transactionBeginMeterValue = OCPP16ServiceUtils.buildTransactionBeginMeterValue(
         chargingStation,
         connectorId,
-        configuredMeterValueSampleInterval != null
-          ? secondsToMilliseconds(convertToInt(configuredMeterValueSampleInterval.value))
-          : Constants.DEFAULT_METER_VALUES_INTERVAL_MS
+        requestPayload.meterStart
+      )
+      connectorStatus.transactionBeginMeterValue = transactionBeginMeterValue
+      await this.handleReservedTransactionStart(chargingStation, payload, requestPayload)
+      await this.finalizeTransactionStart(
+        chargingStation,
+        connectorStatus,
+        transactionBeginMeterValue,
+        payload,
+        requestPayload
       )
     } else {
       await this.resetConnectorOnStartTransactionError(chargingStation, connectorId)
@@ -693,5 +659,96 @@ export class OCPP16ResponseService extends OCPPResponseService {
     resetConnectorStatus(connectorStatus)
     chargingStation.destroyCoherentSession(txId)
     await restoreConnectorStatus(chargingStation, connectorId, connectorStatus)
+  }
+
+  private validateStartTransactionRequest (
+    chargingStation: ChargingStation,
+    connectorId: number,
+    requestPayload: OCPP16StartTransactionRequest
+  ): { reset: boolean; valid: boolean } {
+    if (connectorId === 0 || !chargingStation.hasConnector(connectorId)) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: Trying to start a transaction on a non-existent connector id ${connectorId.toString()}`
+      )
+      return { reset: false, valid: false }
+    }
+    const connectorStatus = chargingStation.getConnectorStatus(connectorId)
+    if (
+      connectorStatus?.transactionRemoteStarted === true &&
+      chargingStation.getAuthorizeRemoteTxRequests() &&
+      chargingStation.getLocalAuthListEnabled() &&
+      chargingStation.hasIdTags() &&
+      connectorStatus.idTagLocalAuthorized === false
+    ) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: Trying to start a transaction with a not local authorized idTag '${truncateId(
+          connectorStatus.localAuthorizeIdTag ?? ''
+        )}' on connector id ${connectorId.toString()}`
+      )
+      return { reset: true, valid: false }
+    }
+    if (
+      connectorStatus?.transactionRemoteStarted === true &&
+      chargingStation.getAuthorizeRemoteTxRequests() &&
+      chargingStation.stationInfo?.remoteAuthorization === true &&
+      connectorStatus.idTagLocalAuthorized === false &&
+      connectorStatus.idTagAuthorized === false
+    ) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: Trying to start a transaction with a not authorized idTag '${truncateId(
+          connectorStatus.authorizeIdTag ?? ''
+        )}' on connector id ${connectorId.toString()}`
+      )
+      return { reset: true, valid: false }
+    }
+    if (
+      connectorStatus?.idTagAuthorized === true &&
+      connectorStatus.authorizeIdTag != null &&
+      connectorStatus.authorizeIdTag !== requestPayload.idTag
+    ) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: Trying to start a transaction with an idTag '${truncateId(
+          requestPayload.idTag
+        )}' different from the authorize request one '${truncateId(
+          connectorStatus.authorizeIdTag ?? ''
+        )}' on connector id ${connectorId.toString()}`
+      )
+      return { reset: true, valid: false }
+    }
+    if (
+      connectorStatus?.idTagLocalAuthorized === true &&
+      connectorStatus.localAuthorizeIdTag != null &&
+      connectorStatus.localAuthorizeIdTag !== requestPayload.idTag
+    ) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: Trying to start a transaction with an idTag '${truncateId(
+          requestPayload.idTag
+        )}' different from the local authorized one '${truncateId(
+          connectorStatus.localAuthorizeIdTag ?? ''
+        )}' on connector id ${connectorId.toString()}`
+      )
+      return { reset: true, valid: false }
+    }
+    if (connectorStatus?.transactionStarted === true) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: Trying to start a transaction on an already used connector id ${connectorId.toString()} by idTag '${truncateId(
+          connectorStatus.transactionIdTag ?? ''
+        )}'`
+      )
+      return { reset: false, valid: false }
+    }
+    const otherStartedTransaction = this.findOtherConnectorStartedTransaction(
+      chargingStation,
+      connectorId
+    )
+    if (otherStartedTransaction != null) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: Trying to start a transaction on an already used evse id ${otherStartedTransaction.evseId.toString()} by connector id ${otherStartedTransaction.connectorId.toString()} with idTag '${truncateId(
+          otherStartedTransaction.transactionIdTag ?? ''
+        )}'`
+      )
+      return { reset: true, valid: false }
+    }
+    return { reset: false, valid: true }
   }
 }
