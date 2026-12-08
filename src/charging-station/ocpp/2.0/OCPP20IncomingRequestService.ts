@@ -212,11 +212,9 @@ import { getVariableMetadata, VARIABLE_REGISTRY } from './OCPP20VariableRegistry
 
 const moduleName = 'OCPP20IncomingRequestService'
 
-// GetBaseReport response chunking: conservative project default.
-// The actual per-device limits are reported at runtime by the Charging Station via
-// OCPP 2.0.1 §2.1.16 DeviceDataCtrlr.ItemsPerMessage(instance:GetReport) and
-// §2.1.18 DeviceDataCtrlr.BytesPerMessage(instance:GetReport); both are ReadOnly
-// device capability declarations with no spec-defined ceiling.
+// GetBaseReport response chunking: fallback used when OCPP 2.0.1 §2.1.16
+// DeviceDataCtrlr.ItemsPerMessage(instance:GetReport) is missing or invalid.
+// §2.1.18 DeviceDataCtrlr.BytesPerMessage(instance:GetReport) is not enforced here.
 const MAX_ITEMS_PER_REPORT_MESSAGE = 100 as const
 
 // V2GCertificateChain has no InstallCertificateUse counterpart, so it collapses onto V2GRootCertificate.
@@ -2034,6 +2032,29 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       restoreIntervalBaselines,
       triggerMessage: true,
     }).catch(errorHandler)
+  }
+
+  /**
+   * Resolve the NotifyReport chunk size from DeviceDataCtrlr.ItemsPerMessage(instance:GetReport).
+   * @param chargingStation - The charging station instance
+   * @returns The configured positive integer, or MAX_ITEMS_PER_REPORT_MESSAGE if missing or invalid
+   */
+  private getReportItemsPerMessage (chargingStation: ChargingStation): number {
+    const itemsPerMessageKey = getConfigurationKey(
+      chargingStation,
+      buildConfigKey(
+        OCPP20ComponentName.DeviceDataCtrlr,
+        OCPP20RequiredVariableName.ItemsPerMessage,
+        'GetReport'
+      )
+    )
+    if (itemsPerMessageKey?.value != null) {
+      const itemsPerMessage = convertToIntOrNaN(itemsPerMessageKey.value)
+      if (Number.isInteger(itemsPerMessage) && itemsPerMessage > 0) {
+        return itemsPerMessage
+      }
+    }
+    return MAX_ITEMS_PER_REPORT_MESSAGE
   }
 
   private getRestoredConnectorStatus (
@@ -4662,9 +4683,10 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
 
     try {
       if (!reportActionIsCurrent()) return
+      const itemsPerMessage = this.getReportItemsPerMessage(chargingStation)
       const chunks = []
-      for (let i = 0; i < reportData.length; i += MAX_ITEMS_PER_REPORT_MESSAGE) {
-        chunks.push(reportData.slice(i, i + MAX_ITEMS_PER_REPORT_MESSAGE))
+      for (let i = 0; i < reportData.length; i += itemsPerMessage) {
+        chunks.push(reportData.slice(i, i + itemsPerMessage))
       }
 
       if (!isNotEmptyArray(chunks)) {

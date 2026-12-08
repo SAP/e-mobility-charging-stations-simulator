@@ -12,6 +12,7 @@ import type { RequestParams } from '../../../../src/types/index.js'
 import {
   addConfigurationKey,
   buildConfigKey,
+  deleteConfigurationKey,
   setConfigurationKeyValue,
 } from '../../../../src/charging-station/index.js'
 import { createTestableIncomingRequestService } from '../../../../src/charging-station/ocpp/2.0/__testable__/index.js'
@@ -621,6 +622,123 @@ await describe('B07 - Get Base Report', async () => {
     notifyReportCompletion.resolve({})
     await flushMicrotasks()
     assert.strictEqual(stationState.reportDataCache.has(request.requestId), false)
+  })
+
+  await describe('NotifyReport chunking per DeviceDataCtrlr.ItemsPerMessage', async () => {
+    const itemsPerMessageKey = buildConfigKey(
+      OCPP20ComponentName.DeviceDataCtrlr,
+      OCPP20RequiredVariableName.ItemsPerMessage,
+      'GetReport'
+    )
+
+    const buildSyntheticReportData = (count: number): ReportDataType[] =>
+      Array.from({ length: count }, (_, index) => ({
+        component: { name: OCPP20ComponentName.DeviceDataCtrlr },
+        variable: { name: `TestVariable${index.toString()}` },
+        variableAttribute: [{ type: AttributeEnumType.Actual, value: index.toString() }],
+      }))
+
+    const setItemsPerMessage = (value: string): void => {
+      addConfigurationKey(station, itemsPerMessageKey, value, undefined, { overwrite: true })
+      setConfigurationKeyValue(station, itemsPerMessageKey, value)
+    }
+
+    const runGetBaseReport = async (
+      reportItemsCount: number,
+      requestId: number
+    ): Promise<{ reportData?: ReportDataType[]; seqNo: number; tbc?: boolean }[]> => {
+      station.recordRequestStatistic = () => undefined
+      mock.method(
+        incomingRequestService as unknown as {
+          buildReportData: (
+            chargingStation: ChargingStation,
+            reportBase: ReportBaseEnumType
+          ) => ReportDataType[]
+        },
+        'buildReportData',
+        () => buildSyntheticReportData(reportItemsCount)
+      )
+      mock.method(
+        station.ocppRequestService,
+        'sendResponse',
+        (...args: unknown[]): Promise<Record<string, never>> => {
+          const requestParams = args[4] as RequestParams
+          requestParams.onMessageSent?.()
+          return Promise.resolve({})
+        }
+      )
+      const notifyReportsDone = Promise.withResolvers<undefined>()
+      const notifyReports: { reportData?: ReportDataType[]; seqNo: number; tbc?: boolean }[] = []
+      mock.method(station.ocppRequestService, 'requestHandler', (...args: unknown[]) => {
+        const payload = args[2] as { reportData?: ReportDataType[]; seqNo: number; tbc?: boolean }
+        notifyReports.push(payload)
+        if (payload.tbc !== true) {
+          notifyReportsDone.resolve(undefined)
+        }
+        return Promise.resolve({})
+      })
+
+      await incomingRequestService.incomingRequestHandler(
+        station,
+        `get-base-report-chunking-${requestId.toString()}`,
+        OCPP20IncomingRequestCommand.GET_BASE_REPORT,
+        { reportBase: ReportBaseEnumType.FullInventory, requestId }
+      )
+      await notifyReportsDone.promise
+      return notifyReports
+    }
+
+    // FR: B07.FR.04 (OCPP 2.0.1 §2.1.16)
+    await it('should split NotifyReport using configured ItemsPerMessage', async () => {
+      setItemsPerMessage('2')
+
+      const notifyReports = await runGetBaseReport(5, 2001)
+
+      assert.strictEqual(notifyReports.length, 3)
+      assert.deepStrictEqual(
+        notifyReports.map(({ reportData, seqNo, tbc }) => ({
+          items: reportData?.length,
+          seqNo,
+          tbc,
+        })),
+        [
+          { items: 2, seqNo: 0, tbc: true },
+          { items: 2, seqNo: 1, tbc: true },
+          { items: 1, seqNo: 2, tbc: false },
+        ]
+      )
+    })
+
+    await it('should fall back to 100 items per message when ItemsPerMessage is missing', async () => {
+      deleteConfigurationKey(station, itemsPerMessageKey)
+
+      const notifyReports = await runGetBaseReport(150, 2002)
+
+      assert.deepStrictEqual(
+        notifyReports.map(({ reportData, seqNo, tbc }) => ({
+          items: reportData?.length,
+          seqNo,
+          tbc,
+        })),
+        [
+          { items: 100, seqNo: 0, tbc: true },
+          { items: 50, seqNo: 1, tbc: false },
+        ]
+      )
+    })
+
+    for (const invalidValue of ['abc', '0', '-5']) {
+      await it(`should fall back to 100 items per message when ItemsPerMessage is '${invalidValue}'`, async () => {
+        setItemsPerMessage(invalidValue)
+
+        const notifyReports = await runGetBaseReport(150, 2003)
+
+        assert.deepStrictEqual(
+          notifyReports.map(({ reportData }) => reportData?.length),
+          [100, 50]
+        )
+      })
+    }
   })
 
   await describe('GET_BASE_REPORT event listener', async () => {
