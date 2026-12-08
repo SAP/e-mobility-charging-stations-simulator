@@ -2036,6 +2036,59 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
     }).catch(errorHandler)
   }
 
+  /**
+   * Resets stationInfo.firmwareStatus to a coherent terminal value when the firmware
+   * lifecycle exits before reaching Installed (issue #1969), then guarantees cleanup of
+   * the active firmware update state on every exit path.
+   * @param chargingStation - The charging station instance
+   * @param requestId - The request ID from the UpdateFirmware request
+   * @param stage - The last reached lifecycle stage
+   * @param abortController - The lifecycle abort controller
+   */
+  private finalizeFirmwareUpdateLifecycle (
+    chargingStation: ChargingStation,
+    requestId: number,
+    stage: FirmwareStage,
+    abortController: AbortController
+  ): void {
+    // Reset stationInfo.firmwareStatus to a coherent terminal value when the
+    // lifecycle exits before reaching Installed (issue #1969): otherwise any
+    // consumer that does not cross-check activeFirmwareUpdateRequestId would
+    // observe a stale in-progress value. FirmwareStatusEnumType.Idle is
+    // SHALL-restricted to TriggerMessage-triggered notifications, so as a
+    // persistent local state Idle only fits the pre-install baseline: clean
+    // download-phase abort → Idle; clean install-phase abort → InstallationFailed
+    // (spec-recognized for cancellation per L01.FR.24 Note). No
+    // FirmwareStatusNotification is emitted from finally (L01.FR.24 Note MAY
+    // makes the terminal notification optional; L02.FR.15 omits the clause).
+    // Guards (`successorClaimed`, `isExplicitTerminal`) mirror
+    // `clearActiveFirmwareUpdate`'s requestId-supersession pattern and
+    // preserve any explicit terminal already emitted from inside try.
+    const activeRequestId = this.getStationState(chargingStation)?.activeFirmwareUpdateRequestId
+    const successorClaimed = activeRequestId != null && activeRequestId !== requestId
+    const currentStatus = chargingStation.stationInfo?.firmwareStatus
+    const isExplicitTerminal =
+      currentStatus === OCPP20FirmwareStatusEnumType.DownloadFailed ||
+      currentStatus === OCPP20FirmwareStatusEnumType.InstallationFailed ||
+      currentStatus === OCPP20FirmwareStatusEnumType.InvalidSignature
+    if (
+      stage !== 'installed' &&
+      !successorClaimed &&
+      !isExplicitTerminal &&
+      chargingStation.stationInfo != null
+    ) {
+      chargingStation.stationInfo.firmwareStatus =
+        abortController.signal.aborted && stage === 'download'
+          ? OCPP20FirmwareStatusEnumType.Idle
+          : FIRMWARE_STAGE_FAILURE_STATUS[stage]
+    }
+    // Guarantee cleanup on every exit path (happy, abort, throw): without
+    // this, a thrown await would leave activeFirmwareUpdateAbortController
+    // set and any subsequent UpdateFirmware.req would abort a non-existent
+    // in-progress update while the station stays stuck.
+    this.clearActiveFirmwareUpdate(chargingStation, requestId)
+  }
+
   private getRestoredConnectorStatus (
     chargingStation: ChargingStation,
     evseId: number,
@@ -4475,6 +4528,33 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
   }
 
   /**
+   * Delays the install until installDateTime; informs the CSMS via InstallScheduled first.
+   * @param chargingStation - The charging station instance
+   * @param requestId - The request ID from the UpdateFirmware request
+   * @param installDateTime - The scheduled install date-time, if any
+   * @param abortController - The lifecycle abort controller
+   */
+  private async scheduleFirmwareInstall (
+    chargingStation: ChargingStation,
+    requestId: number,
+    installDateTime: FirmwareType['installDateTime'],
+    abortController: AbortController
+  ): Promise<void> {
+    if (installDateTime != null) {
+      const currentTime = Date.now()
+      const installTime = convertToDate(installDateTime)?.getTime() ?? currentTime
+      if (installTime > currentTime) {
+        await this.sendFirmwareStatusNotification(
+          chargingStation,
+          OCPP20FirmwareStatusEnumType.InstallScheduled,
+          requestId
+        )
+        await interruptibleSleep(installTime - currentTime, abortController.signal)
+      }
+    }
+  }
+
+  /**
    * Schedules charging station reset on idle (when no active transactions)
    * @param chargingStation - The charging station instance
    * @param lifecycleSignal - Lifecycle that owns the delivered Reset response
@@ -4850,8 +4930,71 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
     this.sendQueuedSecurityEvents(chargingStation)
   }
 
+  /**
+   * Sets newly-available EVSEs to Unavailable (L01.FR.07) while waiting for active
+   * transactions to end before installing.
+   * @param chargingStation - The charging station instance
+   */
+  private setIdleEvseUnavailable (chargingStation: ChargingStation): void {
+    for (const { evseId, evseStatus } of chargingStation.iterateEvses(true)) {
+      if (!this.hasEvseActiveTransactions(evseStatus)) {
+        this.sendEvseStatusNotifications(
+          chargingStation,
+          evseId,
+          OCPP20ConnectorStatusEnumType.Unavailable
+        )
+      }
+    }
+  }
+
   private settleSampleDeliveries (samples: TriggeredMeterValueSample[]): void {
     for (const sample of samples) sample.delivery?.settle(true)
+  }
+
+  /**
+   * Simulates the L01.FR.30 download retries for an empty or malformed firmware location,
+   * then emits DownloadFailed.
+   * @param chargingStation - The charging station instance
+   * @param requestId - The request ID from the UpdateFirmware request
+   * @param location - The invalid firmware location
+   * @param retries - Number of download retry attempts (L01.FR.30)
+   * @param retryInterval - Seconds between download retry attempts
+   * @param abortController - The lifecycle abort controller
+   */
+  private async simulateDownloadFailure (
+    chargingStation: ChargingStation,
+    requestId: number,
+    location: FirmwareType['location'],
+    retries: number | undefined,
+    retryInterval: number | undefined,
+    abortController: AbortController
+  ): Promise<void> {
+    const maxRetries = retries ?? 0
+    const retryDelayMs = secondsToMilliseconds(retryInterval ?? 0)
+    const checkAborted = (): boolean => abortController.signal.aborted
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.simulateFirmwareUpdateLifecycle: Download failed for requestId ${requestId.toString()} - invalid location '${location}' (attempt ${attempt.toString()}/${maxRetries.toString()}, retrying in ${retryInterval?.toString() ?? '0'}s)`
+      )
+      await interruptibleSleep(retryDelayMs, abortController.signal)
+      if (checkAborted()) return
+      await this.sendFirmwareStatusNotification(
+        chargingStation,
+        OCPP20FirmwareStatusEnumType.Downloading,
+        requestId
+      )
+      await interruptibleSleep(OCPP20Constants.FIRMWARE_STATUS_DELAY_MS, abortController.signal)
+      if (checkAborted()) return
+    }
+    await this.sendFirmwareStatusNotification(
+      chargingStation,
+      OCPP20FirmwareStatusEnumType.DownloadFailed,
+      requestId
+    )
+    const retrySuffix = maxRetries > 0 ? ` (exhausted ${maxRetries.toString()} retries)` : ''
+    logger.warn(
+      `${chargingStation.logPrefix()} ${moduleName}.simulateFirmwareUpdateLifecycle: Download failed for requestId ${requestId.toString()} - invalid location '${location}'${retrySuffix}`
+    )
   }
 
   /**
@@ -4920,31 +5063,13 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
 
       // Empty or malformed firmware location: simulate the L01.FR.30 download retries, then emit DownloadFailed and stop
       if (isEmpty(location) || !this.isValidFirmwareLocation(location)) {
-        // L01.FR.30: Simulate download retries before reporting DownloadFailed
-        const maxRetries = retries ?? 0
-        const retryDelayMs = secondsToMilliseconds(retryInterval ?? 0)
-        for (let attempt = 1; attempt <= maxRetries; attempt++) {
-          logger.warn(
-            `${chargingStation.logPrefix()} ${moduleName}.simulateFirmwareUpdateLifecycle: Download failed for requestId ${requestId.toString()} - invalid location '${location}' (attempt ${attempt.toString()}/${maxRetries.toString()}, retrying in ${retryInterval?.toString() ?? '0'}s)`
-          )
-          await interruptibleSleep(retryDelayMs, abortController.signal)
-          if (checkAborted()) return
-          await this.sendFirmwareStatusNotification(
-            chargingStation,
-            OCPP20FirmwareStatusEnumType.Downloading,
-            requestId
-          )
-          await interruptibleSleep(OCPP20Constants.FIRMWARE_STATUS_DELAY_MS, abortController.signal)
-          if (checkAborted()) return
-        }
-        await this.sendFirmwareStatusNotification(
+        await this.simulateDownloadFailure(
           chargingStation,
-          OCPP20FirmwareStatusEnumType.DownloadFailed,
-          requestId
-        )
-        const retrySuffix = maxRetries > 0 ? ` (exhausted ${maxRetries.toString()} retries)` : ''
-        logger.warn(
-          `${chargingStation.logPrefix()} ${moduleName}.simulateFirmwareUpdateLifecycle: Download failed for requestId ${requestId.toString()} - invalid location '${location}'${retrySuffix}`
+          requestId,
+          location,
+          retries,
+          retryInterval,
+          abortController
         )
         return
       }
@@ -4956,96 +5081,19 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       )
 
       if (signature != null) {
-        await interruptibleSleep(OCPP20Constants.FIRMWARE_VERIFY_DELAY_MS, abortController.signal)
-        if (checkAborted()) return
-
-        // L01.FR.04: Simulate signature verification
-        const simulateFailure = OCPP20ServiceUtils.readVariableAsBoolean(
-          chargingStation,
-          OCPP20ComponentName.FirmwareCtrlr,
-          OCPP20VendorVariableName.SimulateSignatureVerificationFailure,
-          false
-        )
-
-        if (simulateFailure) {
-          // L01.FR.03: InvalidSignature + SecurityEventNotification
-          await this.sendFirmwareStatusNotification(
-            chargingStation,
-            OCPP20FirmwareStatusEnumType.InvalidSignature,
-            requestId
-          )
-          this.sendSecurityEventNotification(
-            chargingStation,
-            'InvalidFirmwareSignature',
-            `Firmware signature verification failed for requestId ${requestId.toString()}`
-          )
-          logger.warn(
-            `${chargingStation.logPrefix()} ${moduleName}.simulateFirmwareUpdateLifecycle: Firmware signature verification failed for requestId ${requestId.toString()} (simulated)`
-          )
+        if (await this.simulateSignatureVerification(chargingStation, requestId, abortController)) {
           return
         }
-
-        await this.sendFirmwareStatusNotification(
-          chargingStation,
-          OCPP20FirmwareStatusEnumType.SignatureVerified,
-          requestId
-        )
       }
 
-      // Delay the install until installDateTime; inform the CSMS via InstallScheduled first
-      if (installDateTime != null) {
-        const currentTime = Date.now()
-        const installTime = convertToDate(installDateTime)?.getTime() ?? currentTime
-        if (installTime > currentTime) {
-          await this.sendFirmwareStatusNotification(
-            chargingStation,
-            OCPP20FirmwareStatusEnumType.InstallScheduled,
-            requestId
-          )
-          await interruptibleSleep(installTime - currentTime, abortController.signal)
-          if (checkAborted()) return
-        }
-      }
+      await this.scheduleFirmwareInstall(
+        chargingStation,
+        requestId,
+        installDateTime,
+        abortController
+      )
 
-      // L01.FR.06: Wait for active transactions to end before installing
-      // L01.FR.07: Set idle connectors to Unavailable when AllowNewSessionsPendingFirmwareUpdate is false/absent
-      const hasActiveTransactionsBeforeInstall = chargingStation
-        .iterateEvses(true)
-        .some(({ evseStatus }) => this.hasEvseActiveTransactions(evseStatus))
-      if (hasActiveTransactionsBeforeInstall) {
-        const allowNewSessions = OCPP20ServiceUtils.readVariableAsBoolean(
-          chargingStation,
-          OCPP20ComponentName.ChargingStation,
-          'AllowNewSessionsPendingFirmwareUpdate',
-          false
-        )
-        while (
-          !checkAborted() &&
-          chargingStation
-            .iterateEvses(true)
-            .some(({ evseStatus }) => this.hasEvseActiveTransactions(evseStatus))
-        ) {
-          // L01.FR.07: Set newly-available EVSE to Unavailable on each iteration
-          if (!allowNewSessions) {
-            for (const { evseId, evseStatus } of chargingStation.iterateEvses(true)) {
-              if (!this.hasEvseActiveTransactions(evseStatus)) {
-                this.sendEvseStatusNotifications(
-                  chargingStation,
-                  evseId,
-                  OCPP20ConnectorStatusEnumType.Unavailable
-                )
-              }
-            }
-          }
-          logger.debug(
-            `${chargingStation.logPrefix()} ${moduleName}.simulateFirmwareUpdateLifecycle: Waiting for active transactions to end before installing (L01.FR.06)`
-          )
-          await /* NOSONAR -- sequential by design */ interruptibleSleep(
-            OCPP20Constants.FIRMWARE_INSTALL_DELAY_MS,
-            abortController.signal
-          )
-        }
-      }
+      await this.waitForActiveTransactionsToEnd(chargingStation, abortController)
       if (checkAborted()) return
 
       await this.sendFirmwareStatusNotification(
@@ -5075,42 +5123,7 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
         `${chargingStation.logPrefix()} ${moduleName}.simulateFirmwareUpdateLifecycle: Firmware update simulation completed for requestId ${requestId.toString()}`
       )
     } finally {
-      // Reset stationInfo.firmwareStatus to a coherent terminal value when the
-      // lifecycle exits before reaching Installed (issue #1969): otherwise any
-      // consumer that does not cross-check activeFirmwareUpdateRequestId would
-      // observe a stale in-progress value. FirmwareStatusEnumType.Idle is
-      // SHALL-restricted to TriggerMessage-triggered notifications, so as a
-      // persistent local state Idle only fits the pre-install baseline: clean
-      // download-phase abort → Idle; clean install-phase abort → InstallationFailed
-      // (spec-recognized for cancellation per L01.FR.24 Note). No
-      // FirmwareStatusNotification is emitted from finally (L01.FR.24 Note MAY
-      // makes the terminal notification optional; L02.FR.15 omits the clause).
-      // Guards (`successorClaimed`, `isExplicitTerminal`) mirror
-      // `clearActiveFirmwareUpdate`'s requestId-supersession pattern and
-      // preserve any explicit terminal already emitted from inside try.
-      const activeRequestId = this.getStationState(chargingStation)?.activeFirmwareUpdateRequestId
-      const successorClaimed = activeRequestId != null && activeRequestId !== requestId
-      const currentStatus = chargingStation.stationInfo?.firmwareStatus
-      const isExplicitTerminal =
-        currentStatus === OCPP20FirmwareStatusEnumType.DownloadFailed ||
-        currentStatus === OCPP20FirmwareStatusEnumType.InstallationFailed ||
-        currentStatus === OCPP20FirmwareStatusEnumType.InvalidSignature
-      if (
-        stage !== 'installed' &&
-        !successorClaimed &&
-        !isExplicitTerminal &&
-        chargingStation.stationInfo != null
-      ) {
-        chargingStation.stationInfo.firmwareStatus =
-          abortController.signal.aborted && stage === 'download'
-            ? OCPP20FirmwareStatusEnumType.Idle
-            : FIRMWARE_STAGE_FAILURE_STATUS[stage]
-      }
-      // Guarantee cleanup on every exit path (happy, abort, throw): without
-      // this, a thrown await would leave activeFirmwareUpdateAbortController
-      // set and any subsequent UpdateFirmware.req would abort a non-existent
-      // in-progress update while the station stays stuck.
-      this.clearActiveFirmwareUpdate(chargingStation, requestId)
+      this.finalizeFirmwareUpdateLifecycle(chargingStation, requestId, stage, abortController)
     }
   }
 
@@ -5157,6 +5170,55 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
     } finally {
       this.clearActiveLogUpload(chargingStation, requestId)
     }
+  }
+
+  /**
+   * Simulates firmware signature verification (L01.FR.04).
+   * @param chargingStation - The charging station instance
+   * @param requestId - The request ID from the UpdateFirmware request
+   * @param abortController - The lifecycle abort controller
+   * @returns True when the lifecycle must stop (invalid signature per L01.FR.03, or aborted), false when verified.
+   */
+  private async simulateSignatureVerification (
+    chargingStation: ChargingStation,
+    requestId: number,
+    abortController: AbortController
+  ): Promise<boolean> {
+    await interruptibleSleep(OCPP20Constants.FIRMWARE_VERIFY_DELAY_MS, abortController.signal)
+    if (abortController.signal.aborted) return true
+
+    // L01.FR.04: Simulate signature verification
+    const simulateFailure = OCPP20ServiceUtils.readVariableAsBoolean(
+      chargingStation,
+      OCPP20ComponentName.FirmwareCtrlr,
+      OCPP20VendorVariableName.SimulateSignatureVerificationFailure,
+      false
+    )
+
+    if (simulateFailure) {
+      // L01.FR.03: InvalidSignature + SecurityEventNotification
+      await this.sendFirmwareStatusNotification(
+        chargingStation,
+        OCPP20FirmwareStatusEnumType.InvalidSignature,
+        requestId
+      )
+      this.sendSecurityEventNotification(
+        chargingStation,
+        'InvalidFirmwareSignature',
+        `Firmware signature verification failed for requestId ${requestId.toString()}`
+      )
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.simulateFirmwareUpdateLifecycle: Firmware signature verification failed for requestId ${requestId.toString()} (simulated)`
+      )
+      return true
+    }
+
+    await this.sendFirmwareStatusNotification(
+      chargingStation,
+      OCPP20FirmwareStatusEnumType.SignatureVerified,
+      requestId
+    )
+    return false
   }
 
   /**
@@ -5781,6 +5843,48 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       }
     }
     return undefined
+  }
+
+  /**
+   * Waits for active transactions to end before installing (L01.FR.06), setting idle
+   * connectors to Unavailable when AllowNewSessionsPendingFirmwareUpdate is false/absent
+   * (L01.FR.07).
+   * @param chargingStation - The charging station instance
+   * @param abortController - The lifecycle abort controller
+   */
+  private async waitForActiveTransactionsToEnd (
+    chargingStation: ChargingStation,
+    abortController: AbortController
+  ): Promise<void> {
+    const hasActiveTransactionsBeforeInstall = chargingStation
+      .iterateEvses(true)
+      .some(({ evseStatus }) => this.hasEvseActiveTransactions(evseStatus))
+    if (hasActiveTransactionsBeforeInstall) {
+      const allowNewSessions = OCPP20ServiceUtils.readVariableAsBoolean(
+        chargingStation,
+        OCPP20ComponentName.ChargingStation,
+        'AllowNewSessionsPendingFirmwareUpdate',
+        false
+      )
+      while (
+        !abortController.signal.aborted &&
+        chargingStation
+          .iterateEvses(true)
+          .some(({ evseStatus }) => this.hasEvseActiveTransactions(evseStatus))
+      ) {
+        // L01.FR.07: Set newly-available EVSE to Unavailable on each iteration
+        if (!allowNewSessions) {
+          this.setIdleEvseUnavailable(chargingStation)
+        }
+        logger.debug(
+          `${chargingStation.logPrefix()} ${moduleName}.simulateFirmwareUpdateLifecycle: Waiting for active transactions to end before installing (L01.FR.06)`
+        )
+        await /* NOSONAR -- sequential by design */ interruptibleSleep(
+          OCPP20Constants.FIRMWARE_INSTALL_DELAY_MS,
+          abortController.signal
+        )
+      }
+    }
   }
 }
 
