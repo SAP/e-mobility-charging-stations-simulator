@@ -1838,14 +1838,10 @@ export class OCPP20ServiceUtils {
         saveTerminalState()
         // The connector remains occupied during the configured unplug delay.
         connectorStatus.locked = true
-        if (lifecycleAbortSignal == null) {
-          await sleep(secondsToMilliseconds(postTransactionDelay))
-        } else {
-          await interruptibleSleep(
-            secondsToMilliseconds(postTransactionDelay),
-            lifecycleAbortSignal
-          )
-        }
+        await OCPP20ServiceUtils.awaitPostTransactionDelay(
+          postTransactionDelay,
+          lifecycleAbortSignal
+        )
       }
       if (
         connectorStatus.postTransactionDelayTransactionId != null &&
@@ -1856,14 +1852,13 @@ export class OCPP20ServiceUtils {
       if (connectorStatus.postTransactionDelayTransactionId === txId) {
         delete connectorStatus.postTransactionDelayTransactionId
       }
-      const currentConnectorStatus = chargingStation.getConnectorStatus(connectorId, evseId)
       if (
-        currentConnectorStatus !== connectorStatus ||
-        connectorStatus.transactionId != null ||
-        connectorStatus.transactionStarted === true ||
-        connectorStatus.transactionPending === true ||
-        connectorStatus.transactionStarting === true ||
-        connectorStatus.transactionEnding === true
+        OCPP20ServiceUtils.isConnectorRetransactedOrReplaced(
+          chargingStation,
+          connectorId,
+          evseId,
+          connectorStatus
+        )
       ) {
         return true
       }
@@ -1873,11 +1868,7 @@ export class OCPP20ServiceUtils {
         chargingStation.isStopping() ||
         lifecycleAbortSignal?.aborted === true
       ) {
-        connectorStatus.status =
-          chargingStation.isChargingStationAvailable() &&
-          connectorStatus.availability === AvailabilityType.Operative
-            ? OCPP20ConnectorStatusEnumType.Available
-            : OCPP20ConnectorStatusEnumType.Unavailable
+        OCPP20ServiceUtils.setConnectorStatusFromAvailability(chargingStation, connectorStatus)
         return true
       }
       sendPostTransactionStatus(chargingStation, connectorId, evseId, {
@@ -1896,20 +1887,11 @@ export class OCPP20ServiceUtils {
       })
       return true
     } finally {
-      const currentTransactionId = connectorStatus.transactionId?.toString()
-      const currentPostTransactionDelayId = connectorStatus.postTransactionDelayTransactionId
-      if (
-        (currentTransactionId == null || currentTransactionId === txId?.toString()) &&
-        (currentPostTransactionDelayId == null || currentPostTransactionDelayId === txId)
-      ) {
-        resetConnectorStatus(connectorStatus)
-        connectorStatus.locked = false
-        connectorStatus.status =
-          chargingStation.isChargingStationAvailable() &&
-          connectorStatus.availability === AvailabilityType.Operative
-            ? OCPP20ConnectorStatusEnumType.Available
-            : OCPP20ConnectorStatusEnumType.Unavailable
-      }
+      OCPP20ServiceUtils.resetConnectorStatusIfTransactionOwnershipHolds(
+        chargingStation,
+        connectorStatus,
+        txId
+      )
       saveTerminalState()
     }
   }
@@ -4546,6 +4528,17 @@ export class OCPP20ServiceUtils {
     }
   }
 
+  private static async awaitPostTransactionDelay (
+    postTransactionDelay: number,
+    lifecycleAbortSignal: AbortSignal | undefined
+  ): Promise<void> {
+    if (lifecycleAbortSignal == null) {
+      await sleep(secondsToMilliseconds(postTransactionDelay))
+    } else {
+      await interruptibleSleep(secondsToMilliseconds(postTransactionDelay), lifecycleAbortSignal)
+    }
+  }
+
   /**
    * Builds a queued TransactionEvent record from the connector energy state and
    * the request payload.
@@ -5342,6 +5335,23 @@ export class OCPP20ServiceUtils {
     return chargingStation.isStopping()
   }
 
+  private static isConnectorRetransactedOrReplaced (
+    chargingStation: ChargingStation,
+    connectorId: number,
+    evseId: number | undefined,
+    connectorStatus: ConnectorStatus
+  ): boolean {
+    const currentConnectorStatus = chargingStation.getConnectorStatus(connectorId, evseId)
+    return (
+      currentConnectorStatus !== connectorStatus ||
+      connectorStatus.transactionId != null ||
+      connectorStatus.transactionStarted === true ||
+      connectorStatus.transactionPending === true ||
+      connectorStatus.transactionStarting === true ||
+      connectorStatus.transactionEnding === true
+    )
+  }
+
   private static isLifecycleGenerationCurrent (
     chargingStation: ChargingStation,
     lifecycleAbortSignal?: AbortSignal
@@ -5597,6 +5607,23 @@ export class OCPP20ServiceUtils {
       // leak identity or sequence state into the next transaction attempt.
       resetConnectorStatus(connectorStatus)
       chargingStation.destroyCoherentSession(transactionId)
+    }
+  }
+
+  private static resetConnectorStatusIfTransactionOwnershipHolds (
+    chargingStation: ChargingStation,
+    connectorStatus: ConnectorStatus,
+    txId: number | string | undefined
+  ): void {
+    const currentTransactionId = connectorStatus.transactionId?.toString()
+    const currentPostTransactionDelayId = connectorStatus.postTransactionDelayTransactionId
+    if (
+      (currentTransactionId == null || currentTransactionId === txId?.toString()) &&
+      (currentPostTransactionDelayId == null || currentPostTransactionDelayId === txId)
+    ) {
+      resetConnectorStatus(connectorStatus)
+      connectorStatus.locked = false
+      OCPP20ServiceUtils.setConnectorStatusFromAvailability(chargingStation, connectorStatus)
     }
   }
 
@@ -7032,6 +7059,17 @@ export class OCPP20ServiceUtils {
         OCPP20ServiceUtils.transactionEventSendChains.delete(connectorStatus)
       }
     }
+  }
+
+  private static setConnectorStatusFromAvailability (
+    chargingStation: ChargingStation,
+    connectorStatus: ConnectorStatus
+  ): void {
+    connectorStatus.status =
+      chargingStation.isChargingStationAvailable() &&
+      connectorStatus.availability === AvailabilityType.Operative
+        ? OCPP20ConnectorStatusEnumType.Available
+        : OCPP20ConnectorStatusEnumType.Unavailable
   }
 
   private static settleQueuedTransactionMeterValueDelivery (
