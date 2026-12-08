@@ -292,9 +292,7 @@ const buildChargingProfilesLimit = (
 }
 
 type ActiveChargingProfileEvaluation =
-  | { kind: 'limit'; limit: ChargingProfilesLimit }
-  | { kind: 'skip' }
-  | { kind: 'track' }
+  { kind: 'limit'; limit: ChargingProfilesLimit } | { kind: 'skip' } | { kind: 'track' }
 
 interface NormalizedChargingSchedule {
   chargingSchedulePeriod: ChargingSchedulePeriod[]
@@ -377,10 +375,7 @@ const evaluateActiveChargingProfile = (
     b: ChargingSchedulePeriod
   ): number => a.startPeriod - b.startPeriod
   if (
-    !isArraySorted<ChargingSchedulePeriod>(
-      chargingSchedulePeriods,
-      chargingSchedulePeriodCompareFn
-    )
+    !isArraySorted<ChargingSchedulePeriod>(chargingSchedulePeriods, chargingSchedulePeriodCompareFn)
   ) {
     logger.warn(
       `${logPrefix} ${moduleName}.evaluateActiveChargingProfile: Charging profile id ${chargingProfileId} schedule periods are not sorted by start period`
