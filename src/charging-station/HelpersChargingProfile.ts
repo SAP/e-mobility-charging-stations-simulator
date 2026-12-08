@@ -291,6 +291,168 @@ const buildChargingProfilesLimit = (
   }
 }
 
+type ActiveChargingProfileEvaluation =
+  | { kind: 'limit'; limit: ChargingProfilesLimit }
+  | { kind: 'skip' }
+  | { kind: 'track' }
+
+interface NormalizedChargingSchedule {
+  chargingSchedulePeriod: ChargingSchedulePeriod[]
+  duration: number
+  startSchedule: Date
+}
+
+/**
+ * Normalizes a charging schedule before limit evaluation, mutating it in
+ * place: a missing `startSchedule` falls back to the connector transaction
+ * start, a non-`Date` value is converted, and a missing `duration` is
+ * extended to the maximum representable time.
+ * @param chargingSchedule - Schedule to normalize (mutated in place).
+ * @param connectorStatus - Connector status; supplies the transaction-start fallback.
+ * @param chargingProfileId - Profile identifier used in the log messages.
+ * @param logPrefix - Log prefix for the debug and warn paths.
+ * @returns The schedule with `startSchedule` and `duration` guaranteed set.
+ */
+const normalizeChargingSchedule = (
+  chargingSchedule: ChargingSchedule,
+  connectorStatus: ConnectorStatus | undefined,
+  chargingProfileId: string,
+  logPrefix: string
+): NormalizedChargingSchedule => {
+  if (chargingSchedule.startSchedule == null) {
+    logger.debug(
+      `${logPrefix} ${moduleName}.normalizeChargingSchedule: Charging profile id ${chargingProfileId} has no startSchedule defined. Trying to set it to the connector current transaction start date`
+    )
+    // OCPP specifies that if startSchedule is not defined, it should be relative to start of the connector transaction
+    chargingSchedule.startSchedule = connectorStatus?.transactionStart
+  }
+  if (!isDate(chargingSchedule.startSchedule)) {
+    logger.warn(
+      `${logPrefix} ${moduleName}.normalizeChargingSchedule: Charging profile id ${chargingProfileId} startSchedule property is not a Date instance. Trying to convert it to a Date instance`
+    )
+    chargingSchedule.startSchedule = convertToDate(chargingSchedule.startSchedule) ?? new Date()
+  }
+  const startSchedule = chargingSchedule.startSchedule
+  if (chargingSchedule.duration == null) {
+    logger.debug(
+      `${logPrefix} ${moduleName}.normalizeChargingSchedule: Charging profile id ${chargingProfileId} has no duration defined and will be set to the maximum time allowed`
+    )
+    // OCPP specifies that if duration is not defined, it should be infinite
+    chargingSchedule.duration = differenceInSeconds(maxTime, startSchedule)
+  }
+  return {
+    chargingSchedulePeriod: chargingSchedule.chargingSchedulePeriod,
+    duration: chargingSchedule.duration,
+    startSchedule,
+  }
+}
+
+/**
+ * Resolves the power limit of a charging profile whose schedule is within the
+ * current interval. Sorts the schedule periods when needed, rejects a profile
+ * whose first period does not start at 0, and searches the periods for the
+ * limit in effect at the reference date.
+ * @param chargingProfile - Profile within the current interval.
+ * @param normalizedSchedule - Its normalized schedule.
+ * @param chargingProfileId - Profile identifier used in the log messages.
+ * @param currentDate - Reference clock reading.
+ * @param previousActiveChargingProfile - Previously tracked profile; attributes the limit when the search lands past the first period.
+ * @param logPrefix - Log prefix for the debug, warn, and error paths.
+ * @returns `'limit'` with the resolved limit, `'skip'` when the first period is misaligned, or `'track'` when the schedule carries no periods.
+ */
+const evaluateActiveChargingProfile = (
+  chargingProfile: ChargingProfile,
+  normalizedSchedule: NormalizedChargingSchedule,
+  chargingProfileId: string,
+  currentDate: Date,
+  previousActiveChargingProfile: ChargingProfile | undefined,
+  logPrefix: string
+): ActiveChargingProfileEvaluation => {
+  const chargingSchedulePeriods = normalizedSchedule.chargingSchedulePeriod
+  if (!isNotEmptyArray<ChargingSchedulePeriod>(chargingSchedulePeriods)) {
+    return { kind: 'track' }
+  }
+  const chargingSchedulePeriodCompareFn = (
+    a: ChargingSchedulePeriod,
+    b: ChargingSchedulePeriod
+  ): number => a.startPeriod - b.startPeriod
+  if (
+    !isArraySorted<ChargingSchedulePeriod>(
+      chargingSchedulePeriods,
+      chargingSchedulePeriodCompareFn
+    )
+  ) {
+    logger.warn(
+      `${logPrefix} ${moduleName}.evaluateActiveChargingProfile: Charging profile id ${chargingProfileId} schedule periods are not sorted by start period`
+    )
+    chargingSchedulePeriods.sort(chargingSchedulePeriodCompareFn)
+  }
+  if (chargingSchedulePeriods[0].startPeriod !== 0) {
+    logger.error(
+      `${logPrefix} ${moduleName}.evaluateActiveChargingProfile: Charging profile id ${chargingProfileId} first schedule period start period ${chargingSchedulePeriods[0].startPeriod.toString()} is not equal to 0`
+    )
+    return { kind: 'skip' }
+  }
+  if (chargingSchedulePeriods.length === 1) {
+    const chargingProfilesLimit: ChargingProfilesLimit = {
+      chargingProfile,
+      limit: chargingSchedulePeriods[0].limit,
+    }
+    logger.debug(
+      `${logPrefix} ${moduleName}.evaluateActiveChargingProfile: Charging profiles limit found: %j`,
+      chargingProfilesLimit
+    )
+    return { kind: 'limit', limit: chargingProfilesLimit }
+  }
+  // Search for the right schedule period
+  let previousChargingSchedulePeriod: ChargingSchedulePeriod | undefined
+  for (const [index, chargingSchedulePeriod] of chargingSchedulePeriods.entries()) {
+    // Find the right schedule period
+    if (
+      isAfter(
+        addSeconds(normalizedSchedule.startSchedule, chargingSchedulePeriod.startPeriod),
+        currentDate
+      )
+    ) {
+      // Found the schedule period: previous is the correct one
+      const chargingProfilesLimit: ChargingProfilesLimit = {
+        chargingProfile: previousActiveChargingProfile ?? chargingProfile,
+        limit: previousChargingSchedulePeriod?.limit ?? chargingSchedulePeriod.limit,
+      }
+      logger.debug(
+        `${logPrefix} ${moduleName}.evaluateActiveChargingProfile: Charging profiles limit found: %j`,
+        chargingProfilesLimit
+      )
+      return { kind: 'limit', limit: chargingProfilesLimit }
+    }
+    // Last period: last in array OR next period would exceed the charging profile duration.
+    if (
+      index === chargingSchedulePeriods.length - 1 ||
+      (index < chargingSchedulePeriods.length - 1 &&
+        differenceInSeconds(
+          addSeconds(
+            normalizedSchedule.startSchedule,
+            chargingSchedulePeriods[index + 1].startPeriod
+          ),
+          normalizedSchedule.startSchedule
+        ) > normalizedSchedule.duration)
+    ) {
+      const chargingProfilesLimit: ChargingProfilesLimit = {
+        chargingProfile,
+        limit: chargingSchedulePeriod.limit,
+      }
+      logger.debug(
+        `${logPrefix} ${moduleName}.evaluateActiveChargingProfile: Charging profiles limit found: %j`,
+        chargingProfilesLimit
+      )
+      return { kind: 'limit', limit: chargingProfilesLimit }
+    }
+    // Keep a reference to previous charging schedule period
+    previousChargingSchedulePeriod = chargingSchedulePeriod
+  }
+  return { kind: 'track' }
+}
+
 /**
  * Get the charging profiles limit for a connector
  * Charging profiles shall already be sorted by priorities
@@ -306,148 +468,56 @@ const getChargingProfilesLimit = (
   chargingProfiles: ChargingProfile[],
   connectorStatusOverride?: ConnectorStatus
 ): ChargingProfilesLimit | undefined => {
-  const debugLogMsg = `${chargingStation.logPrefix()} ${moduleName}.getChargingProfilesLimit: Charging profiles limit found: %j`
   const currentDate = new Date()
+  const logPrefix = chargingStation.logPrefix()
   const connectorStatus = connectorStatusOverride ?? chargingStation.getConnectorStatus(connectorId)
   let previousActiveChargingProfile: ChargingProfile | undefined
   for (const chargingProfile of chargingProfiles) {
     const chargingProfileId = getChargingProfileId(chargingProfile)
     const chargingSchedule = getSingleChargingSchedule(
       chargingProfile,
-      chargingStation.logPrefix(),
+      logPrefix,
       'getChargingProfilesLimit'
     )
     if (chargingSchedule == null) {
       continue
     }
-    if (chargingSchedule.startSchedule == null) {
-      logger.debug(
-        `${chargingStation.logPrefix()} ${moduleName}.getChargingProfilesLimit: Charging profile id ${chargingProfileId} has no startSchedule defined. Trying to set it to the connector current transaction start date`
-      )
-      // OCPP specifies that if startSchedule is not defined, it should be relative to start of the connector transaction
-      chargingSchedule.startSchedule = connectorStatus?.transactionStart
-    }
-    if (!isDate(chargingSchedule.startSchedule)) {
-      logger.warn(
-        `${chargingStation.logPrefix()} ${moduleName}.getChargingProfilesLimit: Charging profile id ${chargingProfileId} startSchedule property is not a Date instance. Trying to convert it to a Date instance`
-      )
-      chargingSchedule.startSchedule = convertToDate(chargingSchedule.startSchedule) ?? new Date()
-    }
-    if (chargingSchedule.duration == null) {
-      logger.debug(
-        `${chargingStation.logPrefix()} ${moduleName}.getChargingProfilesLimit: Charging profile id ${chargingProfileId} has no duration defined and will be set to the maximum time allowed`
-      )
-      // OCPP specifies that if duration is not defined, it should be infinite
-
-      chargingSchedule.duration = differenceInSeconds(maxTime, chargingSchedule.startSchedule)
-    }
-    if (
-      !prepareChargingProfileKind(
-        connectorStatus,
-        chargingProfile,
-        currentDate,
-        chargingStation.logPrefix()
-      )
-    ) {
+    const normalizedSchedule = normalizeChargingSchedule(
+      chargingSchedule,
+      connectorStatus,
+      chargingProfileId,
+      logPrefix
+    )
+    if (!prepareChargingProfileKind(connectorStatus, chargingProfile, currentDate, logPrefix)) {
       continue
     }
-    if (!canProceedChargingProfile(chargingProfile, currentDate, chargingStation.logPrefix())) {
+    if (!canProceedChargingProfile(chargingProfile, currentDate, logPrefix)) {
       continue
     }
     if (
-      isWithinInterval(currentDate, {
-        end: addSeconds(chargingSchedule.startSchedule, chargingSchedule.duration),
-
-        start: chargingSchedule.startSchedule,
+      !isWithinInterval(currentDate, {
+        end: addSeconds(normalizedSchedule.startSchedule, normalizedSchedule.duration),
+        start: normalizedSchedule.startSchedule,
       })
     ) {
-      if (isNotEmptyArray<ChargingSchedulePeriod>(chargingSchedule.chargingSchedulePeriod)) {
-        const chargingSchedulePeriodCompareFn = (
-          a: ChargingSchedulePeriod,
-          b: ChargingSchedulePeriod
-        ): number => a.startPeriod - b.startPeriod
-        if (
-          !isArraySorted<ChargingSchedulePeriod>(
-            chargingSchedule.chargingSchedulePeriod,
-            chargingSchedulePeriodCompareFn
-          )
-        ) {
-          logger.warn(
-            `${chargingStation.logPrefix()} ${moduleName}.getChargingProfilesLimit: Charging profile id ${chargingProfileId} schedule periods are not sorted by start period`
-          )
-
-          chargingSchedule.chargingSchedulePeriod.sort(chargingSchedulePeriodCompareFn)
-        }
-
-        if (chargingSchedule.chargingSchedulePeriod[0].startPeriod !== 0) {
-          logger.error(
-            `${chargingStation.logPrefix()} ${moduleName}.getChargingProfilesLimit: Charging profile id ${chargingProfileId} first schedule period start period ${chargingSchedule.chargingSchedulePeriod[0].startPeriod.toString()} is not equal to 0`
-          )
-          continue
-        }
-
-        if (chargingSchedule.chargingSchedulePeriod.length === 1) {
-          const chargingProfilesLimit: ChargingProfilesLimit = {
-            chargingProfile,
-
-            limit: chargingSchedule.chargingSchedulePeriod[0].limit,
-          }
-          logger.debug(debugLogMsg, chargingProfilesLimit)
-          return chargingProfilesLimit
-        }
-        let previousChargingSchedulePeriod: ChargingSchedulePeriod | undefined
-        // Search for the right schedule period
-        for (const [
-          index,
-          chargingSchedulePeriod,
-        ] of chargingSchedule.chargingSchedulePeriod.entries()) {
-          // Find the right schedule period
-          if (
-            isAfter(
-              addSeconds(chargingSchedule.startSchedule, chargingSchedulePeriod.startPeriod),
-              currentDate
-            )
-          ) {
-            // Found the schedule period: previous is the correct one
-            const chargingProfilesLimit: ChargingProfilesLimit = {
-              chargingProfile: previousActiveChargingProfile ?? chargingProfile,
-
-              limit: previousChargingSchedulePeriod?.limit ?? chargingSchedulePeriod.limit,
-            }
-            logger.debug(debugLogMsg, chargingProfilesLimit)
-            return chargingProfilesLimit
-          }
-          // Last period: last in array OR next period would exceed the
-          // charging profile duration.
-          if (
-            index === chargingSchedule.chargingSchedulePeriod.length - 1 ||
-            (index < chargingSchedule.chargingSchedulePeriod.length - 1 &&
-              differenceInSeconds(
-                addSeconds(
-                  chargingSchedule.startSchedule,
-
-                  chargingSchedule.chargingSchedulePeriod[index + 1].startPeriod
-                ),
-
-                chargingSchedule.startSchedule
-              ) > chargingSchedule.duration)
-          ) {
-            const chargingProfilesLimit: ChargingProfilesLimit = {
-              chargingProfile,
-
-              limit: chargingSchedulePeriod.limit,
-            }
-            logger.debug(debugLogMsg, chargingProfilesLimit)
-            return chargingProfilesLimit
-          }
-          // Keep a reference to previous charging schedule period
-
-          previousChargingSchedulePeriod = chargingSchedulePeriod
-        }
-      }
-      // Keep a reference to previous active charging profile
-      previousActiveChargingProfile = chargingProfile
+      continue
     }
+    const evaluation = evaluateActiveChargingProfile(
+      chargingProfile,
+      normalizedSchedule,
+      chargingProfileId,
+      currentDate,
+      previousActiveChargingProfile,
+      logPrefix
+    )
+    if (evaluation.kind === 'limit') {
+      return evaluation.limit
+    }
+    if (evaluation.kind === 'skip') {
+      continue
+    }
+    // Keep a reference to previous active charging profile
+    previousActiveChargingProfile = chargingProfile
   }
 }
 
