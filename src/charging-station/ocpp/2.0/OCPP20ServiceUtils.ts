@@ -655,6 +655,14 @@ interface ClockAlignedMeterValuesSendState {
   triggerReserved?: boolean
 }
 
+interface ClockAlignedRequestResponseState {
+  confirmedRejected: boolean
+  received: boolean
+  sent: boolean
+  transportErrorAmbiguous: boolean
+  transportErrorClassified: boolean
+}
+
 interface EndedTransactionEventPredecessors {
   readonly dependencies: readonly TransactionMeterValueDependency[]
   readonly onPersisted?: (queuedEvent: QueuedTransactionEvent) => void
@@ -3881,19 +3889,16 @@ export class OCPP20ServiceUtils {
       while (sendState.pending != null) {
         const pending = sendState.pending
         delete sendState.pending
-        const registrationAllowsSend =
-          chargingStation.inAcceptedState() ||
-          (pending.triggerMessage === true && chargingStation.inPendingState())
         if (
           !chargingStation.isWebSocketConnectionOpened() ||
-          !registrationAllowsSend ||
+          !OCPP20ServiceUtils.registrationAllowsClockAlignedSend(chargingStation, pending) ||
           OCPP20ServiceUtils.isChargingStationStopping(chargingStation)
         ) {
           settlePendingClockAlignedRequest(chargingStation, sendState, pending, true)
           break
         }
         sendState.inFlightRequiresExactDelivery = clockAlignedRequestRequiresExactDelivery(pending)
-        const responseState = {
+        const responseState: ClockAlignedRequestResponseState = {
           confirmedRejected: false,
           received: false,
           sent: false,
@@ -3902,51 +3907,23 @@ export class OCPP20ServiceUtils {
         }
         const lifecycleAbortSignal = chargingStation.lifecycleAbortSignal
         try {
-          await chargingStation.ocppRequestService.requestHandler<
-            OCPP20MeterValuesRequest,
-            OCPP20MeterValuesResponse
-          >(chargingStation, OCPP20RequestCommand.METER_VALUES, pending.request, {
-            onError: (_error, isCallError) => {
-              if (isCallError) responseState.confirmedRejected = true
-            },
-            onMessageSent: () => {
-              responseState.sent = true
-            },
-            onResponseReceived: () => {
-              responseState.received = true
-            },
-            onTransportError: (_error, deliveryAmbiguous) => {
-              responseState.transportErrorAmbiguous ||= deliveryAmbiguous
-              responseState.transportErrorClassified = true
-            },
-            responseTimeoutMs: pending.responseTimeoutMs,
-            skipBufferingOnError: true,
-            throwError: true,
-            triggerMessage: pending.triggerMessage,
-          })
-          settlePendingClockAlignedRequest(chargingStation, sendState, pending, false)
+          await OCPP20ServiceUtils.sendClockAlignedPendingMeterValuesRequest(
+            chargingStation,
+            sendState,
+            pending,
+            responseState
+          )
         } catch (error: unknown) {
           const hasLaterPending = stationStates.get(evseId)?.pending != null
-          const unclassifiedCancellation =
-            !responseState.transportErrorClassified &&
-            (lifecycleAbortSignal.aborted ||
-              !chargingStation.isWebSocketConnectionOpened() ||
-              OCPP20ServiceUtils.isChargingStationStopping(chargingStation)) &&
-            !responseState.confirmedRejected
-          const definitelyNotDelivered =
-            !responseState.received &&
-            !unclassifiedCancellation &&
-            (responseState.confirmedRejected ||
-              (!responseState.sent && !responseState.transportErrorAmbiguous))
-          if (definitelyNotDelivered) {
-            if (hasLaterPending) {
-              restorePending(pending)
-            } else {
-              settlePendingClockAlignedRequest(chargingStation, sendState, pending, true)
-            }
-          } else {
-            settlePendingClockAlignedRequest(chargingStation, sendState, pending, false)
-          }
+          OCPP20ServiceUtils.handleClockAlignedSendFailure(
+            chargingStation,
+            sendState,
+            pending,
+            responseState,
+            lifecycleAbortSignal,
+            restorePending,
+            hasLaterPending
+          )
           logger.error(
             `${chargingStation.logPrefix()} ${moduleName}.sendClockAlignedMeterValuesRequest: Error sending clock-aligned '${OCPP20RequestCommand.METER_VALUES}':`,
             error
@@ -5319,6 +5296,37 @@ export class OCPP20ServiceUtils {
     return representedEnergyWh
   }
 
+  private static handleClockAlignedSendFailure (
+    chargingStation: ChargingStation,
+    sendState: ClockAlignedMeterValuesSendState,
+    pending: PendingClockAlignedMeterValuesRequest,
+    responseState: ClockAlignedRequestResponseState,
+    lifecycleAbortSignal: AbortSignal,
+    restorePending: (failed: PendingClockAlignedMeterValuesRequest) => void,
+    hasLaterPending: boolean
+  ): void {
+    const unclassifiedCancellation =
+      !responseState.transportErrorClassified &&
+      (lifecycleAbortSignal.aborted ||
+        !chargingStation.isWebSocketConnectionOpened() ||
+        OCPP20ServiceUtils.isChargingStationStopping(chargingStation)) &&
+      !responseState.confirmedRejected
+    const definitelyNotDelivered =
+      !responseState.received &&
+      !unclassifiedCancellation &&
+      (responseState.confirmedRejected ||
+        (!responseState.sent && !responseState.transportErrorAmbiguous))
+    if (definitelyNotDelivered) {
+      if (hasLaterPending) {
+        restorePending(pending)
+      } else {
+        settlePendingClockAlignedRequest(chargingStation, sendState, pending, true)
+      }
+    } else {
+      settlePendingClockAlignedRequest(chargingStation, sendState, pending, false)
+    }
+  }
+
   private static incrementPendingTransactionEventDelivery (
     connectorStatus: ConnectorStatus,
     transactionId: string
@@ -5608,6 +5616,16 @@ export class OCPP20ServiceUtils {
       resetConnectorStatus(connectorStatus)
       chargingStation.destroyCoherentSession(transactionId)
     }
+  }
+
+  private static registrationAllowsClockAlignedSend (
+    chargingStation: ChargingStation,
+    pending: PendingClockAlignedMeterValuesRequest
+  ): boolean {
+    return (
+      chargingStation.inAcceptedState() ||
+      (pending.triggerMessage === true && chargingStation.inPendingState())
+    )
   }
 
   private static resetConnectorStatusIfTransactionOwnershipHolds (
@@ -6161,6 +6179,37 @@ export class OCPP20ServiceUtils {
         OCPP20RequestCommand.TRANSACTION_EVENT
       )
     )
+  }
+
+  private static async sendClockAlignedPendingMeterValuesRequest (
+    chargingStation: ChargingStation,
+    sendState: ClockAlignedMeterValuesSendState,
+    pending: PendingClockAlignedMeterValuesRequest,
+    responseState: ClockAlignedRequestResponseState
+  ): Promise<void> {
+    await chargingStation.ocppRequestService.requestHandler<
+      OCPP20MeterValuesRequest,
+      OCPP20MeterValuesResponse
+    >(chargingStation, OCPP20RequestCommand.METER_VALUES, pending.request, {
+      onError: (_error, isCallError) => {
+        if (isCallError) responseState.confirmedRejected = true
+      },
+      onMessageSent: () => {
+        responseState.sent = true
+      },
+      onResponseReceived: () => {
+        responseState.received = true
+      },
+      onTransportError: (_error, deliveryAmbiguous) => {
+        responseState.transportErrorAmbiguous ||= deliveryAmbiguous
+        responseState.transportErrorClassified = true
+      },
+      responseTimeoutMs: pending.responseTimeoutMs,
+      skipBufferingOnError: true,
+      throwError: true,
+      triggerMessage: pending.triggerMessage,
+    })
+    settlePendingClockAlignedRequest(chargingStation, sendState, pending, false)
   }
 
   /**
