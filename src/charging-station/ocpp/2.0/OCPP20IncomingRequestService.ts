@@ -43,6 +43,7 @@ import {
   OCPP20ChargingProfilePurposeEnumType,
   type OCPP20ChargingProfileType,
   OCPP20ChargingRateUnitEnumType,
+  type OCPP20ChargingSchedulePeriodType,
   type OCPP20ChargingScheduleType,
   type OCPP20ClearCacheResponse,
   OCPP20ComponentName,
@@ -5575,6 +5576,32 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       `${chargingStation.logPrefix()} ${moduleName}.validateChargingSchedule: Validating schedule ${scheduleIndex.toString()} (ID: ${schedule.id.toString()}) in profile ${chargingProfile.id.toString()}`
     )
 
+    if (!this.validateChargingScheduleFields(chargingStation, schedule, chargingProfile)) {
+      return false
+    }
+
+    if (!this.validateChargingSchedulePeriods(chargingStation, schedule)) {
+      return false
+    }
+
+    logger.debug(
+      `${chargingStation.logPrefix()} ${moduleName}.validateChargingSchedule: Schedule ${scheduleIndex.toString()} validation passed`
+    )
+    return true
+  }
+
+  /**
+   * Validates charging schedule fields
+   * @param chargingStation - The charging station instance
+   * @param schedule - The charging schedule to validate
+   * @param chargingProfile - The parent charging profile
+   * @returns `true` if schedule fields are valid, `false` otherwise
+   */
+  private validateChargingScheduleFields (
+    chargingStation: ChargingStation,
+    schedule: OCPP20ChargingScheduleType,
+    chargingProfile: OCPP20ChargingProfileType
+  ): boolean {
     if (schedule.id <= 0) {
       logger.warn(
         `${chargingStation.logPrefix()} ${moduleName}.validateChargingSchedule: Invalid schedule ID ${schedule.id.toString()}, must be positive`
@@ -5628,6 +5655,55 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       return false
     }
 
+    return true
+  }
+
+  /**
+   * Validates charging schedule period phase configuration
+   * @param chargingStation - The charging station instance
+   * @param period - The charging schedule period to validate
+   * @param periodIndex - Index of the period in the schedule's period array
+   * @returns `true` if phase configuration is valid, `false` otherwise
+   */
+  private validateChargingSchedulePeriodPhases (
+    chargingStation: ChargingStation,
+    period: OCPP20ChargingSchedulePeriodType,
+    periodIndex: number
+  ): boolean {
+    if (period.numberPhases == null) {
+      return true
+    }
+
+    if (period.numberPhases < 1 || period.numberPhases > 3) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.validateChargingSchedule: Period ${periodIndex.toString()} number of phases must be 1-3`
+      )
+      return false
+    }
+
+    if (
+      period.phaseToUse != null &&
+      (period.phaseToUse < 1 || period.phaseToUse > period.numberPhases)
+    ) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.validateChargingSchedule: Period ${periodIndex.toString()} phaseToUse must be between 1 and numberPhases`
+      )
+      return false
+    }
+
+    return true
+  }
+
+  /**
+   * Validates charging schedule periods
+   * @param chargingStation - The charging station instance
+   * @param schedule - The charging schedule to validate
+   * @returns `true` if all periods are valid, `false` otherwise
+   */
+  private validateChargingSchedulePeriods (
+    chargingStation: ChargingStation,
+    schedule: OCPP20ChargingScheduleType
+  ): boolean {
     let previousStartPeriod = -1
     for (const [periodIndex, period] of schedule.chargingSchedulePeriod.entries()) {
       if (period.startPeriod < 0) {
@@ -5659,29 +5735,11 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
         return false
       }
 
-      if (period.numberPhases != null) {
-        if (period.numberPhases < 1 || period.numberPhases > 3) {
-          logger.warn(
-            `${chargingStation.logPrefix()} ${moduleName}.validateChargingSchedule: Period ${periodIndex.toString()} number of phases must be 1-3`
-          )
-          return false
-        }
-
-        if (
-          period.phaseToUse != null &&
-          (period.phaseToUse < 1 || period.phaseToUse > period.numberPhases)
-        ) {
-          logger.warn(
-            `${chargingStation.logPrefix()} ${moduleName}.validateChargingSchedule: Period ${periodIndex.toString()} phaseToUse must be between 1 and numberPhases`
-          )
-          return false
-        }
+      if (!this.validateChargingSchedulePeriodPhases(chargingStation, period, periodIndex)) {
+        return false
       }
     }
 
-    logger.debug(
-      `${chargingStation.logPrefix()} ${moduleName}.validateChargingSchedule: Schedule ${scheduleIndex.toString()} validation passed`
-    )
     return true
   }
 
