@@ -27,6 +27,7 @@ import {
   MapStringifyFormat,
   ProcedureName,
   type SimulatorState,
+  type StationTemplateUrl,
   type Statistics,
   type StorageConfiguration,
   type TemplateStatistics,
@@ -328,39 +329,45 @@ export class Bootstrap extends EventEmitter implements IBootstrap {
     return this.stopPromise
   }
 
+  private async addChargingStationsFromTemplate (
+    stationTemplateUrl: StationTemplateUrl
+  ): Promise<void> {
+    const nbStations = stationTemplateUrl.numberOfStations
+    const sequentialAdd =
+      (Configuration.getConfigurationSection<WorkerConfiguration>(ConfigurationSection.worker)
+        .elementAddDelay ?? 0) > 0
+    if (sequentialAdd) {
+      for (let index = 1; index <= nbStations; index++) {
+        try {
+          await this.addChargingStation(index, stationTemplateUrl.file) // NOSONAR -- sequential by design
+        } catch (error) {
+          logger.error(
+            `${this.logPrefix()} ${moduleName}.addChargingStationsFromTemplate: Error at starting charging station with template file ${stationTemplateUrl.file}:`,
+            error
+          )
+        }
+      }
+    } else {
+      const results = await /* NOSONAR -- sequential by design */ Promise.allSettled(
+        Array.from({ length: nbStations }, (_, i) =>
+          this.addChargingStation(i + 1, stationTemplateUrl.file)
+        )
+      )
+      for (const result of results) {
+        if (result.status === 'rejected') {
+          logger.error(
+            `${this.logPrefix()} ${moduleName}.addChargingStationsFromTemplate: Error at starting charging station with template file ${stationTemplateUrl.file}:`,
+            result.reason
+          )
+        }
+      }
+    }
+  }
+
   private async addConfiguredChargingStations (): Promise<void> {
     // Start ChargingStation object instance in worker thread
     for (const stationTemplateUrl of Configuration.getStationTemplateUrls() ?? []) {
-      const nbStations = stationTemplateUrl.numberOfStations
-      const sequentialAdd =
-        (Configuration.getConfigurationSection<WorkerConfiguration>(ConfigurationSection.worker)
-          .elementAddDelay ?? 0) > 0
-      if (sequentialAdd) {
-        for (let index = 1; index <= nbStations; index++) {
-          try {
-            await this.addChargingStation(index, stationTemplateUrl.file) // NOSONAR -- sequential by design
-          } catch (error) {
-            logger.error(
-              `${this.logPrefix()} ${moduleName}.addConfiguredChargingStations: Error at starting charging station with template file ${stationTemplateUrl.file}:`,
-              error
-            )
-          }
-        }
-      } else {
-        const results = await /* NOSONAR -- sequential by design */ Promise.allSettled(
-          Array.from({ length: nbStations }, (_, i) =>
-            this.addChargingStation(i + 1, stationTemplateUrl.file)
-          )
-        )
-        for (const result of results) {
-          if (result.status === 'rejected') {
-            logger.error(
-              `${this.logPrefix()} ${moduleName}.addConfiguredChargingStations: Error at starting charging station with template file ${stationTemplateUrl.file}:`,
-              result.reason
-            )
-          }
-        }
-      }
+      await this.addChargingStationsFromTemplate(stationTemplateUrl)
     }
   }
 
