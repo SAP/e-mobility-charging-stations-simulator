@@ -5582,23 +5582,6 @@ export class OCPP20ServiceUtils {
     return true
   }
 
-  private static resetConnectorStatusIfTransactionOwnershipHolds (
-    chargingStation: ChargingStation,
-    connectorStatus: ConnectorStatus,
-    txId: number | string | undefined
-  ): void {
-    const currentTransactionId = connectorStatus.transactionId?.toString()
-    const currentPostTransactionDelayId = connectorStatus.postTransactionDelayTransactionId
-    if (
-      (currentTransactionId == null || currentTransactionId === txId?.toString()) &&
-      (currentPostTransactionDelayId == null || currentPostTransactionDelayId === txId)
-    ) {
-      resetConnectorStatus(connectorStatus)
-      connectorStatus.locked = false
-      OCPP20ServiceUtils.setConnectorStatusFromAvailability(chargingStation, connectorStatus)
-    }
-  }
-
   private static recoverFailedTransactionStart (
     chargingStation: ChargingStation,
     connectorId: number,
@@ -5624,6 +5607,23 @@ export class OCPP20ServiceUtils {
       // leak identity or sequence state into the next transaction attempt.
       resetConnectorStatus(connectorStatus)
       chargingStation.destroyCoherentSession(transactionId)
+    }
+  }
+
+  private static resetConnectorStatusIfTransactionOwnershipHolds (
+    chargingStation: ChargingStation,
+    connectorStatus: ConnectorStatus,
+    txId: number | string | undefined
+  ): void {
+    const currentTransactionId = connectorStatus.transactionId?.toString()
+    const currentPostTransactionDelayId = connectorStatus.postTransactionDelayTransactionId
+    if (
+      (currentTransactionId == null || currentTransactionId === txId?.toString()) &&
+      (currentPostTransactionDelayId == null || currentPostTransactionDelayId === txId)
+    ) {
+      resetConnectorStatus(connectorStatus)
+      connectorStatus.locked = false
+      OCPP20ServiceUtils.setConnectorStatusFromAvailability(chargingStation, connectorStatus)
     }
   }
 
