@@ -9,6 +9,7 @@ import {
 } from '../../../charging-station/index.js'
 import {
   ChargingStationEvents,
+  type ConnectorStatus,
   ConnectorStatusEnum,
   GenericStatus,
   type JsonType,
@@ -22,6 +23,7 @@ import {
   type OCPP20Get15118EVCertificateResponse,
   type OCPP20GetCertificateStatusResponse,
   type OCPP20HeartbeatResponse,
+  type OCPP20IdTokenInfoType,
   type OCPP20IncomingRequestCommand,
   type OCPP20LogStatusNotificationResponse,
   type OCPP20MeterValuesResponse,
@@ -48,6 +50,18 @@ import { createPayloadValidatorMap, isRequestCommandSupported } from '../OCPPSer
 import { OCPP20IncomingRequestService } from './OCPP20IncomingRequestService.js'
 import { isTransactionEnding, OCPP20ServiceUtils } from './OCPP20ServiceUtils.js'
 const moduleName = 'OCPP20ResponseService'
+
+/**
+ * Connector and transaction state resolved once from the TransactionEvent
+ * response, shared by the eventType handlers and the idTokenInfo handler.
+ */
+interface TransactionEventResponseState {
+  connectorId: number | undefined
+  connectorStatus: ConnectorStatus | undefined
+  evseId: number | undefined
+  replayedTransactionEvent: boolean
+  transactionEnding: boolean
+}
 
 /**
  * OCPP 2.0.1 Response Service - handles and processes all outgoing request responses
@@ -415,114 +429,29 @@ export class OCPP20ResponseService extends OCPPResponseService {
       connectorStatus != null && (isTransactionEnding(connectorStatus) || endedTransactionQueued)
     const replayedTransactionEvent =
       OCPP20ServiceUtils.isReplayedTransactionEventRequest(requestPayload)
-
+    const responseState: TransactionEventResponseState = {
+      connectorId,
+      connectorStatus,
+      evseId,
+      replayedTransactionEvent,
+      transactionEnding,
+    }
     switch (requestPayload.eventType) {
-      case OCPP20TransactionEventEnumType.Ended: {
-        let replayedHeadDequeued = false
-        if (replayedTransactionEvent) {
-          if (connectorStatus?.transactionEventQueue?.[0]?.request !== requestPayload) break
-          shiftBoundedTransactionEvent(connectorStatus)
-          replayedHeadDequeued = true
-        }
-        if (connectorId != null && connectorStatus != null) {
-          const transactionFinalized = await OCPP20ServiceUtils.cleanupEndedTransaction(
-            chargingStation,
-            connectorId,
-            connectorStatus,
-            evseId,
-            requestPayload.transactionInfo.transactionId
-          )
-          if (replayedHeadDequeued && !transactionFinalized) {
-            chargingStation.saveTransactionEventQueues()
-          }
-          logger.info(
-            `${chargingStation.logPrefix()} ${moduleName}.handleResponseTransactionEvent: Transaction ${requestPayload.transactionInfo.transactionId} ENDED on connector ${connectorId.toString()}`
-          )
-        } else {
-          // connectorId is unknown (e.g. connector state already reset before
-          // the CSMS response arrived). Destroy any lingering coherent session
-          // so the Map does not leak entries — symmetric with the OCPP 1.6
-          // defensive destroy in handleResponseStopTransaction.
-          logger.warn(
-            `${chargingStation.logPrefix()} ${moduleName}.handleResponseTransactionEvent: Ending transaction ${requestPayload.transactionInfo.transactionId} on unknown connector — connector state already reset`
-          )
-          chargingStation.destroyCoherentSession(requestPayload.transactionInfo.transactionId)
-        }
+      case OCPP20TransactionEventEnumType.Ended:
+        await this.handleResponseTransactionEventEnded(
+          chargingStation,
+          requestPayload,
+          responseState
+        )
         break
-      }
-      case OCPP20TransactionEventEnumType.Started: {
-        const ownsRestoredQueuedStart =
-          connectorStatus?.transactionRestored === true &&
-          connectorStatus.transactionStarted !== true &&
-          connectorStatus.transactionEventQueue?.[0]?.request === requestPayload
-        const ownsActiveStart =
-          connectorStatus?.transactionId?.toString() ===
-            requestPayload.transactionInfo.transactionId &&
-          (connectorStatus.transactionStarting === true ||
-            connectorStatus.transactionPending === true ||
-            ownsRestoredQueuedStart)
-        if (ownsActiveStart && !transactionEnding) {
-          connectorStatus.transactionStarted = true
-          connectorStatus.transactionPending = false
-          connectorStatus.transactionStarting = false
-          connectorStatus.transactionIdTag ??= requestPayload.idToken?.idToken
-          connectorStatus.transactionStart ??= new Date()
-          connectorStatus.transactionEnergyActiveImportRegisterValue ??= 0
-          const isIdTokenAccepted =
-            payload.idTokenInfo == null ||
-            payload.idTokenInfo.status === OCPP20AuthorizationStatusEnumType.Accepted ||
-            chargingStation.stationInfo?.forceTransactionOnInvalidIdToken === true
-          if (isIdTokenAccepted) {
-            connectorStatus.locked = true
-          }
-          if (connectorId != null && isIdTokenAccepted) {
-            sendAndSetConnectorStatus(
-              chargingStation,
-              {
-                connectorId,
-                connectorStatus: ConnectorStatusEnum.Occupied,
-                ...(evseId != null && { evseId }),
-              },
-              {
-                expectedTransactionId: requestPayload.transactionInfo.transactionId,
-                send: true,
-              }
-            ).catch((error: unknown) => {
-              logger.error(
-                `${chargingStation.logPrefix()} ${moduleName}.handleResponseTransactionEvent: Error sending StatusNotification(Occupied):`,
-                error
-              )
-            })
-            if (connectorStatus.transactionRestored !== true) {
-              const txUpdatedInterval = OCPP20ServiceUtils.getTxUpdatedInterval(chargingStation)
-              OCPP20ServiceUtils.startUpdatedMeterValues(
-                chargingStation,
-                connectorId,
-                txUpdatedInterval,
-                evseId
-              )
-              const txEndedInterval = OCPP20ServiceUtils.getTxEndedInterval(chargingStation)
-              OCPP20ServiceUtils.startEndedMeterValues(
-                chargingStation,
-                connectorId,
-                txEndedInterval,
-                evseId
-              )
-              // Create coherent MeterValues session after transactionId is known.
-              // Restored transactions are reconciled once after replay finishes.
-              chargingStation.createCoherentSession(
-                requestPayload.transactionInfo.transactionId,
-                connectorId,
-                evseId
-              )
-            }
-          }
-          logger.info(
-            `${chargingStation.logPrefix()} ${moduleName}.handleResponseTransactionEvent: Transaction ${requestPayload.transactionInfo.transactionId} STARTED on connector ${String(connectorId)}`
-          )
-        }
+      case OCPP20TransactionEventEnumType.Started:
+        this.handleResponseTransactionEventStarted(
+          chargingStation,
+          payload,
+          requestPayload,
+          responseState
+        )
         break
-      }
     }
     if (payload.totalCost != null) {
       logger.info(
@@ -535,70 +464,229 @@ export class OCPP20ResponseService extends OCPPResponseService {
       )
     }
     if (payload.idTokenInfo != null) {
-      logger.info(
-        `${chargingStation.logPrefix()} ${moduleName}.handleResponseTransactionEvent: IdToken info status: ${payload.idTokenInfo.status}`
-      )
-      // E05.FR.09/FR.10 + E06.FR.04: Deauthorize when idToken not Accepted by CSMS.
-      // Override gate documented on `ChargingStationTemplate.forceTransactionOnInvalidIdToken`.
-      const forceTransactionOnInvalidIdToken =
-        chargingStation.stationInfo?.forceTransactionOnInvalidIdToken === true
-      const overrideRejection =
-        forceTransactionOnInvalidIdToken &&
-        requestPayload.eventType === OCPP20TransactionEventEnumType.Started
-      if (
-        payload.idTokenInfo.status !== OCPP20AuthorizationStatusEnumType.Accepted &&
-        !overrideRejection &&
-        !transactionEnding
-      ) {
-        logger.warn(
-          `${chargingStation.logPrefix()} ${moduleName}.handleResponseTransactionEvent: IdToken authorization rejected with status '${payload.idTokenInfo.status}', de-authorizing transaction per E05.FR.09/E05.FR.10/E06.FR.04`
-        )
-        const txConnectorId = chargingStation.getConnectorIdByTransactionId(
-          requestPayload.transactionInfo.transactionId
-        )
-        const txEvseId = chargingStation.getEvseIdByTransactionId(
-          requestPayload.transactionInfo.transactionId
-        )
-        if (txConnectorId != null && txEvseId != null) {
-          OCPP20ServiceUtils.requestDeauthorizeTransaction(
-            chargingStation,
-            txConnectorId,
-            txEvseId
-          ).catch((error: unknown) => {
-            logger.error(
-              `${chargingStation.logPrefix()} ${moduleName}.handleResponseTransactionEvent: Error de-authorizing transaction ${requestPayload.transactionInfo.transactionId} on connector ${txConnectorId.toString()}:`,
-              error
-            )
-          })
-        } else {
-          logger.warn(
-            `${chargingStation.logPrefix()} ${moduleName}.handleResponseTransactionEvent: Could not find connector for transaction ${requestPayload.transactionInfo.transactionId}, cannot de-authorize`
-          )
-        }
-      } else if (
-        payload.idTokenInfo.status !== OCPP20AuthorizationStatusEnumType.Accepted &&
+      this.handleResponseTransactionEventIdTokenInfo(
+        chargingStation,
+        requestPayload,
+        payload.idTokenInfo,
         transactionEnding
-      ) {
-        logger.info(
-          `${chargingStation.logPrefix()} ${moduleName}.handleResponseTransactionEvent: Transaction ${requestPayload.transactionInfo.transactionId} is already ending; skipping redundant de-authorization events`
-        )
-      } else if (overrideRejection) {
-        logger.warn(
-          `${chargingStation.logPrefix()} ${moduleName}.handleResponseTransactionEvent: Forcing transaction ${requestPayload.transactionInfo.transactionId} on eventType=Started despite idTokenInfo status '${payload.idTokenInfo.status}' per forceTransactionOnInvalidIdToken=true`
-        )
-      }
-      // C10.FR.01/04/05: Update auth cache with idTokenInfo from response
-      if (requestPayload.idToken != null) {
-        OCPP20ServiceUtils.updateAuthorizationCache(
-          chargingStation,
-          requestPayload.idToken,
-          payload.idTokenInfo
-        )
-      }
+      )
     }
     if (payload.updatedPersonalMessage != null) {
       logger.info(
         `${chargingStation.logPrefix()} ${moduleName}.handleResponseTransactionEvent: Updated personal message format: ${payload.updatedPersonalMessage.format}, content: ${payload.updatedPersonalMessage.content}`
+      )
+    }
+  }
+
+  /**
+   * Handles the Ended branch of a TransactionEvent response: dequeues a
+   * replayed head event, finalizes the transaction cleanup, or destroys a
+   * lingering coherent session when the connector is unknown.
+   * @param chargingStation - The charging station instance
+   * @param requestPayload - The original TransactionEvent request payload
+   * @param responseState - Connector and transaction state resolved from the response
+   */
+  private async handleResponseTransactionEventEnded (
+    chargingStation: ChargingStation,
+    requestPayload: OCPP20TransactionEventRequest,
+    responseState: TransactionEventResponseState
+  ): Promise<void> {
+    const { connectorId, connectorStatus, evseId, replayedTransactionEvent } = responseState
+    let replayedHeadDequeued = false
+    if (replayedTransactionEvent) {
+      if (connectorStatus?.transactionEventQueue?.[0]?.request !== requestPayload) return
+      shiftBoundedTransactionEvent(connectorStatus)
+      replayedHeadDequeued = true
+    }
+    if (connectorId != null && connectorStatus != null) {
+      const transactionFinalized = await OCPP20ServiceUtils.cleanupEndedTransaction(
+        chargingStation,
+        connectorId,
+        connectorStatus,
+        evseId,
+        requestPayload.transactionInfo.transactionId
+      )
+      if (replayedHeadDequeued && !transactionFinalized) {
+        chargingStation.saveTransactionEventQueues()
+      }
+      logger.info(
+        `${chargingStation.logPrefix()} ${moduleName}.handleResponseTransactionEventEnded: Transaction ${requestPayload.transactionInfo.transactionId} ENDED on connector ${connectorId.toString()}`
+      )
+    } else {
+      // connectorId is unknown (e.g. connector state already reset before
+      // the CSMS response arrived). Destroy any lingering coherent session
+      // so the Map does not leak entries — symmetric with the OCPP 1.6
+      // defensive destroy in handleResponseStopTransaction.
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.handleResponseTransactionEventEnded: Ending transaction ${requestPayload.transactionInfo.transactionId} on unknown connector — connector state already reset`
+      )
+      chargingStation.destroyCoherentSession(requestPayload.transactionInfo.transactionId)
+    }
+  }
+
+  /**
+   * Handles the idTokenInfo section of a TransactionEvent response: logs the
+   * authorization outcome, de-authorizes the transaction when the CSMS
+   * rejected the idToken (E05.FR.09/FR.10, E06.FR.04), and updates the
+   * authorization cache (C10.FR.01/04/05).
+   * @param chargingStation - The charging station instance
+   * @param requestPayload - The original TransactionEvent request payload
+   * @param idTokenInfo - The idTokenInfo section of the response payload
+   * @param transactionEnding - Whether the transaction is already ending
+   */
+  private handleResponseTransactionEventIdTokenInfo (
+    chargingStation: ChargingStation,
+    requestPayload: OCPP20TransactionEventRequest,
+    idTokenInfo: OCPP20IdTokenInfoType,
+    transactionEnding: boolean
+  ): void {
+    logger.info(
+      `${chargingStation.logPrefix()} ${moduleName}.handleResponseTransactionEventIdTokenInfo: IdToken info status: ${idTokenInfo.status}`
+    )
+    // E05.FR.09/FR.10 + E06.FR.04: Deauthorize when idToken not Accepted by CSMS.
+    // Override gate documented on `ChargingStationTemplate.forceTransactionOnInvalidIdToken`.
+    const forceTransactionOnInvalidIdToken =
+      chargingStation.stationInfo?.forceTransactionOnInvalidIdToken === true
+    const overrideRejection =
+      forceTransactionOnInvalidIdToken &&
+      requestPayload.eventType === OCPP20TransactionEventEnumType.Started
+    if (
+      idTokenInfo.status !== OCPP20AuthorizationStatusEnumType.Accepted &&
+      !overrideRejection &&
+      !transactionEnding
+    ) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.handleResponseTransactionEventIdTokenInfo: IdToken authorization rejected with status '${idTokenInfo.status}', de-authorizing transaction per E05.FR.09/E05.FR.10/E06.FR.04`
+      )
+      const txConnectorId = chargingStation.getConnectorIdByTransactionId(
+        requestPayload.transactionInfo.transactionId
+      )
+      const txEvseId = chargingStation.getEvseIdByTransactionId(
+        requestPayload.transactionInfo.transactionId
+      )
+      if (txConnectorId != null && txEvseId != null) {
+        OCPP20ServiceUtils.requestDeauthorizeTransaction(
+          chargingStation,
+          txConnectorId,
+          txEvseId
+        ).catch((error: unknown) => {
+          logger.error(
+            `${chargingStation.logPrefix()} ${moduleName}.handleResponseTransactionEventIdTokenInfo: Error de-authorizing transaction ${requestPayload.transactionInfo.transactionId} on connector ${txConnectorId.toString()}:`,
+            error
+          )
+        })
+      } else {
+        logger.warn(
+          `${chargingStation.logPrefix()} ${moduleName}.handleResponseTransactionEventIdTokenInfo: Could not find connector for transaction ${requestPayload.transactionInfo.transactionId}, cannot de-authorize`
+        )
+      }
+    } else if (
+      idTokenInfo.status !== OCPP20AuthorizationStatusEnumType.Accepted &&
+      transactionEnding
+    ) {
+      logger.info(
+        `${chargingStation.logPrefix()} ${moduleName}.handleResponseTransactionEventIdTokenInfo: Transaction ${requestPayload.transactionInfo.transactionId} is already ending; skipping redundant de-authorization events`
+      )
+    } else if (overrideRejection) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.handleResponseTransactionEventIdTokenInfo: Forcing transaction ${requestPayload.transactionInfo.transactionId} on eventType=Started despite idTokenInfo status '${idTokenInfo.status}' per forceTransactionOnInvalidIdToken=true`
+      )
+    }
+    // C10.FR.01/04/05: Update auth cache with idTokenInfo from response
+    if (requestPayload.idToken != null) {
+      OCPP20ServiceUtils.updateAuthorizationCache(
+        chargingStation,
+        requestPayload.idToken,
+        idTokenInfo
+      )
+    }
+  }
+
+  /**
+   * Handles the Started branch of a TransactionEvent response: marks the
+   * transaction started on the connector state when the response owns the
+   * active start, then locks the connector, starts the meter values sessions,
+   * and creates the coherent session.
+   * @param chargingStation - The charging station instance
+   * @param payload - The TransactionEvent response payload from CSMS
+   * @param requestPayload - The original TransactionEvent request payload
+   * @param responseState - Connector and transaction state resolved from the response
+   */
+  private handleResponseTransactionEventStarted (
+    chargingStation: ChargingStation,
+    payload: OCPP20TransactionEventResponse,
+    requestPayload: OCPP20TransactionEventRequest,
+    responseState: TransactionEventResponseState
+  ): void {
+    const { connectorId, connectorStatus, evseId, transactionEnding } = responseState
+    const ownsRestoredQueuedStart =
+      connectorStatus?.transactionRestored === true &&
+      connectorStatus.transactionStarted !== true &&
+      connectorStatus.transactionEventQueue?.[0]?.request === requestPayload
+    const ownsActiveStart =
+      connectorStatus?.transactionId?.toString() ===
+        requestPayload.transactionInfo.transactionId &&
+      (connectorStatus.transactionStarting === true ||
+        connectorStatus.transactionPending === true ||
+        ownsRestoredQueuedStart)
+    if (ownsActiveStart && !transactionEnding) {
+      connectorStatus.transactionStarted = true
+      connectorStatus.transactionPending = false
+      connectorStatus.transactionStarting = false
+      connectorStatus.transactionIdTag ??= requestPayload.idToken?.idToken
+      connectorStatus.transactionStart ??= new Date()
+      connectorStatus.transactionEnergyActiveImportRegisterValue ??= 0
+      const isIdTokenAccepted =
+        payload.idTokenInfo == null ||
+        payload.idTokenInfo.status === OCPP20AuthorizationStatusEnumType.Accepted ||
+        chargingStation.stationInfo?.forceTransactionOnInvalidIdToken === true
+      if (isIdTokenAccepted) {
+        connectorStatus.locked = true
+      }
+      if (connectorId != null && isIdTokenAccepted) {
+        sendAndSetConnectorStatus(
+          chargingStation,
+          {
+            connectorId,
+            connectorStatus: ConnectorStatusEnum.Occupied,
+            ...(evseId != null && { evseId }),
+          },
+          {
+            expectedTransactionId: requestPayload.transactionInfo.transactionId,
+            send: true,
+          }
+        ).catch((error: unknown) => {
+          logger.error(
+            `${chargingStation.logPrefix()} ${moduleName}.handleResponseTransactionEventStarted: Error sending StatusNotification(Occupied):`,
+            error
+          )
+        })
+        if (connectorStatus.transactionRestored !== true) {
+          const txUpdatedInterval = OCPP20ServiceUtils.getTxUpdatedInterval(chargingStation)
+          OCPP20ServiceUtils.startUpdatedMeterValues(
+            chargingStation,
+            connectorId,
+            txUpdatedInterval,
+            evseId
+          )
+          const txEndedInterval = OCPP20ServiceUtils.getTxEndedInterval(chargingStation)
+          OCPP20ServiceUtils.startEndedMeterValues(
+            chargingStation,
+            connectorId,
+            txEndedInterval,
+            evseId
+          )
+          // Create coherent MeterValues session after transactionId is known.
+          // Restored transactions are reconciled once after replay finishes.
+          chargingStation.createCoherentSession(
+            requestPayload.transactionInfo.transactionId,
+            connectorId,
+            evseId
+          )
+        }
+      }
+      logger.info(
+        `${chargingStation.logPrefix()} ${moduleName}.handleResponseTransactionEventStarted: Transaction ${requestPayload.transactionInfo.transactionId} STARTED on connector ${String(connectorId)}`
       )
     }
   }
