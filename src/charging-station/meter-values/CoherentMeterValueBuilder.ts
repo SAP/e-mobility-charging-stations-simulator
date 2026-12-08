@@ -299,16 +299,13 @@ const applyEnergyIntervalFallbacks = (
     ocppVersion === OCPPVersion.VERSION_16
       ? OCPP16MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL
       : OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL
-  const intervalTemplates =
-    groups.get(MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL) ?? []
+  const intervalTemplates = groups.get(MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL) ?? []
   const intervalTemplateIdentities = new Set(
     intervalTemplates.map(template =>
       energyIntervalFallbackIdentity(template, context, ocppVersion)
     )
   )
-  const intervalFallbacks = (
-    groups.get(MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER) ?? []
-  )
+  const intervalFallbacks = (groups.get(MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER) ?? [])
     .filter(template => {
       const intervalTemplate = {
         ...template,
@@ -654,8 +651,7 @@ const resolvePhysicalTemplateSampledValue = (
     currentType === CurrentType.DC &&
     evseId !== 0 &&
     template.location === MeterValueLocation.INLET &&
-    (measurand === MeterValueMeasurand.CURRENT_IMPORT ||
-      measurand === MeterValueMeasurand.VOLTAGE)
+    (measurand === MeterValueMeasurand.CURRENT_IMPORT || measurand === MeterValueMeasurand.VOLTAGE)
   ) {
     return undefined
   }
