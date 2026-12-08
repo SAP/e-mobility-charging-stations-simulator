@@ -30,6 +30,7 @@ import { getSingleChargingSchedule } from '../../src/charging-station/HelpersCha
 import {
   AvailabilityType,
   type ChargingProfile,
+  ChargingProfileKindType,
   ChargingProfilePurposeType,
   ChargingRateUnitType,
   type ChargingSchedule,
@@ -40,6 +41,7 @@ import {
   ConnectorStatusEnum,
   CurrentType,
   OCPPVersion,
+  RecurrencyKindType,
   type Reservation,
 } from '../../src/types/index.js'
 import { logger } from '../../src/utils/index.js'
@@ -1117,6 +1119,28 @@ await describe('Helpers', async () => {
     })
   })
 
+  // Test setup rationale: the mock station's `stationInfo` reassignment
+  // after construction only reaches code paths that read
+  // `chargingStation.stationInfo` directly (currently the `maximumPower`
+  // sanity check and the `currentOutType` switch in the limit builder).
+  // Factory methods like `getNumberOfPhases` / `getVoltageOut` capture
+  // `stationInfoOverrides` in a closure at construction time and do NOT
+  // re-read the mutated `stationInfo`.
+  const seedConnectorZeroWithProfiles = (profiles: ChargingProfile[]) => {
+    const { station } = createMockChargingStation({
+      baseName: TEST_CHARGING_STATION_BASE_NAME,
+    })
+    station.stationInfo = {
+      ...(station.stationInfo ?? {}),
+      currentOutType: CurrentType.AC,
+      maximumPower: 22_000,
+    } as unknown as ChargingStationInfo
+    const connectorZero = station.getConnectorStatus(0)
+    assert.ok(connectorZero != null, 'connector 0 must exist on the mock station')
+    connectorZero.chargingProfiles = profiles
+    return station
+  }
+
   await describe('getChargingStationChargingProfilesLimit station-scope filter', async () => {
     const buildStationScopeProfile = (
       purpose: ChargingProfilePurposeType,
@@ -1135,31 +1159,6 @@ await describe('Helpers', async () => {
         },
         stackLevel,
       } as unknown as ChargingProfile
-    }
-
-    // Test setup rationale: the mock station's `stationInfo` reassignment
-    // after construction only reaches code paths that read
-    // `chargingStation.stationInfo` directly (currently the
-    // `maximumPower` sanity check). Factory methods like
-    // `getNumberOfPhases` / `getVoltageOut` capture `stationInfoOverrides`
-    // in a closure at construction time and do NOT re-read the mutated
-    // `stationInfo`. Tests use `ChargingRateUnitType.WATT` on the schedule
-    // to bypass AC/DC current-to-power conversion, so `currentOutType` is
-    // not exercised in this suite; that assignment documents intent for
-    // future readers rather than driving code paths.
-    const seedConnectorZeroWithProfiles = (profiles: ChargingProfile[]) => {
-      const { station } = createMockChargingStation({
-        baseName: TEST_CHARGING_STATION_BASE_NAME,
-      })
-      station.stationInfo = {
-        ...(station.stationInfo ?? {}),
-        currentOutType: CurrentType.AC,
-        maximumPower: 22_000,
-      } as unknown as ChargingStationInfo
-      const connectorZero = station.getConnectorStatus(0)
-      assert.ok(connectorZero != null, 'connector 0 must exist on the mock station')
-      connectorZero.chargingProfiles = profiles
-      return station
     }
 
     await it('should accept OCPP 1.6 CHARGE_POINT_MAX_PROFILE station-scope profile', () => {
@@ -1230,6 +1229,91 @@ await describe('Helpers', async () => {
       const limit = getChargingStationChargingProfilesLimit(station)
 
       assert.strictEqual(limit, 6000)
+    })
+  })
+
+  await describe('getChargingStationChargingProfilesLimit schedule preparation', async () => {
+    await it('should evaluate a daily recurring profile translated to the current interval', () => {
+      const station = seedConnectorZeroWithProfiles([
+        {
+          chargingProfileId: 1,
+          chargingProfileKind: ChargingProfileKindType.RECURRING,
+          chargingProfilePurpose: ChargingProfilePurposeType.ChargingStationMaxProfile,
+          chargingSchedule: {
+            chargingRateUnit: ChargingRateUnitType.WATT,
+            chargingSchedulePeriod: [{ limit: 5000, startPeriod: 0 }],
+            duration: 10_800,
+            startSchedule: new Date(Date.now() - 26 * 3600 * 1000),
+          },
+          recurrencyKind: RecurrencyKindType.DAILY,
+          stackLevel: 0,
+        } as unknown as ChargingProfile,
+      ])
+
+      const limit = getChargingStationChargingProfilesLimit(station)
+
+      assert.strictEqual(limit, 5000)
+    })
+
+    await it('should evaluate a relative profile against the connector transaction start', () => {
+      const station = seedConnectorZeroWithProfiles([
+        {
+          chargingProfileId: 1,
+          chargingProfileKind: ChargingProfileKindType.RELATIVE,
+          chargingProfilePurpose: ChargingProfilePurposeType.ChargingStationMaxProfile,
+          chargingSchedule: {
+            chargingRateUnit: ChargingRateUnitType.WATT,
+            chargingSchedulePeriod: [{ limit: 5000, startPeriod: 0 }],
+            duration: 3600,
+            startSchedule: new Date(Date.now() + 3600 * 1000),
+          },
+          stackLevel: 0,
+        } as unknown as ChargingProfile,
+      ])
+      const connectorZero = station.getConnectorStatus(0)
+      assert.ok(connectorZero != null)
+      connectorZero.transactionStarted = true
+      connectorZero.transactionStart = new Date(Date.now() - 30 * 60 * 1000)
+
+      const limit = getChargingStationChargingProfilesLimit(station)
+
+      assert.strictEqual(limit, 5000)
+    })
+
+    await it('should attribute the limit to the profile whose duration preparation clamped', () => {
+      const station = seedConnectorZeroWithProfiles([
+        {
+          chargingProfileId: 1,
+          chargingProfilePurpose: ChargingProfilePurposeType.ChargingStationMaxProfile,
+          chargingSchedule: {
+            chargingRateUnit: ChargingRateUnitType.AMPERE,
+            chargingSchedulePeriod: [],
+            duration: 3600,
+            startSchedule: new Date(Date.now() - 60_000),
+          },
+          stackLevel: 1,
+        } as unknown as ChargingProfile,
+        {
+          chargingProfileId: 2,
+          chargingProfileKind: ChargingProfileKindType.RECURRING,
+          chargingProfilePurpose: ChargingProfilePurposeType.ChargingStationMaxProfile,
+          chargingSchedule: {
+            chargingRateUnit: ChargingRateUnitType.WATT,
+            chargingSchedulePeriod: [
+              { limit: 5000, startPeriod: 0 },
+              { limit: 7000, startPeriod: 90_000 },
+            ],
+            duration: 172_800,
+            startSchedule: new Date(Date.now() - 30 * 60 * 1000),
+          },
+          recurrencyKind: RecurrencyKindType.DAILY,
+          stackLevel: 0,
+        } as unknown as ChargingProfile,
+      ])
+
+      const limit = getChargingStationChargingProfilesLimit(station)
+
+      assert.strictEqual(limit, 5000)
     })
   })
 })

@@ -309,14 +309,13 @@ interface NormalizedChargingSchedule {
  * @param connectorStatus - Connector status; supplies the transaction-start fallback.
  * @param chargingProfileId - Profile identifier used in the log messages.
  * @param logPrefix - Log prefix for the debug and warn paths.
- * @returns The schedule with `startSchedule` and `duration` guaranteed set.
  */
 const normalizeChargingSchedule = (
   chargingSchedule: ChargingSchedule,
   connectorStatus: ConnectorStatus | undefined,
   chargingProfileId: string,
   logPrefix: string
-): NormalizedChargingSchedule => {
+): void => {
   if (chargingSchedule.startSchedule == null) {
     logger.debug(
       `${logPrefix} ${moduleName}.normalizeChargingSchedule: Charging profile id ${chargingProfileId} has no startSchedule defined. Trying to set it to the connector current transaction start date`
@@ -338,11 +337,6 @@ const normalizeChargingSchedule = (
     // OCPP specifies that if duration is not defined, it should be infinite
     chargingSchedule.duration = differenceInSeconds(maxTime, startSchedule)
   }
-  return {
-    chargingSchedulePeriod: chargingSchedule.chargingSchedulePeriod,
-    duration: chargingSchedule.duration,
-    startSchedule,
-  }
 }
 
 /**
@@ -351,7 +345,7 @@ const normalizeChargingSchedule = (
  * whose first period does not start at 0, and searches the periods for the
  * limit in effect at the reference date.
  * @param chargingProfile - Profile within the current interval.
- * @param normalizedSchedule - Its normalized schedule.
+ * @param normalizedSchedule - Its normalized schedule, read after profile preparation.
  * @param chargingProfileId - Profile identifier used in the log messages.
  * @param currentDate - Reference clock reading.
  * @param previousActiveChargingProfile - Previously tracked profile; attributes the limit when the search lands past the first period.
@@ -477,29 +471,27 @@ const getChargingProfilesLimit = (
     if (chargingSchedule == null) {
       continue
     }
-    const normalizedSchedule = normalizeChargingSchedule(
-      chargingSchedule,
-      connectorStatus,
-      chargingProfileId,
-      logPrefix
-    )
+    normalizeChargingSchedule(chargingSchedule, connectorStatus, chargingProfileId, logPrefix)
     if (!prepareChargingProfileKind(connectorStatus, chargingProfile, currentDate, logPrefix)) {
       continue
     }
     if (!canProceedChargingProfile(chargingProfile, currentDate, logPrefix)) {
       continue
     }
+    const { chargingSchedulePeriod, duration, startSchedule } = chargingSchedule
     if (
+      startSchedule == null ||
+      duration == null ||
       !isWithinInterval(currentDate, {
-        end: addSeconds(normalizedSchedule.startSchedule, normalizedSchedule.duration),
-        start: normalizedSchedule.startSchedule,
+        end: addSeconds(startSchedule, duration),
+        start: startSchedule,
       })
     ) {
       continue
     }
     const evaluation = evaluateActiveChargingProfile(
       chargingProfile,
-      normalizedSchedule,
+      { chargingSchedulePeriod, duration, startSchedule },
       chargingProfileId,
       currentDate,
       previousActiveChargingProfile,
