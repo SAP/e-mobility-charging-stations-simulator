@@ -5092,6 +5092,7 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
         installDateTime,
         abortController
       )
+      if (checkAborted()) return
 
       await this.waitForActiveTransactionsToEnd(chargingStation, abortController)
       if (checkAborted()) return
