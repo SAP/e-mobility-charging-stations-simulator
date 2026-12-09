@@ -4505,6 +4505,32 @@ export class OCPP20ServiceUtils {
     }
   }
 
+  private static applyRecoverableIntervalEnergy (
+    chargingStation: ChargingStation,
+    terminalMeterValues: OCPP20MeterValue[],
+    meterValues: OCPP20MeterValue[],
+    finalMeterValue: OCPP20MeterValue,
+    recoverableIntervalEnergy: number
+  ): void {
+    if (!(recoverableIntervalEnergy > 0)) return
+    if (isEndedIntervalRecoverySigningRequired(chargingStation)) {
+      if (!hasSignedTerminalImportRegister(terminalMeterValues)) {
+        throw new TransactionEventSignedEvidenceError()
+      }
+      return
+    }
+    finalMeterValue.sampledValue.push({
+      context: OCPP20ReadingContextEnumType.TRANSACTION_END,
+      location: OCPP20LocationEnumType.Outlet,
+      measurand: OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL,
+      unitOfMeasure: { unit: OCPP20UnitEnumType.WATT_HOUR },
+      value: recoverableIntervalEnergy,
+    })
+    if (!meterValues.includes(finalMeterValue)) {
+      meterValues.push(finalMeterValue)
+    }
+  }
+
   private static async awaitPostTransactionDelay (
     postTransactionDelay: number,
     lifecycleAbortSignal: AbortSignal | undefined
@@ -4556,66 +4582,30 @@ export class OCPP20ServiceUtils {
     }
   }
 
-  private static buildTransactionEndedMeterValues (
+  private static buildTerminalMeterValues (
     chargingStation: ChargingStation,
-    connectorId: number,
-    transactionId: number | string,
-    evseId?: number
-  ): OCPP20MeterValue[] {
-    const connectorStatus = chargingStation.getConnectorStatus(connectorId, evseId)
-    const endedMeterValues = connectorStatus?.transactionEndedMeterValues ?? []
-    if (!endedMeterValues.every(isOCPP20MeterValue)) {
-      throw new BaseError('Stored transaction-ended MeterValues do not match OCPP 2.0.x')
+    options: {
+      alignedMeasurandsKey: string
+      boundaryTimestamp: Date
+      connectorId: number
+      evseId?: number
+      measurandsKey: string
+      transactionId: number | string
     }
-    const beginMeterValue = connectorStatus?.transactionBeginMeterValue
-    if (beginMeterValue != null && !isOCPP20MeterValue(beginMeterValue)) {
-      throw new BaseError('Stored transaction-begin MeterValue does not match OCPP 2.0.x')
-    }
-    const measurandsKey = buildConfigKey(
-      OCPP20ComponentName.SampledDataCtrlr,
-      OCPP20RequiredVariableName.TxEndedMeasurands
-    )
-    const alignedMeasurandsKey = buildConfigKey(
-      OCPP20ComponentName.AlignedDataCtrlr,
-      OCPP20RequiredVariableName.TxEndedMeasurands
-    )
-    const historicalBaselineWh =
-      connectorStatus?.transactionEnergyActiveImportIntervalBaselines?.[measurandsKey]
-    const historicalCarry =
-      connectorStatus?.transactionEnergyActiveImportIntervalCarry?.[measurandsKey]
-    const historicalCarryWh =
-      typeof historicalCarry === 'number' &&
-      Number.isFinite(historicalCarry) &&
-      historicalCarry >= 0
-        ? historicalCarry
-        : 0
-    const historicalRepresentedEnergyWh = OCPP20ServiceUtils.getRepresentedEndedIntervalEnergyWh(
-      chargingStation,
-      endedMeterValues,
-      evseId
-    )
-    const representedIntervals: EnergyInterval[] = []
-    let unmappedRepresentedEnergyWh = 0
-    if (
-      typeof historicalBaselineWh === 'number' &&
-      Number.isFinite(historicalBaselineWh) &&
-      historicalRepresentedEnergyWh > 0
-    ) {
-      const historicalRepresentedIntervalEndWh = historicalBaselineWh - historicalCarryWh
-      representedIntervals.push({
-        end: historicalRepresentedIntervalEndWh,
-        start: historicalRepresentedIntervalEndWh - historicalRepresentedEnergyWh,
-      })
-    } else {
-      unmappedRepresentedEnergyWh += historicalRepresentedEnergyWh
-    }
-    const boundaryTimestamp = new Date()
+  ): { alignedFinalMeterValue: OCPP20MeterValue; finalMeterValue: OCPP20MeterValue } {
+    const {
+      alignedMeasurandsKey,
+      boundaryTimestamp,
+      connectorId,
+      evseId,
+      measurandsKey,
+      transactionId,
+    } = options
     let finalMeterValue: OCPP20MeterValue = { sampledValue: [], timestamp: boundaryTimestamp }
     let alignedFinalMeterValue: OCPP20MeterValue = {
       sampledValue: [],
       timestamp: boundaryTimestamp,
     }
-
     try {
       finalMeterValue = OCPP20ServiceUtils.buildTransactionMeterValue(chargingStation, {
         connectorId,
@@ -4656,7 +4646,67 @@ export class OCPP20ServiceUtils {
         )
       }
     }
+    return { alignedFinalMeterValue, finalMeterValue }
+  }
 
+  private static buildTransactionEndedMeterValues (
+    chargingStation: ChargingStation,
+    connectorId: number,
+    transactionId: number | string,
+    evseId?: number
+  ): OCPP20MeterValue[] {
+    const connectorStatus = chargingStation.getConnectorStatus(connectorId, evseId)
+    const endedMeterValues = connectorStatus?.transactionEndedMeterValues ?? []
+    if (!endedMeterValues.every(isOCPP20MeterValue)) {
+      throw new BaseError('Stored transaction-ended MeterValues do not match OCPP 2.0.x')
+    }
+    const beginMeterValue = connectorStatus?.transactionBeginMeterValue
+    if (beginMeterValue != null && !isOCPP20MeterValue(beginMeterValue)) {
+      throw new BaseError('Stored transaction-begin MeterValue does not match OCPP 2.0.x')
+    }
+    const measurandsKey = buildConfigKey(
+      OCPP20ComponentName.SampledDataCtrlr,
+      OCPP20RequiredVariableName.TxEndedMeasurands
+    )
+    const alignedMeasurandsKey = buildConfigKey(
+      OCPP20ComponentName.AlignedDataCtrlr,
+      OCPP20RequiredVariableName.TxEndedMeasurands
+    )
+    const historicalBaselineWh =
+      connectorStatus?.transactionEnergyActiveImportIntervalBaselines?.[measurandsKey]
+    const historicalCarry =
+      connectorStatus?.transactionEnergyActiveImportIntervalCarry?.[measurandsKey]
+    const historicalCarryWh =
+      typeof historicalCarry === 'number' &&
+      Number.isFinite(historicalCarry) &&
+      historicalCarry >= 0
+        ? historicalCarry
+        : 0
+    const historicalRepresentedEnergyWh = OCPP20ServiceUtils.getRepresentedEndedIntervalEnergyWh(
+      chargingStation,
+      endedMeterValues,
+      evseId
+    )
+    const representedIntervals: EnergyInterval[] = []
+    let unmappedRepresentedEnergyWh = 0
+    unmappedRepresentedEnergyWh += OCPP20ServiceUtils.recordRepresentedInterval(
+      representedIntervals,
+      historicalBaselineWh,
+      historicalRepresentedEnergyWh,
+      historicalCarryWh
+    )
+    const boundaryTimestamp = new Date()
+    const { alignedFinalMeterValue, finalMeterValue } = OCPP20ServiceUtils.buildTerminalMeterValues(
+      chargingStation,
+      {
+        alignedMeasurandsKey,
+        boundaryTimestamp,
+        connectorId,
+        evseId,
+        measurandsKey,
+        transactionId,
+      }
+    )
     const finalRepresentedEnergyWh = OCPP20ServiceUtils.getRepresentedEndedIntervalEnergyWh(
       chargingStation,
       [finalMeterValue],
@@ -4664,18 +4714,11 @@ export class OCPP20ServiceUtils {
     )
     const finalBaselineWh =
       connectorStatus?.transactionEnergyActiveImportIntervalBaselines?.[measurandsKey]
-    if (
-      typeof finalBaselineWh === 'number' &&
-      Number.isFinite(finalBaselineWh) &&
-      finalRepresentedEnergyWh > 0
-    ) {
-      representedIntervals.push({
-        end: finalBaselineWh,
-        start: finalBaselineWh - finalRepresentedEnergyWh,
-      })
-    } else {
-      unmappedRepresentedEnergyWh += finalRepresentedEnergyWh
-    }
+    unmappedRepresentedEnergyWh += OCPP20ServiceUtils.recordRepresentedInterval(
+      representedIntervals,
+      finalBaselineWh,
+      finalRepresentedEnergyWh
+    )
     const terminalMeterValues = [finalMeterValue, alignedFinalMeterValue].filter(meterValue =>
       isNotEmptyArray(meterValue.sampledValue)
     )
@@ -4693,24 +4736,13 @@ export class OCPP20ServiceUtils {
         )
         : undefined
     const recoverableIntervalEnergy = endedIntervalEnergyCoverage?.recoveryEnergyWh ?? 0
-    if (recoverableIntervalEnergy > 0) {
-      if (isEndedIntervalRecoverySigningRequired(chargingStation)) {
-        if (!hasSignedTerminalImportRegister(terminalMeterValues)) {
-          throw new TransactionEventSignedEvidenceError()
-        }
-      } else {
-        finalMeterValue.sampledValue.push({
-          context: OCPP20ReadingContextEnumType.TRANSACTION_END,
-          location: OCPP20LocationEnumType.Outlet,
-          measurand: OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL,
-          unitOfMeasure: { unit: OCPP20UnitEnumType.WATT_HOUR },
-          value: recoverableIntervalEnergy,
-        })
-        if (!meterValues.includes(finalMeterValue)) {
-          meterValues.push(finalMeterValue)
-        }
-      }
-    }
+    OCPP20ServiceUtils.applyRecoverableIntervalEnergy(
+      chargingStation,
+      terminalMeterValues,
+      meterValues,
+      finalMeterValue,
+      recoverableIntervalEnergy
+    )
     const endedRequestMeterValues = meterValues
     if (endedIntervalEnergyCoverage != null && isNotEmptyArray(endedRequestMeterValues)) {
       OCPP20ServiceUtils.endedIntervalEnergyCoverages.set(
@@ -5588,6 +5620,23 @@ export class OCPP20ServiceUtils {
       chargingStation.saveTransactionEventQueues()
     }
     return true
+  }
+
+  private static recordRepresentedInterval (
+    representedIntervals: EnergyInterval[],
+    baselineWh: number | undefined,
+    representedEnergyWh: number,
+    carryWh = 0
+  ): number {
+    if (typeof baselineWh === 'number' && Number.isFinite(baselineWh) && representedEnergyWh > 0) {
+      const intervalEndWh = baselineWh - carryWh
+      representedIntervals.push({
+        end: intervalEndWh,
+        start: intervalEndWh - representedEnergyWh,
+      })
+      return 0
+    }
+    return representedEnergyWh
   }
 
   private static recoverFailedTransactionStart (
