@@ -63,9 +63,7 @@ import { type AbstractUIServer, UIServerFactory } from './ui-server/index.js'
 
 const moduleName = 'Bootstrap'
 
-const workerMessageEventNames = new Set<string>(
-  Object.values(ChargingStationWorkerMessageEvents)
-)
+const workerMessageEventNames = new Set<string>(Object.values(ChargingStationWorkerMessageEvents))
 
 enum exitCodes {
   succeeded = 0,
