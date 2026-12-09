@@ -7,7 +7,7 @@
     "node": ">=22.0.0",
     "pnpm": ">=10.9.0"
   },
-  "packageManager": "pnpm@12.26.0",
+  "packageManager": "pnpm@12.27.0",
   "type": "module",
   "scripts": {
     "build": "vite build",
@@ -42,6 +42,6 @@
     "jsdom": "31.0.1",
     "vite": "8.4.1",
     "vitest": "5.1.2",
-    "vue-tsc": "3.3.14"
+    "vue-tsc": "3.4.0"
   }
 }
