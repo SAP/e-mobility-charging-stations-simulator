@@ -290,77 +290,92 @@ export type PersistedTransactionEventRequestValidator = (
   request: OCPP20TransactionEventRequest
 ) => boolean
 
-const prepareQueuedTransactionEvent = (
+const hasValidQueuedEventStructure = (candidate: unknown): boolean =>
+  isJsonObject(candidate) &&
+  isJsonObject(candidate.request) &&
+  isJsonObject(candidate.request.transactionInfo) &&
+  isValidTransactionSeqNo(candidate.seqNo) &&
+  isValidTransactionSeqNo(candidate.request.seqNo) &&
+  typeof candidate.request.eventType === 'string' &&
+  typeof candidate.request.triggerReason === 'string' &&
+  typeof candidate.request.transactionInfo.transactionId === 'string' &&
+  candidate.seqNo === candidate.request.seqNo
+
+const resolveQueuedEventOwner = (
   candidate: unknown,
-  validateRequest: PersistedTransactionEventRequestValidator,
   ownerEvseId: number,
   ownerConnectorId: number,
   allowLegacyOwnerMigration: boolean
-): QueuedTransactionEvent | undefined => {
-  if (
-    !isJsonObject(candidate) ||
-    !isJsonObject(candidate.request) ||
-    !isJsonObject(candidate.request.transactionInfo) ||
-    !isValidTransactionSeqNo(candidate.seqNo) ||
-    !isValidTransactionSeqNo(candidate.request.seqNo) ||
-    typeof candidate.request.eventType !== 'string' ||
-    typeof candidate.request.triggerReason !== 'string' ||
-    typeof candidate.request.transactionInfo.transactionId !== 'string' ||
-    candidate.seqNo !== candidate.request.seqNo
-  ) {
-    return undefined
-  }
+): boolean => {
+  if (!isJsonObject(candidate)) return false
   const hasOwnerEvseId = Object.hasOwn(candidate, 'ownerEvseId')
   const hasOwnerConnectorId = Object.hasOwn(candidate, 'ownerConnectorId')
   if (!hasOwnerEvseId && !hasOwnerConnectorId) {
-    if (!allowLegacyOwnerMigration) return undefined
+    if (!allowLegacyOwnerMigration) return false
     candidate.ownerEvseId = ownerEvseId
     candidate.ownerConnectorId = ownerConnectorId
-  } else if (
-    !hasOwnerEvseId ||
-    !hasOwnerConnectorId ||
-    candidate.ownerEvseId !== ownerEvseId ||
-    candidate.ownerConnectorId !== ownerConnectorId
-  ) {
-    return undefined
+    return true
   }
-  if (
-    isJsonObject(candidate.request.evse) &&
-    (candidate.request.evse.id !== ownerEvseId ||
-      (candidate.request.evse.connectorId != null &&
-        candidate.request.evse.connectorId !== ownerConnectorId))
-  ) {
-    return undefined
-  }
-  if (candidate.deliveryAttempted != null && typeof candidate.deliveryAttempted !== 'boolean') {
-    return undefined
-  }
-  const request = candidate.request as unknown as OCPP20TransactionEventRequest
-  if (!validateRequest(request)) return undefined
-  const queuedEvent = candidate as unknown as QueuedTransactionEvent
-  queuedEvent.deliveryAttempted ??= false
+  return (
+    hasOwnerEvseId &&
+    hasOwnerConnectorId &&
+    candidate.ownerEvseId === ownerEvseId &&
+    candidate.ownerConnectorId === ownerConnectorId
+  )
+}
+
+const hasValidQueuedEventEvse = (
+  candidate: unknown,
+  ownerEvseId: number,
+  ownerConnectorId: number
+): boolean => {
+  if (!isJsonObject(candidate) || !isJsonObject(candidate.request)) return false
+  const evse: unknown = candidate.request.evse
+  if (!isJsonObject(evse)) return true
+  return !(
+    evse.id !== ownerEvseId ||
+    (evse.connectorId != null && evse.connectorId !== ownerConnectorId)
+  )
+}
+
+const isValidQueuedEventDeliveryAttempted = (candidate: unknown): boolean =>
+  isJsonObject(candidate) &&
+  (candidate.deliveryAttempted == null || typeof candidate.deliveryAttempted === 'boolean')
+
+const sanitizeEnergyIntervalRecord = (
+  value: unknown,
+  isValueValid: (value: number) => boolean
+): Record<string, number> | undefined => {
+  if (!isJsonObject(value)) return undefined
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, number] =>
+        typeof entry[1] === 'number' && Number.isFinite(entry[1]) && isValueValid(entry[1])
+    )
+  )
+}
+
+const sanitizeQueuedEventEnergyFields = (queuedEvent: QueuedTransactionEvent): void => {
   if (queuedEvent.transactionEnergyActiveImportIntervalBaselines != null) {
-    if (!isJsonObject(queuedEvent.transactionEnergyActiveImportIntervalBaselines)) {
+    const baselines = sanitizeEnergyIntervalRecord(
+      queuedEvent.transactionEnergyActiveImportIntervalBaselines,
+      value => value >= 0
+    )
+    if (baselines == null) {
       delete queuedEvent.transactionEnergyActiveImportIntervalBaselines
     } else {
-      queuedEvent.transactionEnergyActiveImportIntervalBaselines = Object.fromEntries(
-        Object.entries(queuedEvent.transactionEnergyActiveImportIntervalBaselines).filter(
-          (entry): entry is [string, number] =>
-            typeof entry[1] === 'number' && Number.isFinite(entry[1]) && entry[1] >= 0
-        )
-      )
+      queuedEvent.transactionEnergyActiveImportIntervalBaselines = baselines
     }
   }
   if (queuedEvent.transactionEnergyActiveImportIntervalConsumption != null) {
-    if (!isJsonObject(queuedEvent.transactionEnergyActiveImportIntervalConsumption)) {
+    const consumption = sanitizeEnergyIntervalRecord(
+      queuedEvent.transactionEnergyActiveImportIntervalConsumption,
+      value => value > 0
+    )
+    if (consumption == null) {
       delete queuedEvent.transactionEnergyActiveImportIntervalConsumption
     } else {
-      queuedEvent.transactionEnergyActiveImportIntervalConsumption = Object.fromEntries(
-        Object.entries(queuedEvent.transactionEnergyActiveImportIntervalConsumption).filter(
-          (entry): entry is [string, number] =>
-            typeof entry[1] === 'number' && Number.isFinite(entry[1]) && entry[1] > 0
-        )
-      )
+      queuedEvent.transactionEnergyActiveImportIntervalConsumption = consumption
     }
   }
   if (
@@ -371,25 +386,50 @@ const prepareQueuedTransactionEvent = (
   ) {
     delete queuedEvent.transactionEnergyActiveImportRegisterValue
   }
+}
+
+const sanitizeQueuedEventMeterValues = (queuedEvent: QueuedTransactionEvent): boolean => {
+  if (queuedEvent.request.meterValue == null) return true
+  if (!isNotEmptyArray(queuedEvent.request.meterValue)) return false
+  for (const meterValue of queuedEvent.request.meterValue) {
+    if (!isJsonObject(meterValue) || !isNotEmptyArray(meterValue.sampledValue)) return false
+    const meterValueTimestamp = convertPersistedDate(meterValue.timestamp)
+    if (
+      meterValueTimestamp == null ||
+      !meterValue.sampledValue.every(sampledValue => isJsonObject(sampledValue))
+    ) {
+      return false
+    }
+    meterValue.timestamp = meterValueTimestamp
+  }
+  return true
+}
+
+const prepareQueuedTransactionEvent = (
+  candidate: unknown,
+  validateRequest: PersistedTransactionEventRequestValidator,
+  ownerEvseId: number,
+  ownerConnectorId: number,
+  allowLegacyOwnerMigration: boolean
+): QueuedTransactionEvent | undefined => {
+  if (!hasValidQueuedEventStructure(candidate)) return undefined
+  if (
+    !resolveQueuedEventOwner(candidate, ownerEvseId, ownerConnectorId, allowLegacyOwnerMigration)
+  ) {
+    return undefined
+  }
+  if (!hasValidQueuedEventEvse(candidate, ownerEvseId, ownerConnectorId)) return undefined
+  if (!isValidQueuedEventDeliveryAttempted(candidate)) return undefined
+  const queuedEvent = candidate as QueuedTransactionEvent
+  if (!validateRequest(queuedEvent.request)) return undefined
+  queuedEvent.deliveryAttempted ??= false
+  sanitizeQueuedEventEnergyFields(queuedEvent)
   const queuedTimestamp = convertPersistedDate(queuedEvent.timestamp)
   const requestTimestamp = convertPersistedDate(queuedEvent.request.timestamp)
   if (queuedTimestamp == null || requestTimestamp == null) return undefined
   queuedEvent.timestamp = queuedTimestamp
   queuedEvent.request.timestamp = requestTimestamp
-  if (queuedEvent.request.meterValue != null) {
-    if (!isNotEmptyArray(queuedEvent.request.meterValue)) return undefined
-    for (const meterValue of queuedEvent.request.meterValue) {
-      if (!isJsonObject(meterValue) || !isNotEmptyArray(meterValue.sampledValue)) return undefined
-      const meterValueTimestamp = convertPersistedDate(meterValue.timestamp)
-      if (
-        meterValueTimestamp == null ||
-        !meterValue.sampledValue.every(sampledValue => isJsonObject(sampledValue))
-      ) {
-        return undefined
-      }
-      meterValue.timestamp = meterValueTimestamp
-    }
-  }
+  if (!sanitizeQueuedEventMeterValues(queuedEvent)) return undefined
   return queuedEvent
 }
 
