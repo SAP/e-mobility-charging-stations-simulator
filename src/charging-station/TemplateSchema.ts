@@ -250,11 +250,78 @@ const LEGACY_KEYS = [
   'supervisionUrl',
 ] as const
 
+type Template = z.infer<typeof BaseTemplateSchema>
+
 /**
- * TemplateSchema — validates that the template has valid structure and
- * defines either Connectors OR Evses (not both, not neither).
+ * Validates the connector ids of one EVSE: EVSE 0 allows only connector id
+ * 0, EVSEs above 0 require connector ids starting at 1 (OCPP 2.0.1 part 1
+ * §7.2).
+ * @param evseKey - EVSE record key.
+ * @param evseId - EVSE numeric identifier.
+ * @param connectorIds - Connector ids configured on the EVSE.
+ * @param ctx - Refinement context receiving validation issues.
  */
-export const TemplateSchema = BaseTemplateSchema.superRefine((template, ctx) => {
+function validateEvseConnectorIds (
+  evseKey: string,
+  evseId: number,
+  connectorIds: number[],
+  ctx: z.core.$RefinementCtx<Template>
+): void {
+  if (evseId === 0) {
+    for (const connectorId of connectorIds) {
+      if (connectorId !== 0) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `EVSE 0 has invalid connector id ${connectorId.toString()}, only connector id 0 is allowed (OCPP 2.0.1 part 1 §7.2)`,
+          path: ['Evses', evseKey, 'Connectors', connectorId.toString()],
+        })
+      }
+    }
+  } else if (evseId > 0) {
+    for (const connectorId of connectorIds) {
+      if (connectorId < 1) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `EVSE ${evseId.toString()} has invalid connector id ${connectorId.toString()}, connector ids must start at 1 (OCPP 2.0.1 part 1 §7.2)`,
+          path: ['Evses', evseKey, 'Connectors', connectorId.toString()],
+        })
+      }
+    }
+  }
+}
+
+/**
+ * Validates Evses topology (OCPP 2.0.1 part 1 §7.1 EVSE numbering): EVSE
+ * keys must be non-negative integers and their connector ids must follow
+ * the EVSE id rules (§7.2).
+ * @param template - Template under validation.
+ * @param ctx - Refinement context receiving validation issues.
+ */
+function validateEvseTopology (template: Template, ctx: z.core.$RefinementCtx<Template>): void {
+  if (template.Evses != null) {
+    for (const [evseKey, evse] of Object.entries(template.Evses)) {
+      const evseId = convertToIntOrNaN(evseKey)
+      if (!Number.isInteger(evseId) || evseId < 0) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `EVSE key '${evseKey}' is not a valid non-negative integer (OCPP 2.0.1 part 1 §7.1)`,
+          path: ['Evses', evseKey],
+        })
+        continue
+      }
+      validateEvseConnectorIds(evseKey, evseId, Object.keys(evse.Connectors).map(Number), ctx)
+    }
+  }
+}
+
+/**
+ * Flags deprecated top-level template keys: at the current schema version
+ * they must be replaced by their v1 equivalents or removed to trigger the
+ * automatic v0 migration.
+ * @param template - Template under validation.
+ * @param ctx - Refinement context receiving validation issues.
+ */
+function validateNoLegacyKeys (template: Template, ctx: z.core.$RefinementCtx<Template>): void {
   for (const legacyKey of LEGACY_KEYS) {
     if ((template as Record<string, unknown>)[legacyKey] !== undefined) {
       ctx.addIssue({
@@ -264,12 +331,22 @@ export const TemplateSchema = BaseTemplateSchema.superRefine((template, ctx) => 
       })
     }
   }
-  // The seeded value of the active supervision OCPP key is dialed as the
-  // effective endpoint, so it must satisfy the shared supervision endpoint
-  // policy at template load; empty values are ignored by the consumer.
-  // The consumer merges the template with the station defaults before
-  // activating the key, so an omitted key falls back to the default
-  // connection key and the check resolves the same effective key.
+}
+
+/**
+ * The seeded value of the active supervision OCPP key is dialed as the
+ * effective endpoint, so it must satisfy the shared supervision endpoint
+ * policy at template load; empty values are ignored by the consumer.
+ * The consumer merges the template with the station defaults before
+ * activating the key, so an omitted key falls back to the default
+ * connection key and the check resolves the same effective key.
+ * @param template - Template under validation.
+ * @param ctx - Refinement context receiving validation issues.
+ */
+function validateSupervisionUrlOcppKeyValue (
+  template: Template,
+  ctx: z.core.$RefinementCtx<Template>
+): void {
   const rawSupervisionKey =
     template.supervisionUrlOcppKey ?? Constants.DEFAULT_STATION_INFO.supervisionUrlOcppKey
   if (template.supervisionUrlOcppConfiguration === true && isNotEmptyString(rawSupervisionKey)) {
@@ -307,6 +384,18 @@ export const TemplateSchema = BaseTemplateSchema.superRefine((template, ctx) => 
       }
     }
   }
+}
+
+/**
+ * Flags templates defining both topology variants: Connectors and Evses
+ * are exclusive.
+ * @param template - Template under validation.
+ * @param ctx - Refinement context receiving validation issues.
+ */
+function validateTopologyExclusivity (
+  template: Template,
+  ctx: z.core.$RefinementCtx<Template>
+): void {
   const hasConnectors = template.Connectors != null
   const hasEvses = template.Evses != null
   if (hasConnectors && hasEvses) {
@@ -316,42 +405,17 @@ export const TemplateSchema = BaseTemplateSchema.superRefine((template, ctx) => 
       path: ['Connectors'],
     })
   }
-  // Validate Evses topology (OCPP 2.0.1 part 1 §7.1 EVSE numbering)
-  if (hasEvses && template.Evses != null) {
-    for (const [evseKey, evse] of Object.entries(template.Evses)) {
-      const evseId = convertToIntOrNaN(evseKey)
-      if (!Number.isInteger(evseId) || evseId < 0) {
-        ctx.addIssue({
-          code: 'custom',
-          message: `EVSE key '${evseKey}' is not a valid non-negative integer (OCPP 2.0.1 part 1 §7.1)`,
-          path: ['Evses', evseKey],
-        })
-        continue
-      }
-      const connectorIds = Object.keys(evse.Connectors).map(Number)
-      if (evseId === 0) {
-        for (const connectorId of connectorIds) {
-          if (connectorId !== 0) {
-            ctx.addIssue({
-              code: 'custom',
-              message: `EVSE 0 has invalid connector id ${connectorId.toString()}, only connector id 0 is allowed (OCPP 2.0.1 part 1 §7.2)`,
-              path: ['Evses', evseKey, 'Connectors', connectorId.toString()],
-            })
-          }
-        }
-      } else if (evseId > 0) {
-        for (const connectorId of connectorIds) {
-          if (connectorId < 1) {
-            ctx.addIssue({
-              code: 'custom',
-              message: `EVSE ${evseId.toString()} has invalid connector id ${connectorId.toString()}, connector ids must start at 1 (OCPP 2.0.1 part 1 §7.2)`,
-              path: ['Evses', evseKey, 'Connectors', connectorId.toString()],
-            })
-          }
-        }
-      }
-    }
-  }
+}
+
+/**
+ * TemplateSchema — validates that the template has valid structure and
+ * defines either Connectors OR Evses (not both, not neither).
+ */
+export const TemplateSchema = BaseTemplateSchema.superRefine((template, ctx) => {
+  validateNoLegacyKeys(template, ctx)
+  validateSupervisionUrlOcppKeyValue(template, ctx)
+  validateTopologyExclusivity(template, ctx)
+  validateEvseTopology(template, ctx)
 })
 
 // ---------------------------------------------------------------
