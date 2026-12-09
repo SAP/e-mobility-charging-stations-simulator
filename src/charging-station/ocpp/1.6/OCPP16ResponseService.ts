@@ -194,7 +194,6 @@ export class OCPP16ResponseService extends OCPPResponseService {
 
   private async finalizeTransactionStart (
     chargingStation: ChargingStation,
-    connectorStatus: ConnectorStatus,
     transactionBeginMeterValue: OCPP16MeterValue,
     payload: OCPP16StartTransactionResponse,
     requestPayload: OCPP16StartTransactionRequest
@@ -270,11 +269,11 @@ export class OCPP16ResponseService extends OCPPResponseService {
     return undefined
   }
 
-  private async handleReservedTransactionStart (
+  private handleReservedTransactionStart (
     chargingStation: ChargingStation,
     payload: OCPP16StartTransactionResponse,
     requestPayload: OCPP16StartTransactionRequest
-  ): Promise<void> {
+  ): Promise<void> | undefined {
     if (requestPayload.reservationId == null) {
       return
     }
@@ -300,7 +299,7 @@ export class OCPP16ResponseService extends OCPPResponseService {
         `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: Reserved transaction ${payload.transactionId.toString()} started with expired reservation ${requestPayload.reservationId.toString()} (expiry date: ${reservation.expiryDate.toISOString()}))`
       )
     }
-    await chargingStation.removeReservation(
+    return chargingStation.removeReservation(
       reservation,
       ReservationTerminationReason.TRANSACTION_STARTED
     )
@@ -486,10 +485,16 @@ export class OCPP16ResponseService extends OCPPResponseService {
         requestPayload.meterStart
       )
       connectorStatus.transactionBeginMeterValue = transactionBeginMeterValue
-      await this.handleReservedTransactionStart(chargingStation, payload, requestPayload)
+      const reservationRemoval = this.handleReservedTransactionStart(
+        chargingStation,
+        payload,
+        requestPayload
+      )
+      if (reservationRemoval != null) {
+        await reservationRemoval
+      }
       await this.finalizeTransactionStart(
         chargingStation,
-        connectorStatus,
         transactionBeginMeterValue,
         payload,
         requestPayload
