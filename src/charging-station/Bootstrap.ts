@@ -63,6 +63,8 @@ import { type AbstractUIServer, UIServerFactory } from './ui-server/index.js'
 
 const moduleName = 'Bootstrap'
 
+const workerMessageEventNames = new Set<string>(Object.values(ChargingStationWorkerMessageEvents))
+
 enum exitCodes {
   succeeded = 0,
   missingChargingStationsConfiguration = 1,
@@ -598,71 +600,17 @@ export class Bootstrap extends EventEmitter implements IBootstrap {
     }
     const { data, event } = msg
     try {
-      switch (event) {
-        case ChargingStationWorkerMessageEvents.accepted:
-          if (this.listenerCount(ChargingStationWorkerMessageEvents.accepted) > 0) {
-            this.emit(ChargingStationWorkerMessageEvents.accepted, data)
-          }
-          break
-        case ChargingStationWorkerMessageEvents.added:
-          if (this.listenerCount(ChargingStationWorkerMessageEvents.added) > 0) {
-            this.emit(ChargingStationWorkerMessageEvents.added, data)
-          }
-          break
-        case ChargingStationWorkerMessageEvents.connected:
-          if (this.listenerCount(ChargingStationWorkerMessageEvents.connected) > 0) {
-            this.emit(ChargingStationWorkerMessageEvents.connected, data)
-          }
-          break
-        case ChargingStationWorkerMessageEvents.connectorStatusChanged:
-          if (this.listenerCount(ChargingStationWorkerMessageEvents.connectorStatusChanged) > 0) {
-            this.emit(ChargingStationWorkerMessageEvents.connectorStatusChanged, data)
-          }
-          break
-        case ChargingStationWorkerMessageEvents.deleted:
-          if (this.listenerCount(ChargingStationWorkerMessageEvents.deleted) > 0) {
-            this.emit(ChargingStationWorkerMessageEvents.deleted, data)
-          }
-          break
-        case ChargingStationWorkerMessageEvents.disconnected:
-          if (this.listenerCount(ChargingStationWorkerMessageEvents.disconnected) > 0) {
-            this.emit(ChargingStationWorkerMessageEvents.disconnected, data)
-          }
-          break
-        case ChargingStationWorkerMessageEvents.pending:
-          if (this.listenerCount(ChargingStationWorkerMessageEvents.pending) > 0) {
-            this.emit(ChargingStationWorkerMessageEvents.pending, data)
-          }
-          break
-        case ChargingStationWorkerMessageEvents.performanceStatistics:
-          if (this.listenerCount(ChargingStationWorkerMessageEvents.performanceStatistics) > 0) {
-            this.emit(ChargingStationWorkerMessageEvents.performanceStatistics, data)
-          }
-          break
-        case ChargingStationWorkerMessageEvents.rejected:
-          if (this.listenerCount(ChargingStationWorkerMessageEvents.rejected) > 0) {
-            this.emit(ChargingStationWorkerMessageEvents.rejected, data)
-          }
-          break
-        case ChargingStationWorkerMessageEvents.started:
-          if (this.listenerCount(ChargingStationWorkerMessageEvents.started) > 0) {
-            this.emit(ChargingStationWorkerMessageEvents.started, data)
-          }
-          break
-        case ChargingStationWorkerMessageEvents.stopped:
-          if (this.listenerCount(ChargingStationWorkerMessageEvents.stopped) > 0) {
-            this.emit(ChargingStationWorkerMessageEvents.stopped, data)
-          }
-          break
-        case ChargingStationWorkerMessageEvents.updated:
-          if (this.listenerCount(ChargingStationWorkerMessageEvents.updated) > 0) {
-            this.emit(ChargingStationWorkerMessageEvents.updated, data)
-          }
-          break
-        default:
-          throw new BaseError(
-            `Unknown charging station worker message event: '${event as string}' received with data: ${JSONStringify(data, 2, MapStringifyFormat.object)}`
-          )
+      if (!workerMessageEventNames.has(event)) {
+        throw new BaseError(
+          `Unknown charging station worker message event: '${event as string}' received with data: ${JSONStringify(
+            data,
+            2,
+            MapStringifyFormat.object
+          )}`
+        )
+      }
+      if (this.listenerCount(event) > 0) {
+        this.emit(event, data)
       }
     } catch (error) {
       logger.error(
