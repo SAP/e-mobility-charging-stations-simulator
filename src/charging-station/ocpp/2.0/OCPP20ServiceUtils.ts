@@ -5628,11 +5628,7 @@ export class OCPP20ServiceUtils {
     representedEnergyWh: number,
     carryWh = 0
   ): number {
-    if (
-      typeof baselineWh === 'number' &&
-      Number.isFinite(baselineWh) &&
-      representedEnergyWh > 0
-    ) {
+    if (typeof baselineWh === 'number' && Number.isFinite(baselineWh) && representedEnergyWh > 0) {
       const intervalEndWh = baselineWh - carryWh
       representedIntervals.push({
         end: intervalEndWh,
