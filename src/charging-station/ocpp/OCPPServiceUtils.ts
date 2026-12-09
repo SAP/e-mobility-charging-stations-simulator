@@ -2999,6 +2999,80 @@ const isMeasurandSupported = (measurand: MeterValueMeasurand): boolean => {
   return supportedMeasurands.includes(measurand)
 }
 
+const resolveSampledValueTemplates = (
+  chargingStation: ChargingStation,
+  connectorId: number,
+  evseId: number | undefined,
+  connectorLocalFallback: boolean
+): SampledValueTemplate[] | undefined => {
+  if (evseId == null) {
+    return chargingStation.getConnectorStatus(connectorId)?.MeterValues
+  }
+  const evseStatus = chargingStation.getEvseStatus(evseId)
+  if (evseStatus == null) {
+    return undefined
+  }
+  if (isNotEmptyArray(evseStatus.MeterValues)) {
+    return evseStatus.MeterValues
+  }
+  if (connectorLocalFallback) {
+    return chargingStation.getConnectorStatus(connectorId, evseId)?.MeterValues
+  }
+  const connectorTemplates: SampledValueTemplate[] = []
+  for (const connectorStatus of evseStatus.connectors.values()) {
+    if (isNotEmptyArray(connectorStatus.MeterValues)) {
+      connectorTemplates.push(...connectorStatus.MeterValues)
+    }
+  }
+  return isNotEmptyArray(connectorTemplates) ? connectorTemplates : undefined
+}
+
+const matchesSampledValueTemplate = (
+  template: SampledValueTemplate,
+  chargingStation: ChargingStation,
+  measurand: MeterValueMeasurand,
+  measurandsKey: ConfigurationKeyType,
+  phase: MeterValuePhase | undefined
+): boolean => {
+  if (measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER) {
+    return template.measurand == null || template.measurand === measurand
+  }
+  const matchesPhase = phase != null ? template.phase === phase : template.phase == null
+  return (
+    matchesPhase &&
+    template.measurand === measurand &&
+    getConfigurationKey(chargingStation, measurandsKey)?.value?.includes(measurand) === true
+  )
+}
+
+const findMatchingSampledValueTemplate = (
+  sampledValueTemplates: SampledValueTemplate[] | undefined,
+  chargingStation: ChargingStation,
+  connectorId: number,
+  measurand: MeterValueMeasurand,
+  measurandsKey: ConfigurationKeyType,
+  phase: MeterValuePhase | undefined,
+  onPhaseStr: string
+): SampledValueTemplate | undefined => {
+  if (!isNotEmptyArray(sampledValueTemplates)) {
+    return undefined
+  }
+  for (const template of sampledValueTemplates) {
+    const templateMeasurand =
+      template.measurand ?? MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER
+    if (!isMeasurandSupported(templateMeasurand)) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.getSampledValueTemplate: Unsupported MeterValues measurand '${measurand}' ${onPhaseStr}in template on connector id ${connectorId.toString()}`
+      )
+      continue
+    }
+    if (matchesSampledValueTemplate(template, chargingStation, measurand, measurandsKey, phase)) {
+      return template
+    }
+  }
+  return undefined
+}
+
 /**
  * Retrieves the sampled value template matching the given measurand and phase from configuration.
  * @param chargingStation - Target charging station
@@ -3035,61 +3109,23 @@ export const getSampledValueTemplate = (
     )
     return
   }
-  let sampledValueTemplates: SampledValueTemplate[] | undefined
-  if (evseId != null) {
-    const evseStatus = chargingStation.getEvseStatus(evseId)
-    if (evseStatus != null) {
-      if (isNotEmptyArray(evseStatus.MeterValues)) {
-        sampledValueTemplates = evseStatus.MeterValues
-      } else if (connectorLocalFallback) {
-        sampledValueTemplates = chargingStation.getConnectorStatus(connectorId, evseId)?.MeterValues
-      } else {
-        const connectorTemplates: SampledValueTemplate[] = []
-        for (const connectorStatus of evseStatus.connectors.values()) {
-          if (isNotEmptyArray(connectorStatus.MeterValues)) {
-            connectorTemplates.push(...connectorStatus.MeterValues)
-          }
-        }
-        sampledValueTemplates = isNotEmptyArray(connectorTemplates) ? connectorTemplates : undefined
-      }
-    }
-  } else {
-    sampledValueTemplates = chargingStation.getConnectorStatus(connectorId)?.MeterValues
-  }
-  for (
-    let index = 0;
-    isNotEmptyArray(sampledValueTemplates) && index < sampledValueTemplates.length;
-    index++
-  ) {
-    if (
-      !isMeasurandSupported(
-        sampledValueTemplates[index].measurand ?? MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER
-      )
-    ) {
-      logger.warn(
-        `${chargingStation.logPrefix()} ${moduleName}.getSampledValueTemplate: Unsupported MeterValues measurand '${measurand}' ${onPhaseStr}in template on connector id ${connectorId.toString()}`
-      )
-    } else if (
-      phase != null &&
-      sampledValueTemplates[index].phase === phase &&
-      sampledValueTemplates[index].measurand === measurand &&
-      getConfigurationKey(chargingStation, measurandsKey)?.value?.includes(measurand) === true
-    ) {
-      return sampledValueTemplates[index]
-    } else if (
-      phase == null &&
-      sampledValueTemplates[index].phase == null &&
-      sampledValueTemplates[index].measurand === measurand &&
-      getConfigurationKey(chargingStation, measurandsKey)?.value?.includes(measurand) === true
-    ) {
-      return sampledValueTemplates[index]
-    } else if (
-      measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER &&
-      (sampledValueTemplates[index].measurand == null ||
-        sampledValueTemplates[index].measurand === measurand)
-    ) {
-      return sampledValueTemplates[index]
-    }
+  const sampledValueTemplates = resolveSampledValueTemplates(
+    chargingStation,
+    connectorId,
+    evseId,
+    connectorLocalFallback
+  )
+  const matchingTemplate = findMatchingSampledValueTemplate(
+    sampledValueTemplates,
+    chargingStation,
+    connectorId,
+    measurand,
+    measurandsKey,
+    phase,
+    onPhaseStr
+  )
+  if (matchingTemplate != null) {
+    return matchingTemplate
   }
   if (measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER) {
     const errorMsg = `Missing MeterValues for default measurand '${measurand}' in template on connector id ${connectorId.toString()}`
