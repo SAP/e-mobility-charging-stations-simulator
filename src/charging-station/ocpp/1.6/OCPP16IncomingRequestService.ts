@@ -322,6 +322,12 @@ interface OCPP16StationState {
   triggeredMeterValueTargets?: Set<TriggeredMeterValueTarget>
 }
 
+interface ResolvedTriggerMeterValueCandidate {
+  readonly connectorId: number
+  readonly connectorStatus: ConnectorStatus
+  readonly transactionId?: number
+}
+
 interface TriggeredMeterValueTarget {
   cancelled?: boolean
   readonly connectorStatus: ConnectorStatus
@@ -993,6 +999,78 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
       this.triggerMeterValuesReservations.delete(target.triggerRequest)
       target.cancelled = true
       this.releaseTriggeredMeterValueTarget(undefined, target, true, stationState)
+    }
+  }
+
+  private buildTriggeredMeterValueTarget (
+    chargingStation: ChargingStation,
+    candidate: ResolvedTriggerMeterValueCandidate,
+    commandPayload: OCPP16TriggerMessageRequest,
+    reservedTargets: readonly TriggeredMeterValueTarget[]
+  ): null | TriggeredMeterValueTarget {
+    const delivery =
+      candidate.transactionId != null
+        ? TransactionMeterValueDeliveryBarrier.begin(
+          candidate.connectorStatus,
+          candidate.transactionId
+        )
+        : undefined
+    if (candidate.transactionId != null && delivery == null) {
+      this.settleTriggeredMeterValueTargets(reservedTargets)
+      return null
+    }
+    try {
+      const intervalState =
+        candidate.transactionId != null
+          ? captureTransactionIntervalState(candidate.connectorStatus)
+          : undefined
+      const builtMeterValue = buildMeterValue(chargingStation, {
+        context: OCPP16MeterValueContext.TRIGGER,
+        debug: false,
+        identity: {
+          advanceEnergy: true,
+          connectorId: candidate.connectorId,
+          snapshot: true,
+        },
+        interval: 0,
+        measurandsKey: OCPP16StandardParametersKey.MeterValuesSampledData,
+        transactionId: candidate.transactionId,
+      })
+      assertMeterValueBuilderResult(builtMeterValue, OCPPVersion.VERSION_16)
+      const meterValue = builtMeterValue
+      if (!isNotEmptyArray(meterValue.sampledValue)) {
+        delivery?.settle(true)
+        this.settleTriggeredMeterValueTargets(reservedTargets)
+        return null
+      }
+      const publicKeyIncluded =
+        candidate.transactionId != null &&
+        OCPP16ServiceUtils.appendSignedUpdatedReadings(
+          chargingStation,
+          candidate.connectorId,
+          candidate.transactionId,
+          meterValue,
+          OCPP16MeterValueContext.TRIGGER,
+          false
+        )
+      const request: OCPP16MeterValuesRequest = {
+        connectorId: candidate.connectorId,
+        meterValue: [meterValue],
+        ...(candidate.transactionId != null && { transactionId: candidate.transactionId }),
+      }
+      return {
+        connectorStatus: candidate.connectorStatus,
+        delivery,
+        intervalState,
+        publicKeyIncluded,
+        request,
+        transactionId: candidate.transactionId,
+        triggerRequest: commandPayload,
+      }
+    } catch {
+      delivery?.settle(true)
+      this.settleTriggeredMeterValueTargets(reservedTargets)
+      return null
     }
   }
 
@@ -2115,136 +2193,8 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
       case OCPP16MessageTrigger.Heartbeat:
       case OCPP16MessageTrigger.StatusNotification:
         return OCPP16Constants.OCPP_TRIGGER_MESSAGE_RESPONSE_ACCEPTED
-      case OCPP16MessageTrigger.MeterValues: {
-        const candidates =
-          connectorId != null
-            ? [{ connectorId, connectorStatus: chargingStation.getConnectorStatus(connectorId) }]
-            : [...chargingStation.iterateConnectors(true)]
-        if (isEmpty(candidates)) return OCPP16Constants.OCPP_TRIGGER_MESSAGE_RESPONSE_REJECTED
-
-        const plannedTransactions = new Map<ConnectorStatus, Set<number | undefined>>()
-        const resolvedCandidates: {
-          readonly connectorId: number
-          readonly connectorStatus: ConnectorStatus
-          readonly transactionId?: number
-        }[] = []
-        try {
-          for (const target of candidates) {
-            if (
-              target.connectorStatus == null ||
-              target.connectorStatus.transactionEnding === true
-            ) {
-              return OCPP16Constants.OCPP_TRIGGER_MESSAGE_RESPONSE_REJECTED
-            }
-            const transactionId =
-              target.connectorStatus.transactionStarted === true &&
-              target.connectorStatus.transactionId != null
-                ? convertToInt(target.connectorStatus.transactionId)
-                : undefined
-            const plannedForConnector = plannedTransactions.get(target.connectorStatus) ?? new Set()
-            if (
-              this.pendingTriggeredMeterValues.get(target.connectorStatus)?.has(transactionId) ===
-                true ||
-              plannedForConnector.has(transactionId)
-            ) {
-              return OCPP16Constants.OCPP_TRIGGER_MESSAGE_RESPONSE_REJECTED
-            }
-            plannedForConnector.add(transactionId)
-            plannedTransactions.set(target.connectorStatus, plannedForConnector)
-            resolvedCandidates.push({
-              connectorId: target.connectorId,
-              connectorStatus: target.connectorStatus,
-              transactionId,
-            })
-          }
-        } catch {
-          return OCPP16Constants.OCPP_TRIGGER_MESSAGE_RESPONSE_REJECTED
-        }
-
-        const targets: TriggeredMeterValueTarget[] = []
-        for (const target of resolvedCandidates) {
-          const delivery =
-            target.transactionId != null
-              ? TransactionMeterValueDeliveryBarrier.begin(
-                target.connectorStatus,
-                target.transactionId
-              )
-              : undefined
-          if (target.transactionId != null && delivery == null) {
-            for (const reservedTarget of targets) reservedTarget.delivery?.settle(true)
-            return OCPP16Constants.OCPP_TRIGGER_MESSAGE_RESPONSE_REJECTED
-          }
-          try {
-            const intervalState =
-              target.transactionId != null
-                ? captureTransactionIntervalState(target.connectorStatus)
-                : undefined
-            const builtMeterValue = buildMeterValue(chargingStation, {
-              context: OCPP16MeterValueContext.TRIGGER,
-              debug: false,
-              identity: {
-                advanceEnergy: true,
-                connectorId: target.connectorId,
-                snapshot: true,
-              },
-              interval: 0,
-              measurandsKey: OCPP16StandardParametersKey.MeterValuesSampledData,
-              transactionId: target.transactionId,
-            })
-            assertMeterValueBuilderResult(builtMeterValue, OCPPVersion.VERSION_16)
-            const meterValue = builtMeterValue
-            if (!isNotEmptyArray(meterValue.sampledValue)) {
-              delivery?.settle(true)
-              for (const reservedTarget of targets) reservedTarget.delivery?.settle(true)
-              return OCPP16Constants.OCPP_TRIGGER_MESSAGE_RESPONSE_REJECTED
-            }
-            const publicKeyIncluded =
-              target.transactionId != null &&
-              OCPP16ServiceUtils.appendSignedUpdatedReadings(
-                chargingStation,
-                target.connectorId,
-                target.transactionId,
-                meterValue,
-                OCPP16MeterValueContext.TRIGGER,
-                false
-              )
-            const request: OCPP16MeterValuesRequest = {
-              connectorId: target.connectorId,
-              meterValue: [meterValue],
-              ...(target.transactionId != null && { transactionId: target.transactionId }),
-            }
-            targets.push({
-              connectorStatus: target.connectorStatus,
-              delivery,
-              intervalState,
-              publicKeyIncluded,
-              request,
-              transactionId: target.transactionId,
-              triggerRequest: commandPayload,
-            })
-          } catch {
-            delivery?.settle(true)
-            for (const reservedTarget of targets) reservedTarget.delivery?.settle(true)
-            return OCPP16Constants.OCPP_TRIGGER_MESSAGE_RESPONSE_REJECTED
-          }
-        }
-
-        const stationState = this.getOrCreateStationState(chargingStation)
-        if (stationState.stopped === true) {
-          for (const target of targets) target.delivery?.settle(true)
-          return OCPP16Constants.OCPP_TRIGGER_MESSAGE_RESPONSE_REJECTED
-        }
-        stationState.triggeredMeterValueTargets ??= new Set()
-        for (const target of targets) {
-          const pendingTransactionIds =
-            this.pendingTriggeredMeterValues.get(target.connectorStatus) ?? new Set()
-          pendingTransactionIds.add(target.transactionId)
-          this.pendingTriggeredMeterValues.set(target.connectorStatus, pendingTransactionIds)
-          stationState.triggeredMeterValueTargets.add(target)
-        }
-        this.triggerMeterValuesReservations.set(commandPayload, targets)
-        return OCPP16Constants.OCPP_TRIGGER_MESSAGE_RESPONSE_ACCEPTED
-      }
+      case OCPP16MessageTrigger.MeterValues:
+        return this.handleTriggerMeterValues(chargingStation, commandPayload)
       default:
         return OCPP16Constants.OCPP_TRIGGER_MESSAGE_RESPONSE_NOT_IMPLEMENTED
     }
@@ -2324,6 +2274,45 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
       return OCPP16Constants.OCPP_RESPONSE_EMPTY
     }
     return OCPP16Constants.OCPP_RESPONSE_EMPTY
+  }
+
+  private handleTriggerMeterValues (
+    chargingStation: ChargingStation,
+    commandPayload: OCPP16TriggerMessageRequest
+  ): OCPP16TriggerMessageResponse {
+    const { connectorId } = commandPayload
+    const resolvedCandidates = this.resolveTriggerMeterValueCandidates(chargingStation, connectorId)
+    if (resolvedCandidates == null) {
+      return OCPP16Constants.OCPP_TRIGGER_MESSAGE_RESPONSE_REJECTED
+    }
+    const targets: TriggeredMeterValueTarget[] = []
+    for (const candidate of resolvedCandidates) {
+      const target = this.buildTriggeredMeterValueTarget(
+        chargingStation,
+        candidate,
+        commandPayload,
+        targets
+      )
+      if (target == null) {
+        return OCPP16Constants.OCPP_TRIGGER_MESSAGE_RESPONSE_REJECTED
+      }
+      targets.push(target)
+    }
+    const stationState = this.getOrCreateStationState(chargingStation)
+    if (stationState.stopped === true) {
+      this.settleTriggeredMeterValueTargets(targets)
+      return OCPP16Constants.OCPP_TRIGGER_MESSAGE_RESPONSE_REJECTED
+    }
+    stationState.triggeredMeterValueTargets ??= new Set()
+    for (const target of targets) {
+      const pendingTransactionIds =
+        this.pendingTriggeredMeterValues.get(target.connectorStatus) ?? new Set()
+      pendingTransactionIds.add(target.transactionId)
+      this.pendingTriggeredMeterValues.set(target.connectorStatus, pendingTransactionIds)
+      stationState.triggeredMeterValueTargets.add(target)
+    }
+    this.triggerMeterValuesReservations.set(commandPayload, targets)
+    return OCPP16Constants.OCPP_TRIGGER_MESSAGE_RESPONSE_ACCEPTED
   }
 
   private isRemoteStartTransactionChargingProfileValid (
@@ -2479,6 +2468,51 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     return response
   }
 
+  private resolveTriggerMeterValueCandidates (
+    chargingStation: ChargingStation,
+    connectorId: number | undefined
+  ): null | ResolvedTriggerMeterValueCandidate[] {
+    const candidates =
+      connectorId != null
+        ? [{ connectorId, connectorStatus: chargingStation.getConnectorStatus(connectorId) }]
+        : [...chargingStation.iterateConnectors(true)]
+    if (isEmpty(candidates)) {
+      return null
+    }
+    const plannedTransactions = new Map<ConnectorStatus, Set<number | undefined>>()
+    const resolvedCandidates: ResolvedTriggerMeterValueCandidate[] = []
+    try {
+      for (const target of candidates) {
+        if (target.connectorStatus == null || target.connectorStatus.transactionEnding === true) {
+          return null
+        }
+        const transactionId =
+          target.connectorStatus.transactionStarted === true &&
+          target.connectorStatus.transactionId != null
+            ? convertToInt(target.connectorStatus.transactionId)
+            : undefined
+        const plannedForConnector = plannedTransactions.get(target.connectorStatus) ?? new Set()
+        if (
+          this.pendingTriggeredMeterValues.get(target.connectorStatus)?.has(transactionId) ===
+            true ||
+          plannedForConnector.has(transactionId)
+        ) {
+          return null
+        }
+        plannedForConnector.add(transactionId)
+        plannedTransactions.set(target.connectorStatus, plannedForConnector)
+        resolvedCandidates.push({
+          connectorId: target.connectorId,
+          connectorStatus: target.connectorStatus,
+          transactionId,
+        })
+      }
+    } catch {
+      return null
+    }
+    return resolvedCandidates
+  }
+
   /**
    * Assigns the connector on which a RemoteStartTransaction request starts to the
    * request payload, falling back to the first available connector when none is specified.
@@ -2519,6 +2553,12 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     })
     if (chargingStation.stationInfo != null) {
       chargingStation.stationInfo.firmwareStatus = status
+    }
+  }
+
+  private settleTriggeredMeterValueTargets (targets: readonly TriggeredMeterValueTarget[]): void {
+    for (const target of targets) {
+      target.delivery?.settle(true)
     }
   }
 
