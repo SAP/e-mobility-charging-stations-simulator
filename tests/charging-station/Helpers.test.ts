@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict'
-import { afterEach, beforeEach, describe, it } from 'node:test'
+import { afterEach, beforeEach, describe, it, mock } from 'node:test'
 
 import {
   type ChargingStationNameTemplate,
@@ -1233,6 +1233,13 @@ await describe('Helpers', async () => {
   })
 
   await describe('getChargingStationChargingProfilesLimit schedule preparation', async () => {
+    // DST-stable frozen clock for deterministic schedule translation.
+    const frozenNow = Date.UTC(2024, 6, 15, 12, 0, 0)
+
+    beforeEach(() => {
+      mock.timers.enable({ apis: ['Date'], now: frozenNow })
+    })
+
     await it('should evaluate a daily recurring profile translated to the current interval', () => {
       const station = seedConnectorZeroWithProfiles([
         {
