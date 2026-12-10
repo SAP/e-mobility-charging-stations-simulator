@@ -215,6 +215,15 @@ interface BufferedMessageInFlight {
   waitingForCallGate: boolean
 }
 
+interface BufferedMessageSendContext {
+  bufferedMessageInFlight: BufferedMessageInFlight
+  commandName: RequestCommand | undefined
+  messageIdx: number
+  messageType: MessageType
+  replayConnection: WebSocket
+  replayLifecycleSignal: AbortSignal | undefined
+}
+
 interface ConfigurationSaveRequest {
   readonly configurationHash: string
   readonly lifecycleSignal: AbortSignal
@@ -2270,6 +2279,68 @@ export class ChargingStation extends EventEmitter {
     )
   }
 
+  /**
+   * Dispatches the buffered message send: request messages acquire the outgoing-call gate first,
+   * releasing it and resuming the drain when the station state no longer allows the send; other
+   * messages are sent directly.
+   * @param sendContext - The prepared buffered message send context.
+   * @param onCompleteCallback - Invoked when the buffer drain should continue.
+   */
+  private dispatchBufferedMessageSend (
+    sendContext: BufferedMessageSendContext,
+    onCompleteCallback: () => void
+  ): void {
+    const { bufferedMessageInFlight, replayConnection } = sendContext
+    const { isRequest, messageId } = bufferedMessageInFlight
+    if (isRequest && messageId != null) {
+      const cachedResponseTimeoutMs = this.requests.get(messageId)?.[7] ?? 0
+      const replaySlotTimeoutMs = clampToSafeTimerValue(
+        clampToSafeTimerValue(OCPPConstants.OCPP_WEBSOCKET_TIMEOUT_MS) +
+          clampToSafeTimerValue(cachedResponseTimeoutMs)
+      )
+      this.ocppRequestService
+        .acquireOutgoingCall(this, messageId, replaySlotTimeoutMs, () => true)
+        .then(() => {
+          bufferedMessageInFlight.waitingForCallGate = false
+          if (
+            this.isStopping() ||
+            !this.inAcceptedState() ||
+            bufferedMessageInFlight.retracted ||
+            replayConnection !== this.wsConnection
+          ) {
+            this.ocppRequestService.releaseOutgoingCall(this, messageId)
+            if (this.bufferedMessageInFlight === bufferedMessageInFlight) {
+              delete this.bufferedMessageInFlight
+            }
+            onCompleteCallback()
+            this.flushMessageBuffer()
+            return undefined
+          }
+          this.sendBufferedMessageInFlight(sendContext, onCompleteCallback)
+          return undefined
+        })
+        .catch(() => {
+          if (this.bufferedMessageInFlight === bufferedMessageInFlight) {
+            delete this.bufferedMessageInFlight
+          }
+          onCompleteCallback()
+          if (
+            !this.isStopping() &&
+            this.isWebSocketConnectionOpened() &&
+            isNotEmptyArray(this.messageQueue)
+          ) {
+            const hasBufferedResponse = this.messageQueue.some(bufferedMessage =>
+              this.isBufferedMessageResponse(bufferedMessage)
+            )
+            if (hasBufferedResponse) this.flushMessageBuffer()
+            else this.setIntervalFlushMessageBuffer()
+          }
+        })
+    } else {
+      this.sendBufferedMessageInFlight(sendContext, onCompleteCallback)
+    }
+  }
+
   private async dispatchIncomingMessage (
     request: ErrorResponse | IncomingRequest | Response,
     messageLifecycleSignal: AbortSignal,
@@ -4135,6 +4206,69 @@ export class ChargingStation extends EventEmitter {
     return this.inAcceptedState() ? 0 : -1
   }
 
+  /**
+   * Resolves the next buffered message to send and prepares its in-flight send context,
+   * performing the abort side effects (completion callback, entry removal, replay rescheduling)
+   * when the message cannot be sent now.
+   * @param onCompleteCallback - Invoked when the buffered message cannot be sent now.
+   * @param messageIdx - Replay iteration index, defaulted to 0.
+   * @returns The prepared send context, or null when sending is aborted or deferred.
+   */
+  private resolveBufferedMessageInFlight (
+    onCompleteCallback: () => void,
+    messageIdx?: number
+  ): BufferedMessageSendContext | null {
+    const messageIndex = this.resolveBufferedMessageIndex()
+    if (messageIndex < 0) {
+      onCompleteCallback()
+      return null
+    }
+    const message = this.messageQueue[messageIndex]
+    const entry = this.bufferedMessageEntries[messageIndex] ?? {}
+    this.bufferedMessageEntries[messageIndex] = entry
+    let commandName: RequestCommand | undefined
+    let messageId: string | undefined
+    const replayIteration = messageIdx ?? 0
+    const parsedMessage = this.parseBufferedMessage(message)
+    if (parsedMessage === undefined) {
+      this.removeBufferedMessageEntry(messageIndex, true)
+      this.sendMessageBuffer(onCompleteCallback, replayIteration)
+      return null
+    }
+    const [messageType] = parsedMessage
+    const isRequest = messageType === MessageType.CALL_MESSAGE
+    if (isRequest && !this.inAcceptedState()) {
+      onCompleteCallback()
+      return null
+    }
+    if (parsedMessage[0] === MessageType.CALL_MESSAGE) {
+      ;[, messageId, commandName] = parsedMessage
+    }
+    const bufferedMessageInFlight: BufferedMessageInFlight = {
+      entry,
+      isRequest,
+      message,
+      ...(messageId != null && { messageId }),
+      retracted: false,
+      waitingForCallGate: isRequest,
+    }
+    this.bufferedMessageInFlight = bufferedMessageInFlight
+    const replayConnection = this.wsConnection
+    if (replayConnection == null) {
+      delete this.bufferedMessageInFlight
+      onCompleteCallback()
+      return null
+    }
+    return {
+      bufferedMessageInFlight,
+      commandName,
+      messageIdx: replayIteration,
+      messageType,
+      replayConnection,
+      replayLifecycleSignal: this.lifecycleAbortController?.signal,
+    }
+  }
+
   private resolveTransactionEventQueueSaveWaiters (throughVersion: number): void {
     const waitersByVersion = (
       this as unknown as {
@@ -4434,6 +4568,79 @@ export class ChargingStation extends EventEmitter {
       })
   }
 
+  /**
+   * Sends the buffered message over the replay connection and settles the outcome: success
+   * finalization or error logging, outgoing-call release, in-flight cleanup and replay rescheduling.
+   * @param sendContext - The prepared buffered message send context.
+   * @param onCompleteCallback - Invoked when the buffer drain should continue.
+   */
+  private sendBufferedMessageInFlight (
+    sendContext: BufferedMessageSendContext,
+    onCompleteCallback: () => void
+  ): void {
+    const {
+      bufferedMessageInFlight,
+      commandName,
+      messageIdx,
+      messageType,
+      replayConnection,
+      replayLifecycleSignal,
+    } = sendContext
+    const { isRequest, messageId } = bufferedMessageInFlight
+    const messageToSend = bufferedMessageInFlight.message
+    const beginId =
+      isRequest && commandName != null ? PerformanceStatistics.beginMeasure(commandName) : undefined
+    let settled = false
+    const settleBufferedSend = (error?: Error): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(sendTimeout)
+      if (isRequest && commandName != null && beginId != null) {
+        PerformanceStatistics.endMeasure(commandName, beginId)
+      }
+      if (
+        isRequest &&
+        messageId != null &&
+        (error != null ||
+          bufferedMessageInFlight.retracted ||
+          replayConnection !== this.wsConnection ||
+          !this.requests.has(messageId))
+      ) {
+        this.ocppRequestService.releaseOutgoingCall(this, messageId)
+      }
+      if (this.bufferedMessageInFlight === bufferedMessageInFlight) {
+        delete this.bufferedMessageInFlight
+      }
+      if (error == null) {
+        this.finalizeBufferedSendSuccess(bufferedMessageInFlight, replayConnection, messageType)
+      } else {
+        logger.error(
+          `${this.logPrefix()} ${moduleName}.sendMessageBuffer: Error while sending buffered ${getMessageTypeString(messageType)} OCPP message '${messageToSend}':`,
+          error
+        )
+      }
+      if (bufferedMessageInFlight.stopDrain === true) {
+        onCompleteCallback()
+        this.flushMessageBuffer()
+        return
+      }
+      this.scheduleBufferedReplay(onCompleteCallback, messageIdx, replayLifecycleSignal)
+    }
+    const sendTimeout = setTimeout(() => {
+      settleBufferedSend(
+        new OCPPError(
+          ErrorType.GENERIC_ERROR,
+          `Timeout ${formatDurationMilliSeconds(OCPPConstants.OCPP_WEBSOCKET_TIMEOUT_MS)} sending buffered ${getMessageTypeString(messageType)} OCPP message '${messageToSend}'`
+        )
+      )
+    }, OCPPConstants.OCPP_WEBSOCKET_TIMEOUT_MS)
+    try {
+      replayConnection.send(messageToSend, settleBufferedSend)
+    } catch (error: unknown) {
+      settleBufferedSend(ensureError(error))
+    }
+  }
+
   private sendMessageBuffer (onCompleteCallback: () => void, messageIdx?: number): void {
     if (this.bufferedMessageEntries.length < this.messageQueue.length) {
       this.bufferedMessageEntries.push(
@@ -4447,152 +4654,10 @@ export class ChargingStation extends EventEmitter {
       onCompleteCallback()
       return
     }
-    const replayLifecycleSignal = this.lifecycleAbortController?.signal
     if (isNotEmptyArray<string>(this.messageQueue)) {
-      const messageIndex = this.resolveBufferedMessageIndex()
-      if (messageIndex < 0) {
-        onCompleteCallback()
-        return
-      }
-      const message = this.messageQueue[messageIndex]
-      const entry = this.bufferedMessageEntries[messageIndex] ?? {}
-      this.bufferedMessageEntries[messageIndex] = entry
-      let commandName: RequestCommand | undefined
-      let messageId: string | undefined
-      messageIdx ??= 0
-      const parsedMessage = this.parseBufferedMessage(message)
-      if (parsedMessage === undefined) {
-        this.removeBufferedMessageEntry(messageIndex, true)
-        this.sendMessageBuffer(onCompleteCallback, messageIdx)
-        return
-      }
-      const [messageType] = parsedMessage
-      const isRequest = messageType === MessageType.CALL_MESSAGE
-      if (isRequest && !this.inAcceptedState()) {
-        onCompleteCallback()
-        return
-      }
-      if (parsedMessage[0] === MessageType.CALL_MESSAGE) {
-        ;[, messageId, commandName] = parsedMessage
-      }
-      const bufferedMessageInFlight: BufferedMessageInFlight = {
-        entry,
-        isRequest,
-        message,
-        ...(messageId != null && { messageId }),
-        retracted: false,
-        waitingForCallGate: isRequest,
-      }
-      this.bufferedMessageInFlight = bufferedMessageInFlight
-      const replayConnection = this.wsConnection
-      if (replayConnection == null) {
-        delete this.bufferedMessageInFlight
-        onCompleteCallback()
-        return
-      }
-      const sendBufferedMessage = (): void => {
-        const messageToSend = bufferedMessageInFlight.message
-        const beginId =
-          isRequest && commandName != null
-            ? PerformanceStatistics.beginMeasure(commandName)
-            : undefined
-        let settled = false
-        const settleBufferedSend = (error?: Error): void => {
-          if (settled) return
-          settled = true
-          clearTimeout(sendTimeout)
-          if (isRequest && commandName != null && beginId != null) {
-            PerformanceStatistics.endMeasure(commandName, beginId)
-          }
-          if (
-            isRequest &&
-            messageId != null &&
-            (error != null ||
-              bufferedMessageInFlight.retracted ||
-              replayConnection !== this.wsConnection ||
-              !this.requests.has(messageId))
-          ) {
-            this.ocppRequestService.releaseOutgoingCall(this, messageId)
-          }
-          if (this.bufferedMessageInFlight === bufferedMessageInFlight) {
-            delete this.bufferedMessageInFlight
-          }
-          if (error == null) {
-            this.finalizeBufferedSendSuccess(bufferedMessageInFlight, replayConnection, messageType)
-          } else {
-            logger.error(
-              `${this.logPrefix()} ${moduleName}.sendMessageBuffer: Error while sending buffered ${getMessageTypeString(messageType)} OCPP message '${messageToSend}':`,
-              error
-            )
-          }
-          if (bufferedMessageInFlight.stopDrain === true) {
-            onCompleteCallback()
-            this.flushMessageBuffer()
-            return
-          }
-          this.scheduleBufferedReplay(onCompleteCallback, messageIdx, replayLifecycleSignal)
-        }
-        const sendTimeout = setTimeout(() => {
-          settleBufferedSend(
-            new OCPPError(
-              ErrorType.GENERIC_ERROR,
-              `Timeout ${formatDurationMilliSeconds(OCPPConstants.OCPP_WEBSOCKET_TIMEOUT_MS)} sending buffered ${getMessageTypeString(messageType)} OCPP message '${messageToSend}'`
-            )
-          )
-        }, OCPPConstants.OCPP_WEBSOCKET_TIMEOUT_MS)
-        try {
-          replayConnection.send(messageToSend, settleBufferedSend)
-        } catch (error: unknown) {
-          settleBufferedSend(ensureError(error))
-        }
-      }
-      if (isRequest && messageId != null) {
-        const cachedResponseTimeoutMs = this.requests.get(messageId)?.[7] ?? 0
-        const replaySlotTimeoutMs = clampToSafeTimerValue(
-          clampToSafeTimerValue(OCPPConstants.OCPP_WEBSOCKET_TIMEOUT_MS) +
-            clampToSafeTimerValue(cachedResponseTimeoutMs)
-        )
-        this.ocppRequestService
-          .acquireOutgoingCall(this, messageId, replaySlotTimeoutMs, () => true)
-          .then(() => {
-            bufferedMessageInFlight.waitingForCallGate = false
-            if (
-              this.isStopping() ||
-              !this.inAcceptedState() ||
-              bufferedMessageInFlight.retracted ||
-              replayConnection !== this.wsConnection
-            ) {
-              this.ocppRequestService.releaseOutgoingCall(this, messageId)
-              if (this.bufferedMessageInFlight === bufferedMessageInFlight) {
-                delete this.bufferedMessageInFlight
-              }
-              onCompleteCallback()
-              this.flushMessageBuffer()
-              return undefined
-            }
-            sendBufferedMessage()
-            return undefined
-          })
-          .catch(() => {
-            if (this.bufferedMessageInFlight === bufferedMessageInFlight) {
-              delete this.bufferedMessageInFlight
-            }
-            onCompleteCallback()
-            if (
-              !this.isStopping() &&
-              this.isWebSocketConnectionOpened() &&
-              isNotEmptyArray(this.messageQueue)
-            ) {
-              const hasBufferedResponse = this.messageQueue.some(bufferedMessage =>
-                this.isBufferedMessageResponse(bufferedMessage)
-              )
-              if (hasBufferedResponse) this.flushMessageBuffer()
-              else this.setIntervalFlushMessageBuffer()
-            }
-          })
-      } else {
-        sendBufferedMessage()
-      }
+      const sendContext = this.resolveBufferedMessageInFlight(onCompleteCallback, messageIdx)
+      if (sendContext == null) return
+      this.dispatchBufferedMessageSend(sendContext, onCompleteCallback)
     } else {
       onCompleteCallback()
     }
