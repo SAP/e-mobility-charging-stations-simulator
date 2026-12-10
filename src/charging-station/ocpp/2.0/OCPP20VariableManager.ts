@@ -92,6 +92,16 @@ const computeScopedConfigurationKeyName = (
   )
 }
 
+interface PairedBounds {
+  maxValue?: string
+  minValue?: string
+}
+
+interface SavedOverrides {
+  prevMax: string | undefined
+  prevMin: string | undefined
+}
+
 export class OCPP20VariableManager {
   private static instance: null | OCPP20VariableManager = null
 
@@ -231,42 +241,33 @@ export class OCPP20VariableManager {
   ): OCPP20SetVariableResultType[] {
     this.validatePersistentMappings(chargingStation)
     const stationId = this.getStationId(chargingStation)
-
-    // Collect paired MinSet/MaxSet entries for atomic cross-validation
-    const pairedBounds = new Map<string, { maxValue?: string; minValue?: string }>()
-    for (const variableData of setVariableData) {
-      const resolvedAttr = variableData.attributeType ?? AttributeEnumType.Actual
-      if (resolvedAttr !== AttributeEnumType.MinSet && resolvedAttr !== AttributeEnumType.MaxSet) {
-        continue
-      }
-      const varKey = buildScopedVariableKey(variableData.component, variableData.variable)
-      const pairedBoundsEntry = pairedBounds.get(varKey) ?? {}
-      if (resolvedAttr === AttributeEnumType.MinSet) {
-        pairedBoundsEntry.minValue = variableData.attributeValue
-      } else {
-        pairedBoundsEntry.maxValue = variableData.attributeValue
-      }
-      pairedBounds.set(varKey, pairedBoundsEntry)
-    }
-
+    const pairedBounds = this.collectPairedBounds(setVariableData)
     // Pre-apply coherent MinSet/MaxSet pairs so per-item cross-check sees paired values
-    const savedOverrides = new Map<
-      string,
-      { prevMax: string | undefined; prevMin: string | undefined }
-    >()
-    for (const [varKey, pair] of pairedBounds) {
-      if (pair.minValue == null || pair.maxValue == null) continue
-      const newMin = convertToIntOrNaN(pair.minValue)
-      const newMax = convertToIntOrNaN(pair.maxValue)
-      if (Number.isNaN(newMin) || Number.isNaN(newMax) || newMin > newMax) continue
-      savedOverrides.set(varKey, {
-        prevMax: this.getMaxSetOverrides(stationId).get(varKey),
-        prevMin: this.getMinSetOverrides(stationId).get(varKey),
-      })
-      this.getMinSetOverrides(stationId).set(varKey, pair.minValue)
-      this.getMaxSetOverrides(stationId).set(varKey, pair.maxValue)
-    }
+    const savedOverrides = this.preApplyConsistentBounds(pairedBounds, stationId)
+    const results = this.applySetVariables(chargingStation, setVariableData)
+    this.rollbackRejectedBounds(savedOverrides, stationId, setVariableData, results)
+    return results
+  }
 
+  public validatePersistentMappings (chargingStation: ChargingStation): void {
+    const stationId = this.getStationId(chargingStation)
+    if (this.validatedStations.has(stationId)) return
+    const invalidVariables = this.getInvalidVariables(stationId)
+    invalidVariables.clear()
+    for (const metaKey of Object.keys(VARIABLE_REGISTRY)) {
+      this.validatePersistentVariableMapping(
+        chargingStation,
+        VARIABLE_REGISTRY[metaKey],
+        invalidVariables
+      )
+    }
+    this.validatedStations.add(stationId)
+  }
+
+  private applySetVariables (
+    chargingStation: ChargingStation,
+    setVariableData: OCPP20SetVariableDataType[]
+  ): OCPP20SetVariableResultType[] {
     const results: OCPP20SetVariableResultType[] = []
     for (const variableData of setVariableData) {
       try {
@@ -289,67 +290,28 @@ export class OCPP20VariableManager {
         })
       }
     }
-
-    // Rollback pre-applied overrides for rejected items
-    for (const [varKey, saved] of savedOverrides) {
-      let minRejected = false
-      let maxRejected = false
-      for (let i = 0; i < setVariableData.length; i++) {
-        const data = setVariableData[i]
-        const resolvedAttr = data.attributeType ?? AttributeEnumType.Actual
-        if (
-          resolvedAttr !== AttributeEnumType.MinSet &&
-          resolvedAttr !== AttributeEnumType.MaxSet
-        ) {
-          continue
-        }
-        const itemKey = buildScopedVariableKey(data.component, data.variable)
-        if (itemKey !== varKey) continue
-        if (
-          resolvedAttr === AttributeEnumType.MinSet &&
-          results[i].attributeStatus !== SetVariableStatusEnumType.Accepted
-        ) {
-          minRejected = true
-        }
-        if (
-          resolvedAttr === AttributeEnumType.MaxSet &&
-          results[i].attributeStatus !== SetVariableStatusEnumType.Accepted
-        ) {
-          maxRejected = true
-        }
-      }
-      if (minRejected) {
-        if (saved.prevMin != null) {
-          this.getMinSetOverrides(stationId).set(varKey, saved.prevMin)
-        } else {
-          this.getMinSetOverrides(stationId).delete(varKey)
-        }
-      }
-      if (maxRejected) {
-        if (saved.prevMax != null) {
-          this.getMaxSetOverrides(stationId).set(varKey, saved.prevMax)
-        } else {
-          this.getMaxSetOverrides(stationId).delete(varKey)
-        }
-      }
-    }
-
     return results
   }
 
-  public validatePersistentMappings (chargingStation: ChargingStation): void {
-    const stationId = this.getStationId(chargingStation)
-    if (this.validatedStations.has(stationId)) return
-    const invalidVariables = this.getInvalidVariables(stationId)
-    invalidVariables.clear()
-    for (const metaKey of Object.keys(VARIABLE_REGISTRY)) {
-      this.validatePersistentVariableMapping(
-        chargingStation,
-        VARIABLE_REGISTRY[metaKey],
-        invalidVariables
-      )
+  private collectPairedBounds (
+    setVariableData: OCPP20SetVariableDataType[]
+  ): Map<string, PairedBounds> {
+    const pairedBounds = new Map<string, PairedBounds>()
+    for (const variableData of setVariableData) {
+      const resolvedAttr = variableData.attributeType ?? AttributeEnumType.Actual
+      if (resolvedAttr !== AttributeEnumType.MinSet && resolvedAttr !== AttributeEnumType.MaxSet) {
+        continue
+      }
+      const varKey = buildScopedVariableKey(variableData.component, variableData.variable)
+      const pairedBoundsEntry = pairedBounds.get(varKey) ?? {}
+      if (resolvedAttr === AttributeEnumType.MinSet) {
+        pairedBoundsEntry.minValue = variableData.attributeValue
+      } else {
+        pairedBoundsEntry.maxValue = variableData.attributeValue
+      }
+      pairedBounds.set(varKey, pairedBoundsEntry)
     }
-    this.validatedStations.add(stationId)
+    return pairedBounds
   }
 
   private getInvalidVariables (stationId: string): Set<string> {
@@ -541,6 +503,26 @@ export class OCPP20VariableManager {
     )
   }
 
+  private preApplyConsistentBounds (
+    pairedBounds: Map<string, PairedBounds>,
+    stationId: string
+  ): Map<string, SavedOverrides> {
+    const savedOverrides = new Map<string, SavedOverrides>()
+    for (const [varKey, pair] of pairedBounds) {
+      if (pair.minValue == null || pair.maxValue == null) continue
+      const newMin = convertToIntOrNaN(pair.minValue)
+      const newMax = convertToIntOrNaN(pair.maxValue)
+      if (Number.isNaN(newMin) || Number.isNaN(newMax) || newMin > newMax) continue
+      savedOverrides.set(varKey, {
+        prevMax: this.getMaxSetOverrides(stationId).get(varKey),
+        prevMin: this.getMinSetOverrides(stationId).get(varKey),
+      })
+      this.getMinSetOverrides(stationId).set(varKey, pair.minValue)
+      this.getMaxSetOverrides(stationId).set(varKey, pair.maxValue)
+    }
+    return savedOverrides
+  }
+
   private rejectGet (
     variable: VariableType,
     component: ComponentType,
@@ -647,6 +629,37 @@ export class OCPP20VariableManager {
     return value
   }
 
+  private resolveRejectedBounds (
+    varKey: string,
+    setVariableData: OCPP20SetVariableDataType[],
+    results: OCPP20SetVariableResultType[]
+  ): { maxRejected: boolean; minRejected: boolean } {
+    let minRejected = false
+    let maxRejected = false
+    for (let i = 0; i < setVariableData.length; i++) {
+      const data = setVariableData[i]
+      const resolvedAttr = data.attributeType ?? AttributeEnumType.Actual
+      if (resolvedAttr !== AttributeEnumType.MinSet && resolvedAttr !== AttributeEnumType.MaxSet) {
+        continue
+      }
+      const itemKey = buildScopedVariableKey(data.component, data.variable)
+      if (itemKey !== varKey) continue
+      if (
+        resolvedAttr === AttributeEnumType.MinSet &&
+        results[i].attributeStatus !== SetVariableStatusEnumType.Accepted
+      ) {
+        minRejected = true
+      }
+      if (
+        resolvedAttr === AttributeEnumType.MaxSet &&
+        results[i].attributeStatus !== SetVariableStatusEnumType.Accepted
+      ) {
+        maxRejected = true
+      }
+    }
+    return { maxRejected, minRejected }
+  }
+
   private resolveSetAttribute (
     variable: VariableType,
     component: ComponentType,
@@ -732,6 +745,39 @@ export class OCPP20VariableManager {
 
     value = applyPostProcess(chargingStation, variableMetadata, value)
     return value
+  }
+
+  private restoreBoundOverride (
+    overrides: Map<string, string>,
+    varKey: string,
+    previousValue: string | undefined
+  ): void {
+    if (previousValue != null) {
+      overrides.set(varKey, previousValue)
+    } else {
+      overrides.delete(varKey)
+    }
+  }
+
+  private rollbackRejectedBounds (
+    savedOverrides: Map<string, SavedOverrides>,
+    stationId: string,
+    setVariableData: OCPP20SetVariableDataType[],
+    results: OCPP20SetVariableResultType[]
+  ): void {
+    for (const [varKey, saved] of savedOverrides) {
+      const { maxRejected, minRejected } = this.resolveRejectedBounds(
+        varKey,
+        setVariableData,
+        results
+      )
+      if (minRejected) {
+        this.restoreBoundOverride(this.getMinSetOverrides(stationId), varKey, saved.prevMin)
+      }
+      if (maxRejected) {
+        this.restoreBoundOverride(this.getMaxSetOverrides(stationId), varKey, saved.prevMax)
+      }
+    }
   }
 
   private setVariable (
