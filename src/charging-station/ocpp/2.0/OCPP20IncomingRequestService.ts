@@ -2986,163 +2986,13 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       `${chargingStation.logPrefix()} ${moduleName}.handleRequestReset: Reset request received with type ${commandPayload.type}${evseSuffix}`
     )
 
-    const { evseId, type } = commandPayload
-
-    if (
-      !OCPP20ServiceUtils.readVariableAsBoolean(
-        chargingStation,
-        OCPP20ComponentName.EVSE,
-        OCPP20OptionalVariableName.AllowReset,
-        true
-      )
-    ) {
-      logger.warn(
-        `${chargingStation.logPrefix()} ${moduleName}.handleRequestReset: AllowReset is false, rejecting reset request`
-      )
-      return {
-        status: ResetStatusEnumType.Rejected,
-        statusInfo: {
-          additionalInfo: 'AllowReset variable is set to false',
-          reasonCode: ReasonCodeEnumType.NotEnabled,
-        },
-      }
-    }
-
-    if (this.hasFirmwareUpdateInProgress(chargingStation)) {
-      logger.warn(
-        `${chargingStation.logPrefix()} ${moduleName}.handleRequestReset: Firmware update in progress, rejecting reset request`
-      )
-      return {
-        status: ResetStatusEnumType.Rejected,
-        statusInfo: {
-          additionalInfo: 'Firmware update is in progress',
-          reasonCode: ReasonCodeEnumType.FwUpdateInProgress,
-        },
-      }
-    }
-
-    if (evseId != null && evseId > 0) {
-      if (!chargingStation.hasEvses) {
-        logger.warn(
-          `${chargingStation.logPrefix()} ${moduleName}.handleRequestReset: Charging station does not support EVSE-specific reset`
-        )
-        return {
-          status: ResetStatusEnumType.Rejected,
-          statusInfo: {
-            additionalInfo: 'Charging station does not support resetting individual EVSE',
-            reasonCode: ReasonCodeEnumType.UnsupportedRequest,
-          },
-        }
-      }
-
-      const evseExists = chargingStation.hasEvse(evseId)
-      if (!evseExists) {
-        logger.warn(
-          `${chargingStation.logPrefix()} ${moduleName}.handleRequestReset: EVSE ${evseId.toString()} not found, rejecting reset request`
-        )
-        return {
-          status: ResetStatusEnumType.Rejected,
-          statusInfo: {
-            additionalInfo: `EVSE ${evseId.toString()} does not exist on charging station`,
-            reasonCode: ReasonCodeEnumType.UnknownEvse,
-          },
-        }
-      }
-    }
-
-    const hasActiveTransactions = chargingStation.getNumberOfRunningTransactions() > 0
-
-    let evseHasActiveTransactions = false
-    if (evseId != null && evseId > 0) {
-      const evse = chargingStation.getEvseStatus(evseId)
-      if (evse != null) {
-        evseHasActiveTransactions = this.hasEvseActiveTransactions(evse)
-      }
-    }
+    const rejection = this.resolveResetRejection(chargingStation, commandPayload)
+    if (rejection != null) return rejection
 
     try {
-      if (type === ResetEnumType.Immediate) {
-        if (evseId != null && evseId > 0) {
-          logger.info(
-            `${chargingStation.logPrefix()} ${moduleName}.handleRequestReset: Immediate EVSE reset ${evseHasActiveTransactions ? 'with active transaction, will terminate transaction and reset' : 'without active transactions for'} EVSE ${evseId.toString()}`
-          )
-          this.pendingResetActions.set(commandPayload, async lifecycleSignal => {
-            if (!this.isResetLifecycleCurrent(chargingStation, lifecycleSignal)) return
-            const currentEvse = chargingStation.getEvseStatus(evseId)
-            const terminateTransactions =
-              currentEvse != null && this.hasEvseActiveTransactions(currentEvse)
-            if (terminateTransactions) {
-              await this.terminateEvseTransactions(
-                chargingStation,
-                evseId,
-                OCPP20ReasonEnumType.ImmediateReset
-              )
-              if (!this.isResetLifecycleCurrent(chargingStation, lifecycleSignal)) return
-            }
-            this.scheduleEvseReset(chargingStation, evseId, terminateTransactions, lifecycleSignal)
-          })
-          return { status: ResetStatusEnumType.Accepted }
-        }
-        logger.info(
-          `${chargingStation.logPrefix()} ${moduleName}.handleRequestReset: Immediate reset ${hasActiveTransactions ? 'with active transactions, will terminate transactions and reset' : 'without active transactions'}`
-        )
-        this.pendingResetActions.set(commandPayload, async lifecycleSignal => {
-          if (!this.isResetLifecycleCurrent(chargingStation, lifecycleSignal)) return
-          if (chargingStation.getNumberOfRunningTransactions() > 0) {
-            await this.terminateAllTransactions(
-              chargingStation,
-              OCPP20ReasonEnumType.ImmediateReset
-            )
-            if (!this.isResetLifecycleCurrent(chargingStation, lifecycleSignal)) return
-          } else {
-            this.sendAllConnectorsStatusNotifications(
-              chargingStation,
-              OCPP20ConnectorStatusEnumType.Unavailable
-            )
-          }
-          await chargingStation.reset(StopTransactionReason.REMOTE)
-        })
-        return { status: ResetStatusEnumType.Accepted }
-      }
-
-      if (evseId != null && evseId > 0) {
-        const evse = chargingStation.getEvseStatus(evseId)
-        const resetScheduled = evse != null && !this.isEvseIdle(chargingStation, evse)
-        const resetScheduleDetails = resetScheduled
-          ? `scheduled for EVSE ${evseId.toString()}, waiting for idle state`
-          : `- EVSE ${evseId.toString()} is idle, resetting immediately`
-        logger.info(
-          `${chargingStation.logPrefix()} ${moduleName}.handleRequestReset: OnIdle EVSE reset ${resetScheduleDetails}`
-        )
-        this.pendingResetActions.set(commandPayload, lifecycleSignal => {
-          if (!this.isResetLifecycleCurrent(chargingStation, lifecycleSignal)) return
-          const currentEvse = chargingStation.getEvseStatus(evseId)
-          if (currentEvse != null && !this.isEvseIdle(chargingStation, currentEvse)) {
-            this.scheduleEvseResetOnIdle(chargingStation, evseId, lifecycleSignal)
-          } else {
-            this.scheduleEvseReset(chargingStation, evseId, false, lifecycleSignal)
-          }
-        })
-        return {
-          status: resetScheduled ? ResetStatusEnumType.Scheduled : ResetStatusEnumType.Accepted,
-        }
-      }
-
-      const resetScheduled = !this.isChargingStationIdle(chargingStation)
-      logger.info(
-        `${chargingStation.logPrefix()} ${moduleName}.handleRequestReset: OnIdle reset ${resetScheduled ? 'scheduled, waiting for idle state' : '- charging station is idle, resetting immediately'}`
-      )
-      this.pendingResetActions.set(commandPayload, async lifecycleSignal => {
-        if (!this.isResetLifecycleCurrent(chargingStation, lifecycleSignal)) return
-        if (!this.isChargingStationIdle(chargingStation)) {
-          this.scheduleResetOnIdle(chargingStation, lifecycleSignal)
-        } else {
-          await chargingStation.reset(StopTransactionReason.REMOTE)
-        }
-      })
-      return {
-        status: resetScheduled ? ResetStatusEnumType.Scheduled : ResetStatusEnumType.Accepted,
-      }
+      return commandPayload.type === ResetEnumType.Immediate
+        ? this.scheduleImmediateReset(chargingStation, commandPayload)
+        : this.scheduleOnIdleReset(chargingStation, commandPayload)
     } catch (error) {
       const errorResponse: OCPP20ResetResponse = {
         status: ResetStatusEnumType.Rejected,
@@ -4325,6 +4175,82 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
   }
 
   /**
+   * Resolves the Reset request rejection before scheduling, or null when the request proceeds.
+   * @param chargingStation - The charging station instance
+   * @param commandPayload - The Reset request payload
+   * @returns Rejected response when AllowReset, firmware state or EVSE scope forbids the reset; otherwise null
+   */
+  private resolveResetRejection (
+    chargingStation: ChargingStation,
+    commandPayload: OCPP20ResetRequest
+  ): null | OCPP20ResetResponse {
+    const { evseId } = commandPayload
+    if (
+      !OCPP20ServiceUtils.readVariableAsBoolean(
+        chargingStation,
+        OCPP20ComponentName.EVSE,
+        OCPP20OptionalVariableName.AllowReset,
+        true
+      )
+    ) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestReset: AllowReset is false, rejecting reset request`
+      )
+      return {
+        status: ResetStatusEnumType.Rejected,
+        statusInfo: {
+          additionalInfo: 'AllowReset variable is set to false',
+          reasonCode: ReasonCodeEnumType.NotEnabled,
+        },
+      }
+    }
+
+    if (this.hasFirmwareUpdateInProgress(chargingStation)) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestReset: Firmware update in progress, rejecting reset request`
+      )
+      return {
+        status: ResetStatusEnumType.Rejected,
+        statusInfo: {
+          additionalInfo: 'Firmware update is in progress',
+          reasonCode: ReasonCodeEnumType.FwUpdateInProgress,
+        },
+      }
+    }
+
+    if (evseId != null && evseId > 0) {
+      if (!chargingStation.hasEvses) {
+        logger.warn(
+          `${chargingStation.logPrefix()} ${moduleName}.handleRequestReset: Charging station does not support EVSE-specific reset`
+        )
+        return {
+          status: ResetStatusEnumType.Rejected,
+          statusInfo: {
+            additionalInfo: 'Charging station does not support resetting individual EVSE',
+            reasonCode: ReasonCodeEnumType.UnsupportedRequest,
+          },
+        }
+      }
+
+      const evseExists = chargingStation.hasEvse(evseId)
+      if (!evseExists) {
+        logger.warn(
+          `${chargingStation.logPrefix()} ${moduleName}.handleRequestReset: EVSE ${evseId.toString()} not found, rejecting reset request`
+        )
+        return {
+          status: ResetStatusEnumType.Rejected,
+          statusInfo: {
+            additionalInfo: `EVSE ${evseId.toString()} does not exist on charging station`,
+            reasonCode: ReasonCodeEnumType.UnknownEvse,
+          },
+        }
+      }
+    }
+
+    return null
+  }
+
+  /**
    * Resolves physical connectors within the requested TriggerMessage scope.
    * @param chargingStation - Target charging station.
    * @param evse - Optional EVSE and connector scope.
@@ -4551,6 +4477,110 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
         )
         await interruptibleSleep(installTime - currentTime, abortController.signal)
       }
+    }
+  }
+
+  /**
+   * Schedules an Immediate reset, station-wide or EVSE-scoped, and returns the Accepted response.
+   * @param chargingStation - The charging station instance
+   * @param commandPayload - The Reset request payload
+   * @returns Accepted response once the reset action is pending
+   */
+  private scheduleImmediateReset (
+    chargingStation: ChargingStation,
+    commandPayload: OCPP20ResetRequest
+  ): OCPP20ResetResponse {
+    const { evseId } = commandPayload
+    if (evseId != null && evseId > 0) {
+      const evse = chargingStation.getEvseStatus(evseId)
+      const evseHasActiveTransactions = evse != null && this.hasEvseActiveTransactions(evse)
+      logger.info(
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestReset: Immediate EVSE reset ${evseHasActiveTransactions ? 'with active transaction, will terminate transaction and reset' : 'without active transactions for'} EVSE ${evseId.toString()}`
+      )
+      this.pendingResetActions.set(commandPayload, async lifecycleSignal => {
+        if (!this.isResetLifecycleCurrent(chargingStation, lifecycleSignal)) return
+        const currentEvse = chargingStation.getEvseStatus(evseId)
+        const terminateTransactions =
+          currentEvse != null && this.hasEvseActiveTransactions(currentEvse)
+        if (terminateTransactions) {
+          await this.terminateEvseTransactions(
+            chargingStation,
+            evseId,
+            OCPP20ReasonEnumType.ImmediateReset
+          )
+          if (!this.isResetLifecycleCurrent(chargingStation, lifecycleSignal)) return
+        }
+        this.scheduleEvseReset(chargingStation, evseId, terminateTransactions, lifecycleSignal)
+      })
+      return { status: ResetStatusEnumType.Accepted }
+    }
+    const hasActiveTransactions = chargingStation.getNumberOfRunningTransactions() > 0
+    logger.info(
+      `${chargingStation.logPrefix()} ${moduleName}.handleRequestReset: Immediate reset ${hasActiveTransactions ? 'with active transactions, will terminate transactions and reset' : 'without active transactions'}`
+    )
+    this.pendingResetActions.set(commandPayload, async lifecycleSignal => {
+      if (!this.isResetLifecycleCurrent(chargingStation, lifecycleSignal)) return
+      if (chargingStation.getNumberOfRunningTransactions() > 0) {
+        await this.terminateAllTransactions(chargingStation, OCPP20ReasonEnumType.ImmediateReset)
+        if (!this.isResetLifecycleCurrent(chargingStation, lifecycleSignal)) return
+      } else {
+        this.sendAllConnectorsStatusNotifications(
+          chargingStation,
+          OCPP20ConnectorStatusEnumType.Unavailable
+        )
+      }
+      await chargingStation.reset(StopTransactionReason.REMOTE)
+    })
+    return { status: ResetStatusEnumType.Accepted }
+  }
+
+  /**
+   * Schedules an OnIdle reset, station-wide or EVSE-scoped, and returns the Scheduled or Accepted response.
+   * @param chargingStation - The charging station instance
+   * @param commandPayload - The Reset request payload
+   * @returns Scheduled when the idle state is awaited, Accepted when resetting immediately
+   */
+  private scheduleOnIdleReset (
+    chargingStation: ChargingStation,
+    commandPayload: OCPP20ResetRequest
+  ): OCPP20ResetResponse {
+    const { evseId } = commandPayload
+    if (evseId != null && evseId > 0) {
+      const evse = chargingStation.getEvseStatus(evseId)
+      const resetScheduled = evse != null && !this.isEvseIdle(chargingStation, evse)
+      const resetScheduleDetails = resetScheduled
+        ? `scheduled for EVSE ${evseId.toString()}, waiting for idle state`
+        : `- EVSE ${evseId.toString()} is idle, resetting immediately`
+      logger.info(
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestReset: OnIdle EVSE reset ${resetScheduleDetails}`
+      )
+      this.pendingResetActions.set(commandPayload, lifecycleSignal => {
+        if (!this.isResetLifecycleCurrent(chargingStation, lifecycleSignal)) return
+        const currentEvse = chargingStation.getEvseStatus(evseId)
+        if (currentEvse != null && !this.isEvseIdle(chargingStation, currentEvse)) {
+          this.scheduleEvseResetOnIdle(chargingStation, evseId, lifecycleSignal)
+        } else {
+          this.scheduleEvseReset(chargingStation, evseId, false, lifecycleSignal)
+        }
+      })
+      return {
+        status: resetScheduled ? ResetStatusEnumType.Scheduled : ResetStatusEnumType.Accepted,
+      }
+    }
+    const resetScheduled = !this.isChargingStationIdle(chargingStation)
+    logger.info(
+      `${chargingStation.logPrefix()} ${moduleName}.handleRequestReset: OnIdle reset ${resetScheduled ? 'scheduled, waiting for idle state' : '- charging station is idle, resetting immediately'}`
+    )
+    this.pendingResetActions.set(commandPayload, async lifecycleSignal => {
+      if (!this.isResetLifecycleCurrent(chargingStation, lifecycleSignal)) return
+      if (!this.isChargingStationIdle(chargingStation)) {
+        this.scheduleResetOnIdle(chargingStation, lifecycleSignal)
+      } else {
+        await chargingStation.reset(StopTransactionReason.REMOTE)
+      }
+    })
+    return {
+      status: resetScheduled ? ResetStatusEnumType.Scheduled : ResetStatusEnumType.Accepted,
     }
   }
 
