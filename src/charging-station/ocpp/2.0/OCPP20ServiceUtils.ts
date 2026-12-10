@@ -181,6 +181,19 @@ interface TransactionEventQueueSnapshot {
   readonly transactionEnergyActiveImportIntervalCarry?: Record<string, number>
 }
 
+interface TransactionTerminationCheckpoint {
+  readonly publicKeySentInTransaction?: boolean
+  readonly transactionEndedMeterValues?: MeterValue[]
+  readonly transactionEndedSamplerRunning: boolean
+  readonly transactionEnding?: boolean
+  readonly transactionEnergyActiveImportIntervalBaselines?: Record<string, number>
+  readonly transactionEnergyActiveImportIntervalCarry?: Record<string, number>
+  readonly transactionEvseSent?: boolean
+  readonly transactionIdTokenSent?: boolean
+  readonly transactionSeqNo?: number
+  readonly transactionUpdatedSamplerRunning: boolean
+}
+
 const captureTransactionEventQueueSnapshot = (
   connectorStatus: ConnectorStatus
 ): TransactionEventQueueSnapshot => {
@@ -231,6 +244,32 @@ const restoreTransactionEventQueueSnapshot = (
   }
   invalidateTransactionEventQueueAccounting(connectorStatus)
 }
+
+const captureTransactionTerminationCheckpoint = (
+  connectorStatus: ConnectorStatus,
+  transactionEndingAtEntry: boolean | undefined,
+  transactionUpdatedSamplerRunning: boolean
+): TransactionTerminationCheckpoint => ({
+  publicKeySentInTransaction: connectorStatus.publicKeySentInTransaction,
+  transactionEndedMeterValues:
+    connectorStatus.transactionEndedMeterValues == null
+      ? undefined
+      : clone(connectorStatus.transactionEndedMeterValues),
+  transactionEndedSamplerRunning: connectorStatus.transactionEndedMeterValuesSetInterval != null,
+  transactionEnding: transactionEndingAtEntry,
+  transactionEnergyActiveImportIntervalBaselines:
+    connectorStatus.transactionEnergyActiveImportIntervalBaselines == null
+      ? undefined
+      : { ...connectorStatus.transactionEnergyActiveImportIntervalBaselines },
+  transactionEnergyActiveImportIntervalCarry:
+    connectorStatus.transactionEnergyActiveImportIntervalCarry == null
+      ? undefined
+      : { ...connectorStatus.transactionEnergyActiveImportIntervalCarry },
+  transactionEvseSent: connectorStatus.transactionEvseSent,
+  transactionIdTokenSent: connectorStatus.transactionIdTokenSent,
+  transactionSeqNo: connectorStatus.transactionSeqNo,
+  transactionUpdatedSamplerRunning,
+})
 
 type TransactionEventDeliveryOutcome =
   | 'aborted'
@@ -4753,6 +4792,46 @@ export class OCPP20ServiceUtils {
     return endedRequestMeterValues
   }
 
+  private static async cleanupAndRetainEndedTransactionEvent (
+    chargingStation: ChargingStation,
+    options: {
+      connectorId: number
+      connectorStatus: ConnectorStatus
+      evseId: number | undefined
+      ownsTransaction: () => boolean
+      transactionId: string
+    }
+  ): Promise<void> {
+    const { connectorId, connectorStatus, evseId, ownsTransaction, transactionId } = options
+    if (ownsTransaction()) {
+      await OCPP20ServiceUtils.cleanupEndedTransaction(
+        chargingStation,
+        connectorId,
+        connectorStatus,
+        evseId,
+        transactionId
+      )
+    }
+    if (hasQueuedEndedTransactionEvent(connectorStatus, transactionId)) {
+      try {
+        await chargingStation.persistTransactionEventQueues()
+        if (chargingStation.isWebSocketConnectionOpened() && chargingStation.inAcceptedState()) {
+          OCPP20ServiceUtils.scheduleTransactionEventQueueDrain(
+            chargingStation,
+            connectorId,
+            connectorStatus,
+            evseId
+          )
+        }
+      } catch (persistenceError: unknown) {
+        logger.error(
+          `${chargingStation.logPrefix()} ${moduleName}.terminateTransaction: Failed to persist retained Ended TransactionEvent:`,
+          persistenceError
+        )
+      }
+    }
+  }
+
   private static consumeEndedIntervalEnergyCarry (
     connectorStatus: ConnectorStatus,
     meterValues: readonly OCPP20MeterValue[] | undefined
@@ -5415,6 +5494,18 @@ export class OCPP20ServiceUtils {
     )
   }
 
+  private static isRetrySensitiveTerminationFailure (
+    error: unknown,
+    terminalPayloadPrepared: boolean
+  ): boolean {
+    return (
+      !terminalPayloadPrepared ||
+      error instanceof TransactionEventQueueCapacityError ||
+      error instanceof TransactionEventSignedEvidenceError ||
+      (error instanceof TransactionEventDeliveryError && error.outcome === 'write-ahead-failed')
+    )
+  }
+
   /**
    * Iterates the connectors holding an active transaction within the requested scope.
    * @param chargingStation - Target charging station
@@ -5853,6 +5944,28 @@ export class OCPP20ServiceUtils {
     }
     chargingStation.saveTransactionEventQueues()
     return true
+  }
+
+  private static async restoreRetrySensitiveTerminationState (
+    chargingStation: ChargingStation,
+    options: {
+      ownsTransaction: () => boolean
+      restoreRetrySensitiveState: () => void
+    }
+  ): Promise<void> {
+    const { ownsTransaction, restoreRetrySensitiveState } = options
+    if (!ownsTransaction()) {
+      return
+    }
+    restoreRetrySensitiveState()
+    try {
+      await chargingStation.persistTransactionEventQueues()
+    } catch (persistenceError: unknown) {
+      logger.error(
+        `${chargingStation.logPrefix()} ${moduleName}.terminateTransaction: Failed to persist restored transaction state:`,
+        persistenceError
+      )
+    }
   }
 
   private static restoreTransactionStateAfterCancel (
@@ -7248,28 +7361,11 @@ export class OCPP20ServiceUtils {
         OCPP20RequestCommand.TRANSACTION_EVENT
       )
     }
-    const checkpoint = {
-      publicKeySentInTransaction: connectorStatus.publicKeySentInTransaction,
-      transactionEndedMeterValues:
-        connectorStatus.transactionEndedMeterValues == null
-          ? undefined
-          : clone(connectorStatus.transactionEndedMeterValues),
-      transactionEndedSamplerRunning:
-        connectorStatus.transactionEndedMeterValuesSetInterval != null,
-      transactionEnding: transactionEndingAtEntry,
-      transactionEnergyActiveImportIntervalBaselines:
-        connectorStatus.transactionEnergyActiveImportIntervalBaselines == null
-          ? undefined
-          : { ...connectorStatus.transactionEnergyActiveImportIntervalBaselines },
-      transactionEnergyActiveImportIntervalCarry:
-        connectorStatus.transactionEnergyActiveImportIntervalCarry == null
-          ? undefined
-          : { ...connectorStatus.transactionEnergyActiveImportIntervalCarry },
-      transactionEvseSent: connectorStatus.transactionEvseSent,
-      transactionIdTokenSent: connectorStatus.transactionIdTokenSent,
-      transactionSeqNo: connectorStatus.transactionSeqNo,
-      transactionUpdatedSamplerRunning,
-    }
+    const checkpoint = captureTransactionTerminationCheckpoint(
+      connectorStatus,
+      transactionEndingAtEntry,
+      transactionUpdatedSamplerRunning
+    )
     let preparedIntervalCarry: Record<string, number> | undefined
     let preparedPublicKeySentInTransaction: boolean | undefined
     let terminalPayloadPrepared = false
@@ -7392,51 +7488,19 @@ export class OCPP20ServiceUtils {
         }
       )
     } catch (error) {
-      if (
-        !terminalPayloadPrepared ||
-        error instanceof TransactionEventQueueCapacityError ||
-        error instanceof TransactionEventSignedEvidenceError ||
-        (error instanceof TransactionEventDeliveryError && error.outcome === 'write-ahead-failed')
-      ) {
-        if (operationOwnsTransaction()) {
-          restoreRetrySensitiveState()
-          try {
-            await chargingStation.persistTransactionEventQueues()
-          } catch (persistenceError: unknown) {
-            logger.error(
-              `${chargingStation.logPrefix()} ${moduleName}.terminateTransaction: Failed to persist restored transaction state:`,
-              persistenceError
-            )
-          }
-        }
-        throw error
-      }
-      if (operationOwnsTransaction()) {
-        await OCPP20ServiceUtils.cleanupEndedTransaction(
-          chargingStation,
+      if (this.isRetrySensitiveTerminationFailure(error, terminalPayloadPrepared)) {
+        await this.restoreRetrySensitiveTerminationState(chargingStation, {
+          ownsTransaction: operationOwnsTransaction,
+          restoreRetrySensitiveState,
+        })
+      } else {
+        await this.cleanupAndRetainEndedTransactionEvent(chargingStation, {
           connectorId,
           connectorStatus,
           evseId,
-          transactionId
-        )
-      }
-      if (hasQueuedEndedTransactionEvent(connectorStatus, transactionId)) {
-        try {
-          await chargingStation.persistTransactionEventQueues()
-          if (chargingStation.isWebSocketConnectionOpened() && chargingStation.inAcceptedState()) {
-            OCPP20ServiceUtils.scheduleTransactionEventQueueDrain(
-              chargingStation,
-              connectorId,
-              connectorStatus,
-              evseId
-            )
-          }
-        } catch (persistenceError: unknown) {
-          logger.error(
-            `${chargingStation.logPrefix()} ${moduleName}.terminateTransaction: Failed to persist retained Ended TransactionEvent:`,
-            persistenceError
-          )
-        }
+          ownsTransaction: operationOwnsTransaction,
+          transactionId,
+        })
       }
       throw error
     }
