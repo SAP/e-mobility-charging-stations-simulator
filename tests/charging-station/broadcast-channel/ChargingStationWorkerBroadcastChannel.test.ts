@@ -1455,6 +1455,41 @@ await describe('ChargingStationWorkerBroadcastChannel', async () => {
       )
     })
 
+    await it('should reject a caller-supplied signed meterValue when the transaction is ending', async () => {
+      const { station } = createMockChargingStation({ ocppVersion: OCPPVersion.VERSION_16 })
+      const requestHandler = mock.fn((): Promise<unknown> => Promise.resolve({}))
+      setMockRequestHandler(station, requestHandler)
+      setupConnectorWithTransaction(station, 1, { transactionId: 808 })
+      const connectorStatus = station.getConnectorStatus(1)
+      assert.ok(connectorStatus != null)
+      connectorStatus.transactionEnding = true
+      instance = new ChargingStationWorkerBroadcastChannel(station)
+      const testable = createTestableWorkerBroadcastChannel(instance)
+
+      await assert.rejects(
+        testable.commandHandler(BroadcastChannelProcedureName.METER_VALUES, {
+          connectorId: 1,
+          meterValue: [
+            {
+              sampledValue: [
+                {
+                  format: OCPP16MeterValueFormat.SIGNED_DATA,
+                  value: JSON.stringify({
+                    publicKey: TEST_PUBLIC_KEY_HEX,
+                    signedMeterData: '',
+                  }),
+                },
+              ],
+            },
+          ],
+        }),
+        (error: unknown) =>
+          error instanceof BaseError && error.message.includes('Transaction is no longer active')
+      )
+      assert.strictEqual(requestHandler.mock.callCount(), 0)
+      assert.notStrictEqual(connectorStatus.publicKeySentInTransaction, true)
+    })
+
     await it('should restore generated interval energy after a certain pre-send failure', async () => {
       const result = await runGeneratedMeterValuesFailure(
         (params, failure) => params.onTransportError?.(failure, false),

@@ -14,6 +14,7 @@ import {
   type BroadcastChannelResponsePayload,
   type ChangeConfigurationResponse,
   ConfigurationStatus,
+  type ConnectorStatus,
   type DataTransferResponse,
   DataTransferStatus,
   GenericStatus,
@@ -64,6 +65,7 @@ import {
   captureTransactionIntervalState,
   completeTransactionIntervalState,
   restoreTransactionIntervalState,
+  type TransactionIntervalState,
   type TransactionMeterValueDelivery,
   TransactionMeterValueDeliveryBarrier,
 } from '../meter-values/index.js'
@@ -73,6 +75,7 @@ import {
   getOCPP16SignedMeterValuePublicKey,
   OCPP16ServiceUtils,
   OCPP20ServiceUtils,
+  type PublicKeyDeliveryToken,
   releasePublicKeyDelivery,
   retainPublicKeyDelivery,
   sendAndSetConnectorStatus,
@@ -306,6 +309,69 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
     this.onmessageerror = this.messageErrorHandler.bind(this) as (message: unknown) => void
   }
 
+  private acquireMeterValuesDelivery (options: {
+    connectorId: number
+    connectorStatus: ConnectorStatus | undefined
+    evseId: number | undefined
+    requestedMeterValues: OCPP16MeterValue[] | OCPP20MeterValue[] | undefined
+    requestedPublicKeyIncluded: boolean
+    transactionId: number | string | undefined
+  }):
+    | undefined
+    | {
+      connectorStatus: ConnectorStatus
+      delivery: TransactionMeterValueDelivery
+      deliveryTurn: Promise<void> | undefined
+      transactionId: number | string
+    } {
+    const {
+      connectorId,
+      connectorStatus,
+      evseId,
+      requestedMeterValues,
+      requestedPublicKeyIncluded,
+      transactionId,
+    } = options
+    if (requestedMeterValues == null && connectorStatus?.transactionEnding === true) {
+      throw new BaseError(
+        `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: Transaction is ending`
+      )
+    }
+    if (
+      (requestedMeterValues == null || requestedPublicKeyIncluded) &&
+      connectorStatus != null &&
+      transactionId != null
+    ) {
+      const delivery = TransactionMeterValueDeliveryBarrier.beginIfIdle(
+        connectorStatus,
+        transactionId
+      )
+      if (delivery == null) {
+        const currentConnectorStatus = this.chargingStation.getConnectorStatus(connectorId, evseId)
+        if (
+          currentConnectorStatus === connectorStatus &&
+          currentConnectorStatus.transactionStarted === true &&
+          currentConnectorStatus.transactionEnding !== true &&
+          currentConnectorStatus.transactionId?.toString() === transactionId.toString()
+        ) {
+          throw new BaseError(
+            `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: MeterValues delivery is already in progress for this transaction`
+          )
+        }
+        throw new BaseError(
+          `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: Transaction is no longer active`
+        )
+      }
+      return {
+        connectorStatus,
+        delivery,
+        deliveryTurn: delivery.waitForTurn(),
+        transactionId,
+      }
+    }
+    return undefined
+  }
+
   private authorizeResponseStatus (commandResponse: CommandResponse): ResponseStatus {
     switch (this.chargingStation.stationInfo?.ocppVersion) {
       case OCPPVersion.VERSION_16:
@@ -429,6 +495,66 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
     }
   }
 
+  private generateRequestMeterValues (options: {
+    connectorId: number
+    evseId: number | undefined
+    interval: number
+    isOcpp2: boolean
+    measurandsKey: string
+    requestedMeterValues: OCPP16MeterValue[] | OCPP20MeterValue[] | undefined
+    requestedPublicKeyIncluded: boolean
+    transactionId: number | string | undefined
+  }): { meterValues: (OCPP16MeterValue | OCPP20MeterValue)[]; publicKeyIncluded: boolean } {
+    const {
+      connectorId,
+      evseId,
+      interval,
+      isOcpp2,
+      measurandsKey,
+      requestedMeterValues,
+      requestedPublicKeyIncluded,
+      transactionId,
+    } = options
+    if (requestedMeterValues != null) {
+      return { meterValues: requestedMeterValues, publicKeyIncluded: requestedPublicKeyIncluded }
+    }
+    const meterValue =
+      isOcpp2 && transactionId != null
+        ? OCPP20ServiceUtils.buildTransactionMeterValue(this.chargingStation, {
+          connectorId,
+          context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+          evseId,
+          interval,
+          measurandsKey,
+          transactionId,
+        })
+        : buildMeterValue(this.chargingStation, { interval, transactionId })
+    // OCPP 1.6 Signed Meter Values whitepaper §3.3.6: mirror the periodic
+    // loop (`OCPP16ServiceUtils.startUpdatedMeterValues`) and append a paired
+    // SignedData SampledValue when signing is enabled for the connector.
+    // OCPP 2.0.x signing is applied inline by the versioned dispatcher.
+    let publicKeyIncluded = requestedPublicKeyIncluded
+    if (!isOcpp2 && transactionId != null) {
+      if (!isOCPP16MeterValue(meterValue)) {
+        throw new BaseError('Generated MeterValue does not match OCPP 1.6')
+      }
+      publicKeyIncluded = OCPP16ServiceUtils.appendSignedUpdatedReadings(
+        this.chargingStation,
+        connectorId,
+        convertToInt(transactionId),
+        meterValue
+      )
+    } else if (isOcpp2) {
+      if (!isOCPP20MeterValue(meterValue)) {
+        throw new BaseError('Generated MeterValue does not match OCPP 2.0.x')
+      }
+      publicKeyIncluded = meterValue.sampledValue.some(sampledValue =>
+        isNotEmptyString(getRawSignedMeterValuePublicKey(sampledValue))
+      )
+    }
+    return { meterValues: [meterValue], publicKeyIncluded }
+  }
+
   private async handleBootNotification (
     requestPayload?: BroadcastChannelRequestPayload
   ): Promise<BootNotificationResponse> {
@@ -453,200 +579,57 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
     requestPayload?: BroadcastChannelRequestPayload
   ): Promise<MeterValuesResponse> {
     const payloadEvseId = (requestPayload as undefined | { evseId?: number })?.evseId
-    let connectorId = requestPayload?.connectorId
-    if (connectorId == null && payloadEvseId != null) {
-      const evseStatus = this.chargingStation.getEvseStatus(payloadEvseId)
-      for (const [candidateConnectorId, connectorStatus] of evseStatus?.connectors ?? []) {
-        if (connectorStatus.transactionStarted === true && connectorStatus.transactionId != null) {
-          connectorId = candidateConnectorId
-          break
-        }
-      }
-      connectorId ??= this.chargingStation.getConnectorIdByEvseId(payloadEvseId)
-    }
-    if (connectorId == null) {
-      throw new BaseError(
-        `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: Missing connectorId or evseId in request payload`
-      )
-    }
+    const connectorId = this.resolveMeterValuesConnectorId(requestPayload, payloadEvseId)
     const isOcpp2 = isOCPP20x(this.chargingStation.stationInfo?.ocppVersion)
-    const evseId = (() => {
-      if (!isOcpp2) return payloadEvseId
-      if (payloadEvseId != null) {
-        if (this.chargingStation.getConnectorStatus(connectorId, payloadEvseId) == null) {
-          throw new BaseError(
-            `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: Connector ${connectorId.toString()} does not exist on EVSE ${payloadEvseId.toString()}`
-          )
-        }
-        return payloadEvseId
-      }
-      let resolvedEvseId: number | undefined
-      for (const candidate of this.chargingStation.iterateConnectors()) {
-        if (candidate.connectorId !== connectorId || candidate.evseId == null) continue
-        if (resolvedEvseId != null) {
-          throw new BaseError(
-            `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: 'evseId' field is required because connector ${connectorId.toString()} exists on multiple EVSEs`
-          )
-        }
-        resolvedEvseId = candidate.evseId
-      }
-      if (resolvedEvseId == null) {
-        throw new BaseError(
-          `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: Connector ${connectorId.toString()} does not exist on any EVSE`
-        )
-      }
-      return resolvedEvseId
-    })()
+    const evseId = this.resolveMeterValuesEvseId(connectorId, payloadEvseId, isOcpp2)
     const connectorStatus = this.chargingStation.getConnectorStatus(connectorId, evseId)
     const transactionId = connectorStatus?.transactionId
-    const interval = isOcpp2
-      ? OCPP20ServiceUtils.getTxUpdatedInterval(this.chargingStation)
-      : (() => {
-          const key = getConfigurationKey(
-            this.chargingStation,
-            StandardParametersKey.MeterValueSampleInterval
-          )
-          return key != null
-            ? secondsToMilliseconds(convertToInt(key.value))
-            : Constants.DEFAULT_METER_VALUES_INTERVAL_MS
-        })()
-    const requestedMeterValuesPayload: unknown = (
-      requestPayload as undefined | { meterValue?: unknown }
-    )?.meterValue
-    if (requestedMeterValuesPayload != null && !Array.isArray(requestedMeterValuesPayload)) {
-      throw new BaseError(
-        `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: meterValue must be an array`
-      )
+    const interval = this.resolveMeterValuesInterval(isOcpp2)
+    const requestedMeterValues = this.resolveRequestedMeterValues(requestPayload)
+    const requestedPublicKeyIncluded = this.requestedMeterValuesCarryPublicKey(
+      requestedMeterValues,
+      isOcpp2
+    )
+    const deliveryAcquisition = this.acquireMeterValuesDelivery({
+      connectorId,
+      connectorStatus,
+      evseId,
+      requestedMeterValues,
+      requestedPublicKeyIncluded,
+      transactionId,
+    })
+    if (deliveryAcquisition != null) {
+      await this.validateMeterValuesDeliveryTurn({
+        acquisition: deliveryAcquisition,
+        connectorId,
+        evseId,
+      })
     }
-    const requestedMeterValues = requestedMeterValuesPayload as
-      OCPP16MeterValue[] | OCPP20MeterValue[] | undefined
-    if (
-      requestedMeterValues?.some(
-        meterValue =>
-          !Array.isArray(
-            (meterValue as null | undefined | { sampledValue?: unknown })?.sampledValue
-          )
-      ) === true
-    ) {
-      throw new BaseError(
-        `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: meterValue.sampledValue must be an array`
-      )
-    }
-    const requestedPublicKeyIncluded =
-      requestedMeterValues?.some(meterValue => {
-        if (isOcpp2 && isOCPP20MeterValue(meterValue)) {
-          return meterValue.sampledValue.some(sampledValue =>
-            isNotEmptyString(getRawSignedMeterValuePublicKey(sampledValue))
-          )
-        }
-        if (!isOcpp2 && isOCPP16MeterValue(meterValue)) {
-          return meterValue.sampledValue.some(sampledValue =>
-            isNotEmptyString(getOCPP16SignedMeterValuePublicKey(sampledValue))
-          )
-        }
-        throw new BaseError(
-          `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: meterValue does not match the station OCPP version`
-        )
-      }) === true
-    if (requestedMeterValues == null && connectorStatus?.transactionEnding === true) {
-      throw new BaseError(
-        `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: Transaction is ending`
-      )
-    }
-    let transactionDelivery: TransactionMeterValueDelivery | undefined
-    if (
-      (requestedMeterValues == null || requestedPublicKeyIncluded) &&
-      connectorStatus != null &&
-      transactionId != null
-    ) {
-      transactionDelivery = TransactionMeterValueDeliveryBarrier.beginIfIdle(
-        connectorStatus,
-        transactionId
-      )
-      if (transactionDelivery == null) {
-        const currentConnectorStatus = this.chargingStation.getConnectorStatus(connectorId, evseId)
-        if (
-          currentConnectorStatus === connectorStatus &&
-          currentConnectorStatus.transactionStarted === true &&
-          currentConnectorStatus.transactionEnding !== true &&
-          currentConnectorStatus.transactionId?.toString() === transactionId.toString()
-        ) {
-          throw new BaseError(
-            `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: MeterValues delivery is already in progress for this transaction`
-          )
-        }
-        throw new BaseError(
-          `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: Transaction is no longer active`
-        )
-      }
-      const deliveryTurn = transactionDelivery.waitForTurn()
-      if (deliveryTurn != null) await deliveryTurn
-      const currentConnectorStatus = this.chargingStation.getConnectorStatus(connectorId, evseId)
-      if (
-        currentConnectorStatus !== connectorStatus ||
-        currentConnectorStatus.transactionStarted !== true ||
-        currentConnectorStatus.transactionEnding === true ||
-        currentConnectorStatus.transactionId?.toString() !== transactionId.toString()
-      ) {
-        transactionDelivery.settle(true)
-        throw new BaseError(
-          `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: Transaction is no longer active`
-        )
-      }
-    }
-    const intervalBaselineKey = isOcpp2
-      ? buildConfigKey(
-        OCPP20ComponentName.SampledDataCtrlr,
-        OCPP20RequiredVariableName.TxUpdatedMeasurands
-      )
-      : 'default'
+    const transactionDelivery = deliveryAcquisition?.delivery
+    const txUpdatedMeasurandsKey = buildConfigKey(
+      OCPP20ComponentName.SampledDataCtrlr,
+      OCPP20RequiredVariableName.TxUpdatedMeasurands
+    )
+    const intervalBaselineKey = isOcpp2 ? txUpdatedMeasurandsKey : 'default'
     const intervalState =
       requestedMeterValues == null && connectorStatus != null && transactionId != null
         ? captureTransactionIntervalState(connectorStatus)
         : undefined
-    let publicKeyIncluded = requestedPublicKeyIncluded
     let meterValues: (OCPP16MeterValue | OCPP20MeterValue)[]
+    let publicKeyIncluded: boolean
     try {
-      meterValues = (() => {
-        if (requestedMeterValues != null) return requestedMeterValues
-        const meterValue =
-          isOcpp2 && transactionId != null
-            ? OCPP20ServiceUtils.buildTransactionMeterValue(this.chargingStation, {
-              connectorId,
-              context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-              evseId,
-              interval,
-              measurandsKey: buildConfigKey(
-                OCPP20ComponentName.SampledDataCtrlr,
-                OCPP20RequiredVariableName.TxUpdatedMeasurands
-              ),
-              transactionId,
-            })
-            : buildMeterValue(this.chargingStation, { interval, transactionId })
-        // OCPP 1.6 Signed Meter Values whitepaper §3.3.6: mirror the periodic
-        // loop (`OCPP16ServiceUtils.startUpdatedMeterValues`) and append a paired
-        // SignedData SampledValue when signing is enabled for the connector.
-        // OCPP 2.0.x signing is applied inline by the versioned dispatcher.
-        if (!isOcpp2 && transactionId != null) {
-          if (!isOCPP16MeterValue(meterValue)) {
-            throw new BaseError('Generated MeterValue does not match OCPP 1.6')
-          }
-          publicKeyIncluded = OCPP16ServiceUtils.appendSignedUpdatedReadings(
-            this.chargingStation,
-            connectorId,
-            convertToInt(transactionId),
-            meterValue
-          )
-        } else if (isOcpp2) {
-          if (!isOCPP20MeterValue(meterValue)) {
-            throw new BaseError('Generated MeterValue does not match OCPP 2.0.x')
-          }
-          publicKeyIncluded = meterValue.sampledValue.some(sampledValue =>
-            isNotEmptyString(getRawSignedMeterValuePublicKey(sampledValue))
-          )
-        }
-        return [meterValue]
-      })()
+      const generatedMeterValues = this.generateRequestMeterValues({
+        connectorId,
+        evseId,
+        interval,
+        isOcpp2,
+        measurandsKey: txUpdatedMeasurandsKey,
+        requestedMeterValues,
+        requestedPublicKeyIncluded,
+        transactionId,
+      })
+      meterValues = generatedMeterValues.meterValues
+      publicKeyIncluded = generatedMeterValues.publicKeyIncluded
       if (intervalState != null && connectorStatus != null) {
         completeTransactionIntervalState(intervalState, intervalBaselineKey, meterValues)
       }
@@ -671,95 +654,15 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
       connectorStatus != null && transactionId != null
         ? claimPublicKeyDelivery(connectorStatus, transactionId, request, publicKeyIncluded)
         : undefined
-    const deliveryState = {
-      buffered: false,
-      callError: false,
-      responseReceived: false,
-      sent: false,
-      transportErrorAmbiguous: false,
-    }
-    let deliverySettled = false
-    const markDeliverySettled = (definitivelyRejected = false): void => {
-      if (deliverySettled) return
-      deliverySettled = true
-      transactionDelivery?.settle(definitivelyRejected)
-    }
-    let restored = false
-    const restoreRejectedDelivery = (): void => {
-      if (restored) return
-      restored = true
-      if (intervalState != null && connectorStatus != null) {
-        restoreTransactionIntervalState(intervalState, connectorStatus, intervalBaselineKey)
-      }
-      releasePublicKeyDelivery(publicKeyDeliveryToken)
-    }
-    const requestParams: RequestParams = {
-      ...this.requestParams,
-      ...(requestedMeterValues == null && {
-        bufferOnErrorDuringStationStop: true,
-        skipBufferingOnError: true,
-      }),
-      onError: (error, isCallError) => {
-        deliveryState.callError ||= isCallError
-        if (isCallError || deliveryState.buffered) {
-          const definitivelyRejected = !deliveryState.transportErrorAmbiguous
-          if (definitivelyRejected) {
-            restoreRejectedDelivery()
-          } else {
-            retainPublicKeyDelivery(publicKeyDeliveryToken)
-          }
-          markDeliverySettled(definitivelyRejected)
-        }
-        this.requestParams.onError?.(error, isCallError)
-      },
-      onMessageSent: () => {
-        deliveryState.sent = true
-        this.requestParams.onMessageSent?.()
-      },
-      onRequestBuffered: () => {
-        deliveryState.buffered = true
-        transactionDelivery?.markBuffered()
-        this.requestParams.onRequestBuffered?.()
-      },
-      onResponseReceived: () => {
-        deliveryState.responseReceived = true
-        retainPublicKeyDelivery(publicKeyDeliveryToken)
-        markDeliverySettled()
-        this.requestParams.onResponseReceived?.()
-      },
-      onTransportError: (error, deliveryAmbiguous) => {
-        deliveryState.transportErrorAmbiguous ||= deliveryAmbiguous
-        this.requestParams.onTransportError?.(error, deliveryAmbiguous)
-      },
-    }
-    try {
-      const response = await this.chargingStation.ocppRequestService.requestHandler<
-        MeterValuesRequest,
-        MeterValuesResponse
-      >(this.chargingStation, RequestCommand.METER_VALUES, request, requestParams)
-      retainPublicKeyDelivery(publicKeyDeliveryToken)
-      markDeliverySettled()
-      return response
-    } catch (error) {
-      const definitelyUnsent =
-        !deliveryState.buffered &&
-        !deliveryState.callError &&
-        !deliveryState.responseReceived &&
-        !deliveryState.sent &&
-        !deliveryState.transportErrorAmbiguous
-      if (definitelyUnsent) {
-        restoreRejectedDelivery()
-      } else if (
-        !deliveryState.buffered &&
-        (deliveryState.sent ||
-          deliveryState.responseReceived ||
-          deliveryState.transportErrorAmbiguous)
-      ) {
-        retainPublicKeyDelivery(publicKeyDeliveryToken)
-      }
-      if (!deliveryState.buffered) markDeliverySettled(definitelyUnsent)
-      throw error
-    }
+    return await this.sendMeterValuesRequest({
+      connectorStatus,
+      intervalBaselineKey,
+      intervalState,
+      publicKeyDeliveryToken,
+      request,
+      requestedMeterValues,
+      transactionDelivery,
+    })
   }
 
   private async handleStartTransaction (
@@ -862,6 +765,29 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
     }
   }
 
+  private requestedMeterValuesCarryPublicKey (
+    requestedMeterValues: OCPP16MeterValue[] | OCPP20MeterValue[] | undefined,
+    isOcpp2: boolean
+  ): boolean {
+    return (
+      requestedMeterValues?.some(meterValue => {
+        if (isOcpp2 && isOCPP20MeterValue(meterValue)) {
+          return meterValue.sampledValue.some(sampledValue =>
+            isNotEmptyString(getRawSignedMeterValuePublicKey(sampledValue))
+          )
+        }
+        if (!isOcpp2 && isOCPP16MeterValue(meterValue)) {
+          return meterValue.sampledValue.some(sampledValue =>
+            isNotEmptyString(getOCPP16SignedMeterValuePublicKey(sampledValue))
+          )
+        }
+        throw new BaseError(
+          `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: meterValue does not match the station OCPP version`
+        )
+      }) === true
+    )
+  }
+
   private requestHandler (messageEvent: MessageEvent): void {
     const validatedMessageEvent = this.validateMessageEvent(messageEvent)
     if (validatedMessageEvent === false) {
@@ -929,5 +855,237 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
           },
         ])
       })
+  }
+
+  private resolveMeterValuesConnectorId (
+    requestPayload: BroadcastChannelRequestPayload | undefined,
+    payloadEvseId: number | undefined
+  ): number {
+    let connectorId = requestPayload?.connectorId
+    if (connectorId == null && payloadEvseId != null) {
+      const evseStatus = this.chargingStation.getEvseStatus(payloadEvseId)
+      for (const [candidateConnectorId, connectorStatus] of evseStatus?.connectors ?? []) {
+        if (connectorStatus.transactionStarted === true && connectorStatus.transactionId != null) {
+          connectorId = candidateConnectorId
+          break
+        }
+      }
+      connectorId ??= this.chargingStation.getConnectorIdByEvseId(payloadEvseId)
+    }
+    if (connectorId == null) {
+      throw new BaseError(
+        `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: Missing connectorId or evseId in request payload`
+      )
+    }
+    return connectorId
+  }
+
+  private resolveMeterValuesEvseId (
+    connectorId: number,
+    payloadEvseId: number | undefined,
+    isOcpp2: boolean
+  ): number | undefined {
+    if (!isOcpp2) return payloadEvseId
+    if (payloadEvseId != null) {
+      if (this.chargingStation.getConnectorStatus(connectorId, payloadEvseId) == null) {
+        throw new BaseError(
+          `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: Connector ${connectorId.toString()} does not exist on EVSE ${payloadEvseId.toString()}`
+        )
+      }
+      return payloadEvseId
+    }
+    let resolvedEvseId: number | undefined
+    for (const candidate of this.chargingStation.iterateConnectors()) {
+      if (candidate.connectorId !== connectorId || candidate.evseId == null) continue
+      if (resolvedEvseId != null) {
+        throw new BaseError(
+          `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: 'evseId' field is required because connector ${connectorId.toString()} exists on multiple EVSEs`
+        )
+      }
+      resolvedEvseId = candidate.evseId
+    }
+    if (resolvedEvseId == null) {
+      throw new BaseError(
+        `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: Connector ${connectorId.toString()} does not exist on any EVSE`
+      )
+    }
+    return resolvedEvseId
+  }
+
+  private resolveMeterValuesInterval (isOcpp2: boolean): number {
+    if (isOcpp2) return OCPP20ServiceUtils.getTxUpdatedInterval(this.chargingStation)
+    const key = getConfigurationKey(
+      this.chargingStation,
+      StandardParametersKey.MeterValueSampleInterval
+    )
+    return key != null
+      ? secondsToMilliseconds(convertToInt(key.value))
+      : Constants.DEFAULT_METER_VALUES_INTERVAL_MS
+  }
+
+  private resolveRequestedMeterValues (
+    requestPayload: BroadcastChannelRequestPayload | undefined
+  ): OCPP16MeterValue[] | OCPP20MeterValue[] | undefined {
+    const requestedMeterValuesPayload: unknown = (
+      requestPayload as undefined | { meterValue?: unknown }
+    )?.meterValue
+    if (requestedMeterValuesPayload != null && !Array.isArray(requestedMeterValuesPayload)) {
+      throw new BaseError(
+        `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: meterValue must be an array`
+      )
+    }
+    const requestedMeterValues = requestedMeterValuesPayload as
+      OCPP16MeterValue[] | OCPP20MeterValue[] | undefined
+    if (
+      requestedMeterValues?.some(
+        meterValue =>
+          !Array.isArray(
+            (meterValue as null | undefined | { sampledValue?: unknown })?.sampledValue
+          )
+      ) === true
+    ) {
+      throw new BaseError(
+        `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: meterValue.sampledValue must be an array`
+      )
+    }
+    return requestedMeterValues
+  }
+
+  private async sendMeterValuesRequest (options: {
+    connectorStatus: ConnectorStatus | undefined
+    intervalBaselineKey: string
+    intervalState: TransactionIntervalState | undefined
+    publicKeyDeliveryToken: PublicKeyDeliveryToken | undefined
+    request: MeterValuesRequest
+    requestedMeterValues: OCPP16MeterValue[] | OCPP20MeterValue[] | undefined
+    transactionDelivery: TransactionMeterValueDelivery | undefined
+  }): Promise<MeterValuesResponse> {
+    const {
+      connectorStatus,
+      intervalBaselineKey,
+      intervalState,
+      publicKeyDeliveryToken,
+      request,
+      requestedMeterValues,
+      transactionDelivery,
+    } = options
+    const deliveryState = {
+      buffered: false,
+      callError: false,
+      responseReceived: false,
+      sent: false,
+      transportErrorAmbiguous: false,
+    }
+    let deliverySettled = false
+    const markDeliverySettled = (definitivelyRejected = false): void => {
+      if (deliverySettled) return
+      deliverySettled = true
+      transactionDelivery?.settle(definitivelyRejected)
+    }
+    let restored = false
+    const restoreRejectedDelivery = (): void => {
+      if (restored) return
+      restored = true
+      if (intervalState != null && connectorStatus != null) {
+        restoreTransactionIntervalState(intervalState, connectorStatus, intervalBaselineKey)
+      }
+      releasePublicKeyDelivery(publicKeyDeliveryToken)
+    }
+    const requestParams: RequestParams = {
+      ...this.requestParams,
+      ...(requestedMeterValues == null && {
+        bufferOnErrorDuringStationStop: true,
+        skipBufferingOnError: true,
+      }),
+      onError: (error, isCallError) => {
+        deliveryState.callError ||= isCallError
+        if (isCallError || deliveryState.buffered) {
+          const definitivelyRejected = !deliveryState.transportErrorAmbiguous
+          if (definitivelyRejected) {
+            restoreRejectedDelivery()
+          } else {
+            retainPublicKeyDelivery(publicKeyDeliveryToken)
+          }
+          markDeliverySettled(definitivelyRejected)
+        }
+        this.requestParams.onError?.(error, isCallError)
+      },
+      onMessageSent: () => {
+        deliveryState.sent = true
+        this.requestParams.onMessageSent?.()
+      },
+      onRequestBuffered: () => {
+        deliveryState.buffered = true
+        transactionDelivery?.markBuffered()
+        this.requestParams.onRequestBuffered?.()
+      },
+      onResponseReceived: () => {
+        deliveryState.responseReceived = true
+        retainPublicKeyDelivery(publicKeyDeliveryToken)
+        markDeliverySettled()
+        this.requestParams.onResponseReceived?.()
+      },
+      onTransportError: (error, deliveryAmbiguous) => {
+        deliveryState.transportErrorAmbiguous ||= deliveryAmbiguous
+        this.requestParams.onTransportError?.(error, deliveryAmbiguous)
+      },
+    }
+    try {
+      const response = await this.chargingStation.ocppRequestService.requestHandler<
+        MeterValuesRequest,
+        MeterValuesResponse
+      >(this.chargingStation, RequestCommand.METER_VALUES, request, requestParams)
+      retainPublicKeyDelivery(publicKeyDeliveryToken)
+      markDeliverySettled()
+      return response
+    } catch (error) {
+      const definitelyUnsent =
+        !deliveryState.buffered &&
+        !deliveryState.callError &&
+        !deliveryState.responseReceived &&
+        !deliveryState.sent &&
+        !deliveryState.transportErrorAmbiguous
+      if (definitelyUnsent) {
+        restoreRejectedDelivery()
+      } else if (
+        !deliveryState.buffered &&
+        (deliveryState.sent ||
+          deliveryState.responseReceived ||
+          deliveryState.transportErrorAmbiguous)
+      ) {
+        retainPublicKeyDelivery(publicKeyDeliveryToken)
+      }
+      if (!deliveryState.buffered) markDeliverySettled(definitelyUnsent)
+      throw error
+    }
+  }
+
+  private async validateMeterValuesDeliveryTurn (options: {
+    acquisition: {
+      connectorStatus: ConnectorStatus
+      delivery: TransactionMeterValueDelivery
+      deliveryTurn: Promise<void> | undefined
+      transactionId: number | string
+    }
+    connectorId: number
+    evseId: number | undefined
+  }): Promise<void> {
+    const { acquisition, connectorId, evseId } = options
+    const { connectorStatus, delivery, deliveryTurn, transactionId } = acquisition
+    if (deliveryTurn != null) {
+      await deliveryTurn
+    }
+    const currentConnectorStatus = this.chargingStation.getConnectorStatus(connectorId, evseId)
+    if (
+      currentConnectorStatus !== connectorStatus ||
+      currentConnectorStatus.transactionStarted !== true ||
+      currentConnectorStatus.transactionEnding === true ||
+      currentConnectorStatus.transactionId?.toString() !== transactionId.toString()
+    ) {
+      delivery.settle(true)
+      throw new BaseError(
+        `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: Transaction is no longer active`
+      )
+    }
   }
 }
