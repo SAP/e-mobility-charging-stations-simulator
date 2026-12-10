@@ -332,6 +332,11 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
       requestedPublicKeyIncluded,
       transactionId,
     } = options
+    if (requestedMeterValues == null && connectorStatus?.transactionEnding === true) {
+      throw new BaseError(
+        `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: Transaction is ending`
+      )
+    }
     if (
       (requestedMeterValues == null || requestedPublicKeyIncluded) &&
       connectorStatus != null &&
@@ -585,11 +590,6 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
       requestedMeterValues,
       isOcpp2
     )
-    if (requestedMeterValues == null && connectorStatus?.transactionEnding === true) {
-      throw new BaseError(
-        `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: Transaction is ending`
-      )
-    }
     const deliveryAcquisition = this.acquireMeterValuesDelivery({
       connectorId,
       connectorStatus,
@@ -598,7 +598,7 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
       requestedPublicKeyIncluded,
       transactionId,
     })
-    if (deliveryAcquisition?.deliveryTurn != null) {
+    if (deliveryAcquisition != null) {
       await this.validateMeterValuesDeliveryTurn({
         acquisition: deliveryAcquisition,
         connectorId,
@@ -1072,7 +1072,9 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
   }): Promise<void> {
     const { acquisition, connectorId, evseId } = options
     const { connectorStatus, delivery, deliveryTurn, transactionId } = acquisition
-    await deliveryTurn
+    if (deliveryTurn != null) {
+      await deliveryTurn
+    }
     const currentConnectorStatus = this.chargingStation.getConnectorStatus(connectorId, evseId)
     if (
       currentConnectorStatus !== connectorStatus ||
