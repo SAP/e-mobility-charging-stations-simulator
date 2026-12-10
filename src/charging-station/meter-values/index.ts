@@ -70,6 +70,7 @@ export {
   recordTransactionIntervalEmission,
   resolveInletToOutputEfficiency,
   restoreTransactionIntervalState,
+  type TransactionIntervalState,
   truncateTransactionIntervalValue,
 } from './TransactionIntervalUtils.js'
 export {

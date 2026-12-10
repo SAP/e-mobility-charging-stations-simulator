@@ -24,6 +24,7 @@ export {
   claimPublicKeyDelivery,
   getOCPP16SignedMeterValuePublicKey,
   parsePublicKeyWithSignedMeterValue,
+  type PublicKeyDeliveryToken,
   releasePublicKeyDelivery,
   retainPublicKeyDelivery,
   type SampledValueSigningConfig,
