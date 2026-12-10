@@ -277,19 +277,32 @@ const hasSignedMeterValuePayload = (queuedEvent: QueuedTransactionEvent): boolea
     meterValue.sampledValue.some(sampledValue => sampledValue.signedMeterValue != null)
   ) === true
 
-const compactLifecycleMeterValueEndpoints = (
-  accounting: TransactionEventQueueAccounting,
-  queuedEvent: QueuedTransactionEvent
-): boolean => {
-  const meterValues = queuedEvent.request.meterValue
-  if (
-    queuedEvent.request.eventType === OCPP20TransactionEventEnumType.Updated ||
-    !isNotEmptyArray(meterValues)
-  ) {
-    return false
-  }
+const isUnsignedIntervalSample = (sampledValue: OCPP20SampledValue): boolean =>
+  sampledValue.signedMeterValue == null &&
+  sampledValue.measurand === OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL &&
+  typeof sampledValue.value === 'number' &&
+  Number.isFinite(sampledValue.value)
 
-  const meterValueEndpoints = new Map<string, { first: number; last: number }>()
+interface EndpointIndexes {
+  first: number
+  last: number
+}
+
+const updateEndpointIndexes = (
+  endpointIndexes: Map<string, EndpointIndexes>,
+  identity: string,
+  index: number
+): void => {
+  const endpoints = endpointIndexes.get(identity)
+  if (endpoints == null) {
+    endpointIndexes.set(identity, { first: index, last: index })
+  } else {
+    endpoints.last = index
+  }
+}
+
+const collectRetainedMeterValueIndexes = (meterValues: OCPP20MeterValue[]): Set<number> => {
+  const meterValueEndpoints = new Map<string, EndpointIndexes>()
   const retainedMeterValueIndexes = new Set([0, meterValues.length - 1])
   for (const [meterValueIndex, meterValue] of meterValues.entries()) {
     const identities = new Set<string>()
@@ -301,30 +314,23 @@ const compactLifecycleMeterValueEndpoints = (
       }
     }
     for (const identity of identities) {
-      const endpoints = meterValueEndpoints.get(identity)
-      if (endpoints == null) {
-        meterValueEndpoints.set(identity, { first: meterValueIndex, last: meterValueIndex })
-      } else {
-        endpoints.last = meterValueIndex
-      }
+      updateEndpointIndexes(meterValueEndpoints, identity, meterValueIndex)
     }
   }
   for (const endpoints of meterValueEndpoints.values()) {
     retainedMeterValueIndexes.add(endpoints.first)
     retainedMeterValueIndexes.add(endpoints.last)
   }
+  return retainedMeterValueIndexes
+}
 
+const sumIntervalTotals = (
+  meterValues: OCPP20MeterValue[]
+): Map<string, { readonly sample: OCPP20SampledValue; total: number }> => {
   const intervalTotals = new Map<string, { readonly sample: OCPP20SampledValue; total: number }>()
   for (const meterValue of meterValues) {
     for (const sampledValue of meterValue.sampledValue) {
-      if (
-        sampledValue.signedMeterValue != null ||
-        sampledValue.measurand !== OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL ||
-        typeof sampledValue.value !== 'number' ||
-        !Number.isFinite(sampledValue.value)
-      ) {
-        continue
-      }
+      if (!isUnsignedIntervalSample(sampledValue)) continue
       const identity = getSampledValueIdentity(sampledValue, false)
       const intervalTotal = intervalTotals.get(identity)
       if (intervalTotal == null) {
@@ -334,69 +340,69 @@ const compactLifecycleMeterValueEndpoints = (
       }
     }
   }
+  return intervalTotals
+}
 
-  let changed = retainedMeterValueIndexes.size !== meterValues.length
-  const retainedMeterValues = meterValues.filter((meterValue, meterValueIndex) => {
-    if (!retainedMeterValueIndexes.has(meterValueIndex)) return false
-
-    const sampleEndpoints = new Map<string, { first: number; last: number }>()
-    const retainedSampleIndexes = new Set<number>()
-    for (const [sampledValueIndex, sampledValue] of meterValue.sampledValue.entries()) {
-      if (sampledValue.signedMeterValue != null) {
-        retainedSampleIndexes.add(sampledValueIndex)
-        continue
-      }
-      const identity = getSampledValueIdentity(sampledValue)
-      const endpoints = sampleEndpoints.get(identity)
-      if (endpoints == null) {
-        sampleEndpoints.set(identity, { first: sampledValueIndex, last: sampledValueIndex })
-      } else {
-        endpoints.last = sampledValueIndex
-      }
+const compactMeterValueSamples = (meterValue: OCPP20MeterValue): boolean => {
+  const sampleEndpoints = new Map<string, EndpointIndexes>()
+  const retainedSampleIndexes = new Set<number>()
+  for (const [sampledValueIndex, sampledValue] of meterValue.sampledValue.entries()) {
+    if (sampledValue.signedMeterValue != null) {
+      retainedSampleIndexes.add(sampledValueIndex)
+      continue
     }
-    for (const endpoints of sampleEndpoints.values()) {
-      retainedSampleIndexes.add(endpoints.first)
-      retainedSampleIndexes.add(endpoints.last)
-    }
-    if (isEmpty(retainedSampleIndexes) && isNotEmptyArray(meterValue.sampledValue)) {
-      retainedSampleIndexes.add(0)
-      retainedSampleIndexes.add(meterValue.sampledValue.length - 1)
-    }
-    if (retainedSampleIndexes.size !== meterValue.sampledValue.length) {
-      meterValue.sampledValue = meterValue.sampledValue.filter((_, sampledValueIndex) =>
-        retainedSampleIndexes.has(sampledValueIndex)
-      )
-      changed = true
-    }
+    const identity = getSampledValueIdentity(sampledValue)
+    updateEndpointIndexes(sampleEndpoints, identity, sampledValueIndex)
+  }
+  for (const endpoints of sampleEndpoints.values()) {
+    retainedSampleIndexes.add(endpoints.first)
+    retainedSampleIndexes.add(endpoints.last)
+  }
+  if (isEmpty(retainedSampleIndexes) && isNotEmptyArray(meterValue.sampledValue)) {
+    retainedSampleIndexes.add(0)
+    retainedSampleIndexes.add(meterValue.sampledValue.length - 1)
+  }
+  if (retainedSampleIndexes.size !== meterValue.sampledValue.length) {
+    meterValue.sampledValue = meterValue.sampledValue.filter((_, sampledValueIndex) =>
+      retainedSampleIndexes.has(sampledValueIndex)
+    )
     return true
-  })
+  }
+  return false
+}
 
-  const retainedIntervalTotals = new Map<string, number>()
-  const retainedUnsignedIntervalSamples = new Map<string, OCPP20SampledValue>()
+const collectRetainedIntervalSamples = (
+  retainedMeterValues: OCPP20MeterValue[]
+): Map<string, { readonly sample: OCPP20SampledValue; total: number }> => {
+  const retainedIntervalSamples = new Map<
+    string,
+    { readonly sample: OCPP20SampledValue; total: number }
+  >()
   for (const meterValue of retainedMeterValues) {
     for (const sampledValue of meterValue.sampledValue) {
-      if (
-        sampledValue.signedMeterValue != null ||
-        sampledValue.measurand !== OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL ||
-        typeof sampledValue.value !== 'number' ||
-        !Number.isFinite(sampledValue.value)
-      ) {
-        continue
-      }
+      if (!isUnsignedIntervalSample(sampledValue)) continue
       const identity = getSampledValueIdentity(sampledValue, false)
-      retainedIntervalTotals.set(
-        identity,
-        (retainedIntervalTotals.get(identity) ?? 0) + sampledValue.value
-      )
-      retainedUnsignedIntervalSamples.set(identity, sampledValue)
+      retainedIntervalSamples.set(identity, {
+        sample: sampledValue,
+        total: (retainedIntervalSamples.get(identity)?.total ?? 0) + sampledValue.value,
+      })
     }
   }
+  return retainedIntervalSamples
+}
+
+const reconcileIntervalEnergy = (
+  intervalTotals: Map<string, { readonly sample: OCPP20SampledValue; total: number }>,
+  retainedMeterValues: OCPP20MeterValue[]
+): boolean => {
+  let changed = false
+  const retainedIntervalSamples = collectRetainedIntervalSamples(retainedMeterValues)
   for (const [identity, { sample, total }] of intervalTotals) {
-    const missingEnergy = total - (retainedIntervalTotals.get(identity) ?? 0)
+    const retainedSample = retainedIntervalSamples.get(identity)
+    const missingEnergy = total - (retainedSample?.total ?? 0)
     if (missingEnergy === 0) continue
-    const retainedUnsignedSample = retainedUnsignedIntervalSamples.get(identity)
-    if (retainedUnsignedSample != null) {
-      retainedUnsignedSample.value += missingEnergy
+    if (retainedSample != null) {
+      retainedSample.sample.value += missingEnergy
       changed = true
       continue
     }
@@ -409,6 +415,32 @@ const compactLifecycleMeterValueEndpoints = (
     })
     changed = true
   }
+  return changed
+}
+
+const compactLifecycleMeterValueEndpoints = (
+  accounting: TransactionEventQueueAccounting,
+  queuedEvent: QueuedTransactionEvent
+): boolean => {
+  const meterValues = queuedEvent.request.meterValue
+  if (
+    queuedEvent.request.eventType === OCPP20TransactionEventEnumType.Updated ||
+    !isNotEmptyArray(meterValues)
+  ) {
+    return false
+  }
+
+  const retainedMeterValueIndexes = collectRetainedMeterValueIndexes(meterValues)
+  const intervalTotals = sumIntervalTotals(meterValues)
+
+  let changed = retainedMeterValueIndexes.size !== meterValues.length
+  const retainedMeterValues = meterValues.filter((meterValue, meterValueIndex) => {
+    if (!retainedMeterValueIndexes.has(meterValueIndex)) return false
+    if (compactMeterValueSamples(meterValue)) changed = true
+    return true
+  })
+
+  if (reconcileIntervalEnergy(intervalTotals, retainedMeterValues)) changed = true
 
   if (!changed) return false
   meterValues.splice(0, meterValues.length, ...retainedMeterValues)
