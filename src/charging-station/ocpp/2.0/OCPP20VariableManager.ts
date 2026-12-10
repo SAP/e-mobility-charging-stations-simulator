@@ -631,6 +631,37 @@ export class OCPP20VariableManager {
     return value
   }
 
+  private resolveRejectedBounds (
+    varKey: string,
+    setVariableData: OCPP20SetVariableDataType[],
+    results: OCPP20SetVariableResultType[]
+  ): { maxRejected: boolean; minRejected: boolean } {
+    let minRejected = false
+    let maxRejected = false
+    for (let i = 0; i < setVariableData.length; i++) {
+      const data = setVariableData[i]
+      const resolvedAttr = data.attributeType ?? AttributeEnumType.Actual
+      if (resolvedAttr !== AttributeEnumType.MinSet && resolvedAttr !== AttributeEnumType.MaxSet) {
+        continue
+      }
+      const itemKey = buildScopedVariableKey(data.component, data.variable)
+      if (itemKey !== varKey) continue
+      if (
+        resolvedAttr === AttributeEnumType.MinSet &&
+        results[i].attributeStatus !== SetVariableStatusEnumType.Accepted
+      ) {
+        minRejected = true
+      }
+      if (
+        resolvedAttr === AttributeEnumType.MaxSet &&
+        results[i].attributeStatus !== SetVariableStatusEnumType.Accepted
+      ) {
+        maxRejected = true
+      }
+    }
+    return { maxRejected, minRejected }
+  }
+
   private resolveSetAttribute (
     variable: VariableType,
     component: ComponentType,
@@ -718,6 +749,18 @@ export class OCPP20VariableManager {
     return value
   }
 
+  private restoreBoundOverride (
+    overrides: Map<string, string>,
+    varKey: string,
+    previousValue: string | undefined
+  ): void {
+    if (previousValue != null) {
+      overrides.set(varKey, previousValue)
+    } else {
+      overrides.delete(varKey)
+    }
+  }
+
   private rollbackRejectedBounds (
     savedOverrides: Map<string, SavedOverrides>,
     stationId: string,
@@ -725,45 +768,16 @@ export class OCPP20VariableManager {
     results: OCPP20SetVariableResultType[]
   ): void {
     for (const [varKey, saved] of savedOverrides) {
-      let minRejected = false
-      let maxRejected = false
-      for (let i = 0; i < setVariableData.length; i++) {
-        const data = setVariableData[i]
-        const resolvedAttr = data.attributeType ?? AttributeEnumType.Actual
-        if (
-          resolvedAttr !== AttributeEnumType.MinSet &&
-          resolvedAttr !== AttributeEnumType.MaxSet
-        ) {
-          continue
-        }
-        const itemKey = buildScopedVariableKey(data.component, data.variable)
-        if (itemKey !== varKey) continue
-        if (
-          resolvedAttr === AttributeEnumType.MinSet &&
-          results[i].attributeStatus !== SetVariableStatusEnumType.Accepted
-        ) {
-          minRejected = true
-        }
-        if (
-          resolvedAttr === AttributeEnumType.MaxSet &&
-          results[i].attributeStatus !== SetVariableStatusEnumType.Accepted
-        ) {
-          maxRejected = true
-        }
-      }
+      const { maxRejected, minRejected } = this.resolveRejectedBounds(
+        varKey,
+        setVariableData,
+        results
+      )
       if (minRejected) {
-        if (saved.prevMin != null) {
-          this.getMinSetOverrides(stationId).set(varKey, saved.prevMin)
-        } else {
-          this.getMinSetOverrides(stationId).delete(varKey)
-        }
+        this.restoreBoundOverride(this.getMinSetOverrides(stationId), varKey, saved.prevMin)
       }
       if (maxRejected) {
-        if (saved.prevMax != null) {
-          this.getMaxSetOverrides(stationId).set(varKey, saved.prevMax)
-        } else {
-          this.getMaxSetOverrides(stationId).delete(varKey)
-        }
+        this.restoreBoundOverride(this.getMaxSetOverrides(stationId), varKey, saved.prevMax)
       }
     }
   }
