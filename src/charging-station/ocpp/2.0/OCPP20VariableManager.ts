@@ -241,12 +241,10 @@ export class OCPP20VariableManager {
   ): OCPP20SetVariableResultType[] {
     this.validatePersistentMappings(chargingStation)
     const stationId = this.getStationId(chargingStation)
-    // Collect paired MinSet/MaxSet entries for atomic cross-validation
     const pairedBounds = this.collectPairedBounds(setVariableData)
     // Pre-apply coherent MinSet/MaxSet pairs so per-item cross-check sees paired values
     const savedOverrides = this.preApplyConsistentBounds(pairedBounds, stationId)
     const results = this.applySetVariables(chargingStation, setVariableData)
-    // Rollback pre-applied overrides for rejected items
     this.rollbackRejectedBounds(savedOverrides, stationId, setVariableData, results)
     return results
   }
