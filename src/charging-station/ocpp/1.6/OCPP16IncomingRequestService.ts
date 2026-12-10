@@ -44,6 +44,7 @@ import {
   type ChangeConfigurationRequest,
   type ChangeConfigurationResponse,
   type ClearCacheResponse,
+  type ConfigurationKey,
   ConfigurationSection,
   type ConfigurationStatus,
   type ConnectorStatus,
@@ -159,6 +160,16 @@ import { OCPP16Constants } from './OCPP16Constants.js'
 import { OCPP16ServiceUtils } from './OCPP16ServiceUtils.js'
 
 const moduleName = 'OCPP16IncomingRequestService'
+
+const integerConfigurationKeys = new Set([
+  OCPP16StandardParametersKey.ConnectionTimeOut,
+  OCPP16StandardParametersKey.HeartBeatInterval,
+  OCPP16StandardParametersKey.HeartbeatInterval,
+  OCPP16StandardParametersKey.MeterValueSampleInterval,
+  OCPP16StandardParametersKey.TransactionMessageAttempts,
+  OCPP16StandardParametersKey.TransactionMessageRetryInterval,
+  OCPP16StandardParametersKey.WebSocketPingInterval,
+])
 
 const requireOCPP16ChargePointStatus = (status: string | undefined): OCPP16ChargePointStatus => {
   const ocpp16Status = getEnumStringValue(OCPP16ChargePointStatus, status)
@@ -1002,6 +1013,47 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     }
   }
 
+  private applyMutableConfigurationChange (
+    chargingStation: ChargingStation,
+    commandPayload: ChangeConfigurationRequest,
+    keyToChange: ConfigurationKey,
+    standardKey: OCPP16StandardParametersKey | undefined
+  ): ChangeConfigurationResponse {
+    const { key, value } = commandPayload
+    if (
+      standardKey != null &&
+      integerConfigurationKeys.has(standardKey) &&
+      !this.isIntegerConfigurationValueValid(value)
+    ) {
+      return OCPP16Constants.OCPP_CONFIGURATION_RESPONSE_REJECTED
+    }
+    if (this.isSupervisionUrlConfigurationRejected(chargingStation, keyToChange, value)) {
+      return OCPP16Constants.OCPP_CONFIGURATION_RESPONSE_REJECTED
+    }
+    let valueChanged = false
+    if (keyToChange.value !== value) {
+      setConfigurationKeyValue(chargingStation, key, value, true)
+      valueChanged = true
+    }
+    if (this.syncHeartbeatIntervalAlias(chargingStation, standardKey, value, valueChanged)) {
+      chargingStation.restartHeartbeat()
+    }
+    if (standardKey === OCPP16StandardParametersKey.WebSocketPingInterval && valueChanged) {
+      chargingStation.restartWebSocketPing()
+    }
+    if (
+      standardKey === OCPP16StandardParametersKey.MeterValueSampleInterval &&
+      chargingStation.getNumberOfRunningTransactions() > 0 &&
+      valueChanged
+    ) {
+      this.restartUpdatedMeterValuesForRunningTransactions(chargingStation, value)
+    }
+    if (keyToChange.reboot === true) {
+      return OCPP16Constants.OCPP_CONFIGURATION_RESPONSE_REBOOT_REQUIRED
+    }
+    return OCPP16Constants.OCPP_CONFIGURATION_RESPONSE_ACCEPTED
+  }
+
   private buildTriggeredMeterValueTarget (
     chargingStation: ChargingStation,
     candidate: ResolvedTriggerMeterValueCandidate,
@@ -1331,86 +1383,18 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     chargingStation: ChargingStation,
     commandPayload: ChangeConfigurationRequest
   ): ChangeConfigurationResponse {
-    const { key, value } = commandPayload
+    const { key } = commandPayload
     const keyToChange = getConfigurationKey(chargingStation, key, true)
     const standardKey = getEnumStringValue(OCPP16StandardParametersKey, keyToChange?.key)
     if (keyToChange?.readonly === true) {
       return OCPP16Constants.OCPP_CONFIGURATION_RESPONSE_REJECTED
     } else if (keyToChange?.readonly === false) {
-      const integerKeys = new Set([
-        OCPP16StandardParametersKey.ConnectionTimeOut,
-        OCPP16StandardParametersKey.HeartBeatInterval,
-        OCPP16StandardParametersKey.HeartbeatInterval,
-        OCPP16StandardParametersKey.MeterValueSampleInterval,
-        OCPP16StandardParametersKey.TransactionMessageAttempts,
-        OCPP16StandardParametersKey.TransactionMessageRetryInterval,
-        OCPP16StandardParametersKey.WebSocketPingInterval,
-      ])
-      if (standardKey != null && integerKeys.has(standardKey)) {
-        // convertToInt would truncate '1.5' → 1 and throw on ''/'abc'; Number() instead yields a non-integer
-        // float or NaN that !Number.isInteger rejects, and isNotEmptyString rejects '' (Number('') === 0 would otherwise pass).
-        const numValue = Number(value)
-        if (!isNotEmptyString(value) || !Number.isInteger(numValue) || numValue < 0) {
-          return OCPP16Constants.OCPP_CONFIGURATION_RESPONSE_REJECTED
-        }
-      }
-      // The supervision URL key is dialed by the WebSocket client on reconnect;
-      // reject a value it cannot dial instead of persisting it.
-      if (
-        isSupervisionOcppKeyActive(chargingStation) &&
-        keyToChange.key === chargingStation.stationInfo.supervisionUrlOcppKey &&
-        !isSupportedSupervisionUrl(value)
-      ) {
-        return OCPP16Constants.OCPP_CONFIGURATION_RESPONSE_REJECTED
-      }
-      let valueChanged = false
-      if (keyToChange.value !== value) {
-        setConfigurationKeyValue(chargingStation, key, value, true)
-        valueChanged = true
-      }
-      let triggerHeartbeatRestart = false
-      if (standardKey === OCPP16StandardParametersKey.HeartBeatInterval && valueChanged) {
-        setConfigurationKeyValue(
-          chargingStation,
-          OCPP16StandardParametersKey.HeartbeatInterval,
-          value
-        )
-        triggerHeartbeatRestart = true
-      }
-      if (standardKey === OCPP16StandardParametersKey.HeartbeatInterval && valueChanged) {
-        setConfigurationKeyValue(
-          chargingStation,
-          OCPP16StandardParametersKey.HeartBeatInterval,
-          value
-        )
-        triggerHeartbeatRestart = true
-      }
-      if (triggerHeartbeatRestart) {
-        chargingStation.restartHeartbeat()
-      }
-      if (standardKey === OCPP16StandardParametersKey.WebSocketPingInterval && valueChanged) {
-        chargingStation.restartWebSocketPing()
-      }
-      if (
-        standardKey === OCPP16StandardParametersKey.MeterValueSampleInterval &&
-        chargingStation.getNumberOfRunningTransactions() > 0 &&
-        valueChanged
-      ) {
-        for (const { connectorId, connectorStatus } of chargingStation.iterateConnectors(true)) {
-          if (connectorStatus.transactionStarted === true) {
-            OCPP16ServiceUtils.stopUpdatedMeterValues(chargingStation, connectorId)
-            OCPP16ServiceUtils.startUpdatedMeterValues(
-              chargingStation,
-              connectorId,
-              secondsToMilliseconds(convertToInt(value))
-            )
-          }
-        }
-      }
-      if (keyToChange.reboot === true) {
-        return OCPP16Constants.OCPP_CONFIGURATION_RESPONSE_REBOOT_REQUIRED
-      }
-      return OCPP16Constants.OCPP_CONFIGURATION_RESPONSE_ACCEPTED
+      return this.applyMutableConfigurationChange(
+        chargingStation,
+        commandPayload,
+        keyToChange,
+        standardKey
+      )
     }
     return OCPP16Constants.OCPP_CONFIGURATION_RESPONSE_NOT_SUPPORTED
   }
@@ -2315,6 +2299,13 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     return OCPP16Constants.OCPP_TRIGGER_MESSAGE_RESPONSE_ACCEPTED
   }
 
+  private isIntegerConfigurationValueValid (value: string): boolean {
+    // convertToInt would truncate '1.5' → 1 and throw on ''/'abc'; Number() instead yields a non-integer
+    // float or NaN that !Number.isInteger rejects, and isNotEmptyString rejects '' (Number('') === 0 would otherwise pass).
+    const numValue = Number(value)
+    return isNotEmptyString(value) && Number.isInteger(numValue) && numValue >= 0
+  }
+
   private isRemoteStartTransactionChargingProfileValid (
     chargingStation: ChargingStation,
     chargingProfile: OCPP16ChargingProfile
@@ -2330,6 +2321,20 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
       )
     }
     return valid
+  }
+
+  private isSupervisionUrlConfigurationRejected (
+    chargingStation: ChargingStation,
+    keyToChange: OCPPConfigurationKey,
+    value: string
+  ): boolean {
+    // The supervision URL key is dialed by the WebSocket client on reconnect;
+    // reject a value it cannot dial instead of persisting it.
+    return (
+      isSupervisionOcppKeyActive(chargingStation) &&
+      keyToChange.key === chargingStation.stationInfo.supervisionUrlOcppKey &&
+      !isSupportedSupervisionUrl(value)
+    )
   }
 
   /**
@@ -2513,6 +2518,22 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     return resolvedCandidates
   }
 
+  private restartUpdatedMeterValuesForRunningTransactions (
+    chargingStation: ChargingStation,
+    value: string
+  ): void {
+    for (const { connectorId, connectorStatus } of chargingStation.iterateConnectors(true)) {
+      if (connectorStatus.transactionStarted === true) {
+        OCPP16ServiceUtils.stopUpdatedMeterValues(chargingStation, connectorId)
+        OCPP16ServiceUtils.startUpdatedMeterValues(
+          chargingStation,
+          connectorId,
+          secondsToMilliseconds(convertToInt(value))
+        )
+      }
+    }
+  }
+
   /**
    * Assigns the connector on which a RemoteStartTransaction request starts to the
    * request payload, falling back to the first available connector when none is specified.
@@ -2560,6 +2581,34 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     for (const target of targets) {
       target.delivery?.settle(true)
     }
+  }
+
+  private syncHeartbeatIntervalAlias (
+    chargingStation: ChargingStation,
+    standardKey: OCPP16StandardParametersKey | undefined,
+    value: string,
+    valueChanged: boolean
+  ): boolean {
+    if (!valueChanged) {
+      return false
+    }
+    if (standardKey === OCPP16StandardParametersKey.HeartBeatInterval) {
+      setConfigurationKeyValue(
+        chargingStation,
+        OCPP16StandardParametersKey.HeartbeatInterval,
+        value
+      )
+      return true
+    }
+    if (standardKey === OCPP16StandardParametersKey.HeartbeatInterval) {
+      setConfigurationKeyValue(
+        chargingStation,
+        OCPP16StandardParametersKey.HeartBeatInterval,
+        value
+      )
+      return true
+    }
+    return false
   }
 
   private async updateFirmwareSimulation (
