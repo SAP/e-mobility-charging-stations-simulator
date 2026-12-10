@@ -457,7 +457,6 @@ export abstract class OCPPIncomingRequestService<
         commandPayload
       )
     }
-    let response: ResType
     if (
       chargingStation.stationInfo?.ocppStrictCompliance === true &&
       chargingStation.inPendingState() &&
@@ -470,49 +469,34 @@ export abstract class OCPPIncomingRequestService<
         commandPayload
       )
     }
-    if (
+    const response = (await this.invokeIncomingRequestHandler(
+      chargingStation,
+      commandName,
+      commandPayload
+    )) as ResType
+    await this.sendIncomingRequestResponse(chargingStation, {
+      commandName,
+      commandPayload,
+      messageId,
+      messageLifecycleIsCurrent,
+      messageLifecycleSignal,
+      messageSourceIsCurrent,
+      response,
+      stationState,
+    })
+  }
+
+  private async invokeIncomingRequestHandler (
+    chargingStation: ChargingStation,
+    commandName: IncomingRequestCommand,
+    commandPayload: JsonType
+  ): Promise<JsonType> {
+    if (!(
       chargingStation.inAcceptedState() ||
       chargingStation.inPendingState() ||
       (chargingStation.stationInfo?.ocppStrictCompliance === false &&
         chargingStation.inUnknownState())
-    ) {
-      if (
-        this.incomingRequestHandlers.has(commandName) &&
-        this.isIncomingRequestCommandSupported(chargingStation, commandName)
-      ) {
-        try {
-          this.validateIncomingRequestPayload(chargingStation, commandName, commandPayload)
-          const incomingRequestHandler = this.incomingRequestHandlers.get(commandName)
-          if (incomingRequestHandler == null) {
-            throw new OCPPError(
-              ErrorType.NOT_IMPLEMENTED,
-              `${commandName} incoming request handler not found`,
-              commandName,
-              commandPayload
-            )
-          }
-          if (isAsyncFunction(incomingRequestHandler)) {
-            response = (await incomingRequestHandler(chargingStation, commandPayload)) as ResType
-          } else {
-            response = incomingRequestHandler(chargingStation, commandPayload) as ResType
-          }
-        } catch (error) {
-          logger.error(
-            `${chargingStation.logPrefix()} ${this.moduleName}.incomingRequestHandler: Handle incoming request error:`,
-            error
-          )
-          throw error
-        }
-      } else {
-        // Throw exception
-        throw new OCPPError(
-          ErrorType.NOT_IMPLEMENTED,
-          `${commandName} is not implemented to handle request PDU ${JSONStringify(commandPayload, 2)}`,
-          commandName,
-          commandPayload
-        )
-      }
-    } else {
+    )) {
       throw new OCPPError(
         ErrorType.SECURITY_ERROR,
         `${commandName} cannot be issued to handle request PDU ${JSONStringify(commandPayload, 2)} while the charging station is not registered on the ${this.csmsName}`,
@@ -520,6 +504,67 @@ export abstract class OCPPIncomingRequestService<
         commandPayload
       )
     }
+    if (
+      !this.incomingRequestHandlers.has(commandName) ||
+      !this.isIncomingRequestCommandSupported(chargingStation, commandName)
+    ) {
+      throw new OCPPError(
+        ErrorType.NOT_IMPLEMENTED,
+        `${commandName} is not implemented to handle request PDU ${JSONStringify(commandPayload, 2)}`,
+        commandName,
+        commandPayload
+      )
+    }
+    let response: JsonType
+    try {
+      this.validateIncomingRequestPayload(chargingStation, commandName, commandPayload)
+      const incomingRequestHandler = this.incomingRequestHandlers.get(commandName)
+      if (incomingRequestHandler == null) {
+        throw new OCPPError(
+          ErrorType.NOT_IMPLEMENTED,
+          `${commandName} incoming request handler not found`,
+          commandName,
+          commandPayload
+        )
+      }
+      if (isAsyncFunction(incomingRequestHandler)) {
+        response = await incomingRequestHandler(chargingStation, commandPayload)
+      } else {
+        response = incomingRequestHandler(chargingStation, commandPayload) as JsonType
+      }
+    } catch (error) {
+      logger.error(
+        `${chargingStation.logPrefix()} ${this.moduleName}.incomingRequestHandler: Handle incoming request error:`,
+        error
+      )
+      throw error
+    }
+    return response
+  }
+
+  private async sendIncomingRequestResponse (
+    chargingStation: ChargingStation,
+    options: {
+      commandName: IncomingRequestCommand
+      commandPayload: JsonType
+      messageId: string
+      messageLifecycleIsCurrent: () => boolean
+      messageLifecycleSignal: AbortSignal
+      messageSourceIsCurrent: () => boolean
+      response: JsonType
+      stationState: TStationState
+    }
+  ): Promise<void> {
+    const {
+      commandName,
+      commandPayload,
+      messageId,
+      messageLifecycleIsCurrent,
+      messageLifecycleSignal,
+      messageSourceIsCurrent,
+      response,
+      stationState,
+    } = options
     const admissionStateIsCurrent = (): boolean =>
       this.stationsState.get(chargingStation) === stationState
     const responseCanStartSending = (): boolean =>
