@@ -309,14 +309,21 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
     this.onmessageerror = this.messageErrorHandler.bind(this) as (message: unknown) => void
   }
 
-  private async acquireMeterValuesDelivery (options: {
+  private acquireMeterValuesDelivery (options: {
     connectorId: number
     connectorStatus: ConnectorStatus | undefined
     evseId: number | undefined
     requestedMeterValues: OCPP16MeterValue[] | OCPP20MeterValue[] | undefined
     requestedPublicKeyIncluded: boolean
     transactionId: number | string | undefined
-  }): Promise<TransactionMeterValueDelivery | undefined> {
+  }):
+    | undefined
+    | {
+      connectorStatus: ConnectorStatus
+      delivery: TransactionMeterValueDelivery
+      deliveryTurn: Promise<void> | undefined
+      transactionId: number | string
+    } {
     const {
       connectorId,
       connectorStatus,
@@ -330,11 +337,11 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
       connectorStatus != null &&
       transactionId != null
     ) {
-      const transactionDelivery = TransactionMeterValueDeliveryBarrier.beginIfIdle(
+      const delivery = TransactionMeterValueDeliveryBarrier.beginIfIdle(
         connectorStatus,
         transactionId
       )
-      if (transactionDelivery == null) {
+      if (delivery == null) {
         const currentConnectorStatus = this.chargingStation.getConnectorStatus(connectorId, evseId)
         if (
           currentConnectorStatus === connectorStatus &&
@@ -350,21 +357,12 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
           `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: Transaction is no longer active`
         )
       }
-      const deliveryTurn = transactionDelivery.waitForTurn()
-      if (deliveryTurn != null) await deliveryTurn
-      const currentConnectorStatus = this.chargingStation.getConnectorStatus(connectorId, evseId)
-      if (
-        currentConnectorStatus !== connectorStatus ||
-        currentConnectorStatus.transactionStarted !== true ||
-        currentConnectorStatus.transactionEnding === true ||
-        currentConnectorStatus.transactionId?.toString() !== transactionId.toString()
-      ) {
-        transactionDelivery.settle(true)
-        throw new BaseError(
-          `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: Transaction is no longer active`
-        )
+      return {
+        connectorStatus,
+        delivery,
+        deliveryTurn: delivery.waitForTurn(),
+        transactionId,
       }
-      return transactionDelivery
     }
     return undefined
   }
@@ -592,7 +590,7 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
         `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: Transaction is ending`
       )
     }
-    const transactionDelivery = await this.acquireMeterValuesDelivery({
+    const deliveryAcquisition = this.acquireMeterValuesDelivery({
       connectorId,
       connectorStatus,
       evseId,
@@ -600,6 +598,14 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
       requestedPublicKeyIncluded,
       transactionId,
     })
+    if (deliveryAcquisition?.deliveryTurn != null) {
+      await this.validateMeterValuesDeliveryTurn({
+        acquisition: deliveryAcquisition,
+        connectorId,
+        evseId,
+      })
+    }
+    const transactionDelivery = deliveryAcquisition?.delivery
     const txUpdatedMeasurandsKey = buildConfigKey(
       OCPP20ComponentName.SampledDataCtrlr,
       OCPP20RequiredVariableName.TxUpdatedMeasurands
@@ -1051,6 +1057,33 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
       }
       if (!deliveryState.buffered) markDeliverySettled(definitelyUnsent)
       throw error
+    }
+  }
+
+  private async validateMeterValuesDeliveryTurn (options: {
+    acquisition: {
+      connectorStatus: ConnectorStatus
+      delivery: TransactionMeterValueDelivery
+      deliveryTurn: Promise<void> | undefined
+      transactionId: number | string
+    }
+    connectorId: number
+    evseId: number | undefined
+  }): Promise<void> {
+    const { acquisition, connectorId, evseId } = options
+    const { connectorStatus, delivery, deliveryTurn, transactionId } = acquisition
+    await deliveryTurn
+    const currentConnectorStatus = this.chargingStation.getConnectorStatus(connectorId, evseId)
+    if (
+      currentConnectorStatus !== connectorStatus ||
+      currentConnectorStatus.transactionStarted !== true ||
+      currentConnectorStatus.transactionEnding === true ||
+      currentConnectorStatus.transactionId?.toString() !== transactionId.toString()
+    ) {
+      delivery.settle(true)
+      throw new BaseError(
+        `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: Transaction is no longer active`
+      )
     }
   }
 }
