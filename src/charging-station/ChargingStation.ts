@@ -2270,6 +2270,56 @@ export class ChargingStation extends EventEmitter {
     )
   }
 
+  private async dispatchIncomingMessage (
+    request: ErrorResponse | IncomingRequest | Response,
+    messageLifecycleSignal: AbortSignal,
+    messageLifecycleIsCurrent: () => boolean,
+    messageSourceIsCurrent: () => boolean
+  ): Promise<void> {
+    const [parsedMessageType] = request
+    switch (parsedMessageType) {
+      // Error Message
+      case MessageType.CALL_ERROR_MESSAGE:
+        this.handleErrorMessage(request)
+        break
+      // Incoming Message
+      case MessageType.CALL_MESSAGE: {
+        if (!messageLifecycleIsCurrent()) return
+        const commandName = getEnumStringValue(IncomingRequestCommand, request[2])
+        if (commandName == null) {
+          throw new OCPPError(
+            ErrorType.NOT_IMPLEMENTED,
+            `Unknown OCPP command '${request[2]}'`,
+            OCPPConstants.UNKNOWN_OCPP_COMMAND,
+            { command: request[2] }
+          )
+        }
+        await this.handleIncomingMessage(
+          [parsedMessageType, request[1], commandName, request[3]],
+          messageLifecycleSignal,
+          messageLifecycleIsCurrent,
+          messageSourceIsCurrent
+        )
+        break
+      }
+      // Response Message
+      case MessageType.CALL_RESULT_MESSAGE:
+        this.handleResponseMessage(request)
+        break
+      // Unknown Message
+      default: {
+        const errorMsg = `Wrong message type ${String(parsedMessageType)}`
+        logger.error(`${this.logPrefix()} ${moduleName}.dispatchIncomingMessage: ${errorMsg}`)
+        throw new OCPPError(
+          this.stationInfo?.ocppVersion !== OCPPVersion.VERSION_16
+            ? ErrorType.MESSAGE_TYPE_NOT_SUPPORTED
+            : ErrorType.PROTOCOL_ERROR,
+          errorMsg
+        )
+      }
+    }
+  }
+
   private async drainTransactionEventQueueSaveLoop (
     generationIsCurrent: () => boolean
   ): Promise<Error | undefined> {
@@ -3539,7 +3589,6 @@ export class ChargingStation extends EventEmitter {
       this.lifecycleAbortSignal === messageLifecycleSignal && !messageLifecycleSignal.aborted
     let request: ErrorResponse | IncomingRequest | Response | undefined
     let messageType: MessageType | undefined
-    let errorMsg: string
     try {
       // eslint-disable-next-line @typescript-eslint/no-base-to-string
       request = JSON.parse(data.toString()) as ErrorResponse | IncomingRequest | Response
@@ -3561,49 +3610,13 @@ export class ChargingStation extends EventEmitter {
       ) {
         return
       }
-      switch (parsedMessageType) {
-        // Error Message
-        case MessageType.CALL_ERROR_MESSAGE:
-          messageType = MessageType.CALL_ERROR_MESSAGE
-          this.handleErrorMessage(request)
-          break
-        // Incoming Message
-        case MessageType.CALL_MESSAGE: {
-          messageType = MessageType.CALL_MESSAGE
-          if (!messageLifecycleIsCurrent()) return
-          const commandName = getEnumStringValue(IncomingRequestCommand, request[2])
-          if (commandName == null) {
-            throw new OCPPError(
-              ErrorType.NOT_IMPLEMENTED,
-              `Unknown OCPP command '${request[2]}'`,
-              OCPPConstants.UNKNOWN_OCPP_COMMAND,
-              { command: request[2] }
-            )
-          }
-          await this.handleIncomingMessage(
-            [parsedMessageType, request[1], commandName, request[3]],
-            messageLifecycleSignal,
-            messageLifecycleIsCurrent,
-            messageSourceIsCurrent
-          )
-          break
-        }
-        // Response Message
-        case MessageType.CALL_RESULT_MESSAGE:
-          messageType = MessageType.CALL_RESULT_MESSAGE
-          this.handleResponseMessage(request)
-          break
-        // Unknown Message
-        default:
-          errorMsg = `Wrong message type ${String(parsedMessageType)}`
-          logger.error(`${this.logPrefix()} ${moduleName}.onMessage: ${errorMsg}`)
-          throw new OCPPError(
-            this.stationInfo?.ocppVersion !== OCPPVersion.VERSION_16
-              ? ErrorType.MESSAGE_TYPE_NOT_SUPPORTED
-              : ErrorType.PROTOCOL_ERROR,
-            errorMsg
-          )
-      }
+      messageType = parsedMessageType
+      await this.dispatchIncomingMessage(
+        request,
+        messageLifecycleSignal,
+        messageLifecycleIsCurrent,
+        messageSourceIsCurrent
+      )
     } catch (error) {
       if (this.isStopping()) return
       if (!Array.isArray(request)) {
