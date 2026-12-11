@@ -26,6 +26,7 @@ import {
   type ChargingStationOcppConfiguration,
   type ChargingStationOptions,
   type ChargingStationTemplate,
+  type ConfigurationKeyType,
   ConfigurationStatus,
   type ConnectorEntry,
   type ConnectorStatus,
@@ -2202,6 +2203,16 @@ export class ChargingStation extends EventEmitter {
     this.emitChargingStationEvent(ChargingStationEvents.added)
   }
 
+  private addConfigurationKeyIfAbsent (
+    key: ConfigurationKeyType,
+    value: string,
+    options?: Parameters<typeof addConfigurationKey>[3]
+  ): void {
+    if (getConfigurationKey(this, key) == null) {
+      addConfigurationKey(this, key, value, options)
+    }
+  }
+
   /**
    * Advances the firmware version by the configured upgrade step when a
    * firmware installation is in progress and the version matches the
@@ -3194,6 +3205,46 @@ export class ChargingStation extends EventEmitter {
     }
   }
 
+  private initializeAmperageLimitationConfiguration (): void {
+    if (
+      isNotEmptyString(this.stationInfo?.amperageLimitationOcppKey) &&
+      getConfigurationKey(this, this.stationInfo.amperageLimitationOcppKey) == null
+    ) {
+      const maximumAmperage = this.stationInfo.maximumAmperage
+      if (maximumAmperage != null && maximumAmperage > 0) {
+        addConfigurationKey(
+          this,
+          this.stationInfo.amperageLimitationOcppKey,
+          // prettier-ignore
+          (maximumAmperage * getAmperageLimitationUnitDivider(this.stationInfo)).toString()
+        )
+      } else {
+        logger.error(
+          `${this.logPrefix()} ${moduleName}.initializeOcppConfiguration: maximumAmperage is ${
+            maximumAmperage?.toString() ?? 'undefined'
+          }, cannot set amperage limitation configuration key`
+        )
+      }
+    }
+  }
+
+  private initializeConnectorPhaseRotationConfiguration (): void {
+    if (getConfigurationKey(this, StandardParametersKey.ConnectorPhaseRotation) == null) {
+      const connectorsPhaseRotation: string[] = []
+      for (const { connectorId } of this.iterateConnectors()) {
+        const phaseRotation = getPhaseRotationValue(connectorId, this.getNumberOfPhases())
+        if (phaseRotation != null) {
+          connectorsPhaseRotation.push(phaseRotation)
+        }
+      }
+      addConfigurationKey(
+        this,
+        StandardParametersKey.ConnectorPhaseRotation,
+        connectorsPhaseRotation.toString()
+      )
+    }
+  }
+
   private initializeConnectorsFromFile (
     configuration: ChargingStationConfiguration,
     normalizationPhaseCount: number,
@@ -3433,93 +3484,35 @@ export class ChargingStation extends EventEmitter {
   }
 
   private initializeOcppConfiguration (): void {
-    if (getConfigurationKey(this, StandardParametersKey.HeartbeatInterval) == null) {
-      addConfigurationKey(this, StandardParametersKey.HeartbeatInterval, '0')
-    }
-    if (getConfigurationKey(this, StandardParametersKey.HeartBeatInterval) == null) {
-      addConfigurationKey(this, StandardParametersKey.HeartBeatInterval, '0', {
-        visible: false,
-      })
-    }
-    if (
-      isSupervisionOcppKeyActive(this) &&
-      getConfigurationKey(this, this.stationInfo.supervisionUrlOcppKey) == null
-    ) {
-      addConfigurationKey(
-        this,
-        this.stationInfo.supervisionUrlOcppKey,
-        this.configuredSupervisionUrl.href,
-        { reboot: true }
-      )
-    } else if (
-      this.stationInfo?.supervisionUrlOcppConfiguration === false &&
-      isNotEmptyString(this.stationInfo.supervisionUrlOcppKey) &&
-      getConfigurationKey(this, this.stationInfo.supervisionUrlOcppKey) != null
-    ) {
-      deleteConfigurationKey(this, this.stationInfo.supervisionUrlOcppKey, {
-        save: false,
-      })
-    }
-    if (getConfigurationKey(this, VendorParametersKey.SampledDataSignReadings) == null) {
-      addConfigurationKey(this, VendorParametersKey.SampledDataSignReadings, 'false', {
-        readonly: false,
-      })
-    }
-    if (getConfigurationKey(this, VendorParametersKey.AlignedDataSignReadings) == null) {
-      addConfigurationKey(this, VendorParametersKey.AlignedDataSignReadings, 'false', {
-        readonly: false,
-      })
-    }
-    if (getConfigurationKey(this, VendorParametersKey.SampledDataSignStartedReadings) == null) {
-      addConfigurationKey(this, VendorParametersKey.SampledDataSignStartedReadings, 'false', {
-        readonly: false,
-      })
-    }
-    if (getConfigurationKey(this, VendorParametersKey.SampledDataSignUpdatedReadings) == null) {
-      addConfigurationKey(this, VendorParametersKey.SampledDataSignUpdatedReadings, 'false', {
-        readonly: false,
-      })
-    }
-    if (getConfigurationKey(this, VendorParametersKey.AlignedDataSignUpdatedReadings) == null) {
-      addConfigurationKey(this, VendorParametersKey.AlignedDataSignUpdatedReadings, 'false', {
-        readonly: false,
-      })
-    }
-    if (getConfigurationKey(this, VendorParametersKey.PublicKeyWithSignedMeterValue) == null) {
-      addConfigurationKey(
-        this,
-        VendorParametersKey.PublicKeyWithSignedMeterValue,
-        PublicKeyWithSignedMeterValueEnumType.Never,
-        {
-          readonly: false,
-        }
-      )
-    }
-    if (getConfigurationKey(this, VendorParametersKey.StartTxnSampledData) == null) {
-      addConfigurationKey(this, VendorParametersKey.StartTxnSampledData, '', {
-        readonly: false,
-      })
-    }
-    if (
-      isNotEmptyString(this.stationInfo?.amperageLimitationOcppKey) &&
-      getConfigurationKey(this, this.stationInfo.amperageLimitationOcppKey) == null
-    ) {
-      const maximumAmperage = this.stationInfo.maximumAmperage
-      if (maximumAmperage != null && maximumAmperage > 0) {
-        addConfigurationKey(
-          this,
-          this.stationInfo.amperageLimitationOcppKey,
-          // prettier-ignore
-          (maximumAmperage * getAmperageLimitationUnitDivider(this.stationInfo)).toString()
-        )
-      } else {
-        logger.error(
-          `${this.logPrefix()} ${moduleName}.initializeOcppConfiguration: maximumAmperage is ${
-            maximumAmperage?.toString() ?? 'undefined'
-          }, cannot set amperage limitation configuration key`
-        )
-      }
-    }
+    this.addConfigurationKeyIfAbsent(StandardParametersKey.HeartbeatInterval, '0')
+    this.addConfigurationKeyIfAbsent(StandardParametersKey.HeartBeatInterval, '0', {
+      visible: false,
+    })
+    this.initializeSupervisionUrlConfiguration()
+    this.addConfigurationKeyIfAbsent(VendorParametersKey.SampledDataSignReadings, 'false', {
+      readonly: false,
+    })
+    this.addConfigurationKeyIfAbsent(VendorParametersKey.AlignedDataSignReadings, 'false', {
+      readonly: false,
+    })
+    this.addConfigurationKeyIfAbsent(VendorParametersKey.SampledDataSignStartedReadings, 'false', {
+      readonly: false,
+    })
+    this.addConfigurationKeyIfAbsent(VendorParametersKey.SampledDataSignUpdatedReadings, 'false', {
+      readonly: false,
+    })
+    this.addConfigurationKeyIfAbsent(VendorParametersKey.AlignedDataSignUpdatedReadings, 'false', {
+      readonly: false,
+    })
+    this.addConfigurationKeyIfAbsent(
+      VendorParametersKey.PublicKeyWithSignedMeterValue,
+      PublicKeyWithSignedMeterValueEnumType.Never,
+      { readonly: false }
+    )
+    this.addConfigurationKeyIfAbsent(VendorParametersKey.StartTxnSampledData, '', {
+      readonly: false,
+    })
+    this.initializeAmperageLimitationConfiguration()
     if (getConfigurationKey(this, StandardParametersKey.SupportedFeatureProfiles) == null) {
       addConfigurationKey(
         this,
@@ -3541,23 +3534,8 @@ export class ChargingStation extends EventEmitter {
         MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER
       )
     }
-    if (getConfigurationKey(this, StandardParametersKey.ConnectorPhaseRotation) == null) {
-      const connectorsPhaseRotation: string[] = []
-      for (const { connectorId } of this.iterateConnectors()) {
-        const phaseRotation = getPhaseRotationValue(connectorId, this.getNumberOfPhases())
-        if (phaseRotation != null) {
-          connectorsPhaseRotation.push(phaseRotation)
-        }
-      }
-      addConfigurationKey(
-        this,
-        StandardParametersKey.ConnectorPhaseRotation,
-        connectorsPhaseRotation.toString()
-      )
-    }
-    if (getConfigurationKey(this, StandardParametersKey.AuthorizeRemoteTxRequests) == null) {
-      addConfigurationKey(this, StandardParametersKey.AuthorizeRemoteTxRequests, 'true')
-    }
+    this.initializeConnectorPhaseRotationConfiguration()
+    this.addConfigurationKeyIfAbsent(StandardParametersKey.AuthorizeRemoteTxRequests, 'true')
     if (
       getConfigurationKey(this, StandardParametersKey.LocalAuthListEnabled) == null &&
       hasFeatureProfile(this, SupportedFeatureProfiles.LocalAuthListManagement)
@@ -3589,6 +3567,28 @@ export class ChargingStation extends EventEmitter {
         this.handleUnsupportedVersion(ocppVersion)
       }
       throw error
+    }
+  }
+
+  private initializeSupervisionUrlConfiguration (): void {
+    if (
+      isSupervisionOcppKeyActive(this) &&
+      getConfigurationKey(this, this.stationInfo.supervisionUrlOcppKey) == null
+    ) {
+      addConfigurationKey(
+        this,
+        this.stationInfo.supervisionUrlOcppKey,
+        this.configuredSupervisionUrl.href,
+        { reboot: true }
+      )
+    } else if (
+      this.stationInfo?.supervisionUrlOcppConfiguration === false &&
+      isNotEmptyString(this.stationInfo.supervisionUrlOcppKey) &&
+      getConfigurationKey(this, this.stationInfo.supervisionUrlOcppKey) != null
+    ) {
+      deleteConfigurationKey(this, this.stationInfo.supervisionUrlOcppKey, {
+        save: false,
+      })
     }
   }
 
