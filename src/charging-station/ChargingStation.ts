@@ -36,7 +36,6 @@ import {
   ErrorType,
   type EvseEntry,
   type EvseStatus,
-  type EvseStatusConfiguration,
   FileType,
   FirmwareStatus,
   type FirmwareStatusNotificationRequest,
@@ -161,6 +160,7 @@ import {
   propagateSerialNumber,
   setChargingStationOptions,
   stationTemplateToStationInfo,
+  toIndexedStatusEntries,
   validateStationInfo,
 } from './Helpers.js'
 import { IdTagsCache } from './IdTagsCache.js'
@@ -213,6 +213,15 @@ interface BufferedMessageInFlight {
   retracted: boolean
   stopDrain?: boolean
   waitingForCallGate: boolean
+}
+
+interface BufferedMessageSendContext {
+  bufferedMessageInFlight: BufferedMessageInFlight
+  commandName: RequestCommand | undefined
+  messageIdx: number
+  messageType: MessageType
+  replayConnection: WebSocket
+  replayLifecycleSignal: AbortSignal | undefined
 }
 
 interface ConfigurationSaveRequest {
@@ -2263,6 +2272,32 @@ export class ChargingStation extends EventEmitter {
     return clone(configurationData)
   }
 
+  private buildConnectorsFromTemplate (
+    stationTemplate: ChargingStationTemplate,
+    connectors: Record<string, ConnectorStatus>,
+    configuredMaxConnectors: number,
+    templateMaxConnectors: number
+  ): void {
+    const templateMaxAvailableConnectors =
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+      connectors[0] != null ? templateMaxConnectors - 1 : templateMaxConnectors
+    for (let connectorId = 0; connectorId <= configuredMaxConnectors; connectorId++) {
+      if (
+        connectorId === 0 &&
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+        (connectors[connectorId] == null || !this.getUseConnectorId0(stationTemplate))
+      ) {
+        continue
+      }
+      this.createTemplateConnector(
+        stationTemplate,
+        connectors,
+        connectorId,
+        templateMaxAvailableConnectors
+      )
+    }
+  }
+
   private clearIntervalFlushMessageBuffer (): void {
     if (this.flushMessageBufferSetInterval != null) {
       clearInterval(this.flushMessageBufferSetInterval)
@@ -2317,6 +2352,26 @@ export class ChargingStation extends EventEmitter {
     }
   }
 
+  private createTemplateConnector (
+    stationTemplate: ChargingStationTemplate,
+    connectors: Record<string, ConnectorStatus>,
+    connectorId: number,
+    templateMaxAvailableConnectors: number
+  ): void {
+    const templateConnectorId =
+      connectorId > 0 && stationTemplate.randomConnectors === true
+        ? randomInt(1, templateMaxAvailableConnectors + 1)
+        : connectorId
+    const connectorStatus = connectors[templateConnectorId]
+    checkStationInfoConnectorStatus(
+      templateConnectorId,
+      connectorStatus,
+      this.logPrefix(),
+      this.templateFile
+    )
+    this.connectors.set(connectorId, clone(connectorStatus))
+  }
+
   private discardPersistence (): void {
     this.persistenceDiscarded = true
     this.transactionEventQueueSaveDirty = false
@@ -2327,6 +2382,68 @@ export class ChargingStation extends EventEmitter {
         'TransactionEvent queue persistence was discarded by station deletion'
       )
     )
+  }
+
+  /**
+   * Dispatches the buffered message send: request messages acquire the outgoing-call gate first,
+   * releasing it and resuming the drain when the station state no longer allows the send; other
+   * messages are sent directly.
+   * @param sendContext - The prepared buffered message send context.
+   * @param onCompleteCallback - Invoked when the buffer drain should continue.
+   */
+  private dispatchBufferedMessageSend (
+    sendContext: BufferedMessageSendContext,
+    onCompleteCallback: () => void
+  ): void {
+    const { bufferedMessageInFlight, replayConnection } = sendContext
+    const { isRequest, messageId } = bufferedMessageInFlight
+    if (isRequest && messageId != null) {
+      const cachedResponseTimeoutMs = this.requests.get(messageId)?.[7] ?? 0
+      const replaySlotTimeoutMs = clampToSafeTimerValue(
+        clampToSafeTimerValue(OCPPConstants.OCPP_WEBSOCKET_TIMEOUT_MS) +
+          clampToSafeTimerValue(cachedResponseTimeoutMs)
+      )
+      this.ocppRequestService
+        .acquireOutgoingCall(this, messageId, replaySlotTimeoutMs, () => true)
+        .then(() => {
+          bufferedMessageInFlight.waitingForCallGate = false
+          if (
+            this.isStopping() ||
+            !this.inAcceptedState() ||
+            bufferedMessageInFlight.retracted ||
+            replayConnection !== this.wsConnection
+          ) {
+            this.ocppRequestService.releaseOutgoingCall(this, messageId)
+            if (this.bufferedMessageInFlight === bufferedMessageInFlight) {
+              delete this.bufferedMessageInFlight
+            }
+            onCompleteCallback()
+            this.flushMessageBuffer()
+            return undefined
+          }
+          this.sendBufferedMessageInFlight(sendContext, onCompleteCallback)
+          return undefined
+        })
+        .catch(() => {
+          if (this.bufferedMessageInFlight === bufferedMessageInFlight) {
+            delete this.bufferedMessageInFlight
+          }
+          onCompleteCallback()
+          if (
+            !this.isStopping() &&
+            this.isWebSocketConnectionOpened() &&
+            isNotEmptyArray(this.messageQueue)
+          ) {
+            const hasBufferedResponse = this.messageQueue.some(bufferedMessage =>
+              this.isBufferedMessageResponse(bufferedMessage)
+            )
+            if (hasBufferedResponse) this.flushMessageBuffer()
+            else this.setIntervalFlushMessageBuffer()
+          }
+        })
+    } else {
+      this.sendBufferedMessageInFlight(sendContext, onCompleteCallback)
+    }
   }
 
   private async dispatchIncomingMessage (
@@ -3136,81 +3253,73 @@ export class ChargingStation extends EventEmitter {
     }
   }
 
+  private initializeConnectorsFromFile (
+    configuration: ChargingStationConfiguration,
+    normalizationPhaseCount: number,
+    inletToOutputEfficiency: number,
+    restorePersistedTransactions: boolean
+  ): void {
+    const entries = toIndexedStatusEntries(configuration.connectorsStatus)
+    for (const [connectorId, connectorStatus] of entries) {
+      const liveConnectorStatus = this.connectors.get(connectorId)
+      this.connectors.set(
+        connectorId,
+        !restorePersistedTransactions && liveConnectorStatus != null
+          ? liveConnectorStatus
+          : prepareConnectorStatus(
+            clone(connectorStatus),
+            normalizationPhaseCount,
+            inletToOutputEfficiency,
+            restorePersistedTransactions
+          )
+      )
+    }
+  }
+
   private initializeConnectorsFromTemplate (stationTemplate: ChargingStationTemplate): void {
-    if (stationTemplate.Connectors == null && isEmpty(this.connectors)) {
-      const errorMsg = `No already defined connectors and charging station information from template ${this.templateFile} with no connectors configuration defined`
-      logger.error(
-        `${this.logPrefix()} ${moduleName}.initializeConnectorsFromTemplate: ${errorMsg}`
-      )
-      throw new BaseError(errorMsg)
-    }
-    if (stationTemplate.Connectors?.[0] == null) {
-      logger.warn(
-        `${this.logPrefix()} ${moduleName}.initializeConnectorsFromTemplate: Charging station information from template ${
-          this.templateFile
-        } with no connector id 0 configuration`
-      )
-    }
-    if (stationTemplate.Connectors != null) {
-      const configuredMaxConnectors = getConfiguredMaxNumberOfConnectors(stationTemplate)
-      const templateMaxConnectors = getMaxNumberOfConnectors(stationTemplate.Connectors)
-      const templateMaxAvailableConnectors =
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-        stationTemplate.Connectors[0] != null ? templateMaxConnectors - 1 : templateMaxConnectors
-      const connectorsConfigHash = hash(
-        Constants.DEFAULT_HASH_ALGORITHM,
-        `${JSON.stringify(stationTemplate.Connectors)}${configuredMaxConnectors.toString()}`,
-        'hex'
-      )
-      const connectorsConfigChanged =
-        !isEmpty(this.connectors) && this.connectorsConfigurationHash !== connectorsConfigHash
-      if (isEmpty(this.connectors) || connectorsConfigChanged) {
-        connectorsConfigChanged && this.connectors.clear()
-        this.connectorsConfigurationHash = connectorsConfigHash
-        if (templateMaxConnectors > 0) {
-          for (let connectorId = 0; connectorId <= configuredMaxConnectors; connectorId++) {
-            if (
-              connectorId === 0 &&
-              // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-              (stationTemplate.Connectors[connectorId] == null ||
-                !this.getUseConnectorId0(stationTemplate))
-            ) {
-              continue
-            }
-            const templateConnectorId =
-              connectorId > 0 && stationTemplate.randomConnectors === true
-                ? randomInt(1, templateMaxAvailableConnectors + 1)
-                : connectorId
-            const connectorStatus = stationTemplate.Connectors[templateConnectorId]
-            checkStationInfoConnectorStatus(
-              templateConnectorId,
-              connectorStatus,
-              this.logPrefix(),
-              this.templateFile
-            )
-            this.connectors.set(connectorId, clone(connectorStatus))
-          }
-          initializeConnectorsMapStatus(
-            this.connectors,
-            this.logPrefix(),
-            getDefaultConnectorMaximumPower(stationTemplate)
-          )
-          this.saveConnectorsStatus()
-        } else {
-          logger.warn(
-            `${this.logPrefix()} ${moduleName}.initializeConnectorsFromTemplate: Charging station information from template ${
-              this.templateFile
-            } with no connectors configuration defined, cannot create connectors`
-          )
-        }
-      }
-    } else {
+    this.validateConnectorsTemplate(stationTemplate)
+    if (stationTemplate.Connectors == null) {
       logger.warn(
         `${this.logPrefix()} ${moduleName}.initializeConnectorsFromTemplate: Charging station information from template ${
           this.templateFile
         } with no connectors configuration defined, using already defined connectors`
       )
+      return
     }
+    const configuredMaxConnectors = getConfiguredMaxNumberOfConnectors(stationTemplate)
+    const templateMaxConnectors = getMaxNumberOfConnectors(stationTemplate.Connectors)
+    const connectorsConfigHash = hash(
+      Constants.DEFAULT_HASH_ALGORITHM,
+      `${JSON.stringify(stationTemplate.Connectors)}${configuredMaxConnectors.toString()}`,
+      'hex'
+    )
+    const connectorsConfigChanged =
+      !isEmpty(this.connectors) && this.connectorsConfigurationHash !== connectorsConfigHash
+    if (!isEmpty(this.connectors) && !connectorsConfigChanged) {
+      return
+    }
+    connectorsConfigChanged && this.connectors.clear()
+    this.connectorsConfigurationHash = connectorsConfigHash
+    if (templateMaxConnectors <= 0) {
+      logger.warn(
+        `${this.logPrefix()} ${moduleName}.initializeConnectorsFromTemplate: Charging station information from template ${
+          this.templateFile
+        } with no connectors configuration defined, cannot create connectors`
+      )
+      return
+    }
+    this.buildConnectorsFromTemplate(
+      stationTemplate,
+      stationTemplate.Connectors,
+      configuredMaxConnectors,
+      templateMaxConnectors
+    )
+    initializeConnectorsMapStatus(
+      this.connectors,
+      this.logPrefix(),
+      getDefaultConnectorMaximumPower(stationTemplate)
+    )
+    this.saveConnectorsStatus()
   }
 
   private initializeConnectorsOrEvsesFromFile (
@@ -3236,94 +3345,20 @@ export class ChargingStation extends EventEmitter {
     const inletToOutputEfficiency =
       currentOutType === CurrentType.DC ? (electricalStationInfo?.conversionEfficiency ?? 1) : 1
     if (configuration.connectorsStatus != null && configuration.evsesStatus == null) {
-      const isTupleFormat =
-        isNotEmptyArray(configuration.connectorsStatus) &&
-        Array.isArray(configuration.connectorsStatus[0])
-      const entries: [number, ConnectorStatus][] = isTupleFormat
-        ? (configuration.connectorsStatus as [number, ConnectorStatus][])
-        : (configuration.connectorsStatus as ConnectorStatus[]).map((status, index) => [
-            index,
-            status,
-          ])
-      for (const [connectorId, connectorStatus] of entries) {
-        const liveConnectorStatus = this.connectors.get(connectorId)
-        this.connectors.set(
-          connectorId,
-          !restorePersistedTransactions && liveConnectorStatus != null
-            ? liveConnectorStatus
-            : prepareConnectorStatus(
-              clone(connectorStatus),
-              normalizationPhaseCount,
-              inletToOutputEfficiency,
-              restorePersistedTransactions
-            )
-        )
-      }
+      this.initializeConnectorsFromFile(
+        configuration,
+        normalizationPhaseCount,
+        inletToOutputEfficiency,
+        restorePersistedTransactions
+      )
     } else if (configuration.evsesStatus != null && configuration.connectorsStatus == null) {
-      const isTupleFormat =
-        isNotEmptyArray(configuration.evsesStatus) && Array.isArray(configuration.evsesStatus[0])
-      const evseEntries: [number, EvseStatusConfiguration][] = isTupleFormat
-        ? (configuration.evsesStatus as [number, EvseStatusConfiguration][])
-        : (configuration.evsesStatus as EvseStatusConfiguration[]).map((status, index) => [
-            index,
-            status,
-          ])
-      for (const [evseId, evseStatusConfiguration] of evseEntries) {
-        const evseStatus = clone(evseStatusConfiguration)
-        if (
-          typeof evseStatus.energyActiveImportRegisterValue !== 'number' ||
-          !Number.isFinite(evseStatus.energyActiveImportRegisterValue) ||
-          evseStatus.energyActiveImportRegisterValue < 0
-        ) {
-          delete evseStatus.energyActiveImportRegisterValue
-        }
-        if (
-          typeof evseStatus.energyActiveImportIntervalBaseline !== 'number' ||
-          !Number.isFinite(evseStatus.energyActiveImportIntervalBaseline) ||
-          evseStatus.energyActiveImportIntervalBaseline < 0
-        ) {
-          delete evseStatus.energyActiveImportIntervalBaseline
-        }
-        delete evseStatus.connectorsStatus
-        const connIsTupleFormat =
-          evseStatusConfiguration.connectorsStatus != null &&
-          isNotEmptyArray(evseStatusConfiguration.connectorsStatus) &&
-          Array.isArray(evseStatusConfiguration.connectorsStatus[0])
-        const connEntries: [number, ConnectorStatus][] = connIsTupleFormat
-          ? (evseStatusConfiguration.connectorsStatus as [number, ConnectorStatus][])
-          : ((evseStatusConfiguration.connectorsStatus ?? []) as ConnectorStatus[]).map(
-              (status, index) => [index, status]
-            )
-        const templateEvse = stationTemplate.Evses?.[evseId]
-        if (templateEvse == null) {
-          logger.warn(
-            `${this.logPrefix()} ${moduleName}.initializeConnectorsOrEvsesFromFile: Ignoring persisted EVSE ${evseId.toString()} absent from template ${this.templateFile}`
-          )
-          continue
-        }
-        const templateMeterValues = templateEvse.MeterValues
-        const liveEvseStatus = this.evses.get(evseId)
-        if (!restorePersistedTransactions && liveEvseStatus != null) {
-          // Preserve live baselines and pending delivery ownership across hot reloads.
-          liveEvseStatus.MeterValues = clone(templateMeterValues ?? [])
-          continue
-        }
-        this.evses.set(evseId, {
-          ...(evseStatus as EvseStatus),
-          connectors: new Map<number, ConnectorStatus>(
-            connEntries.map(([connectorId, connectorStatus]) => [
-              connectorId,
-              prepareConnectorStatus(
-                connectorStatus,
-                normalizationPhaseCount,
-                inletToOutputEfficiency,
-                restorePersistedTransactions
-              ),
-            ])
-          ),
-          MeterValues: clone(templateMeterValues ?? []),
-        })
-      }
+      this.initializeEvsesFromFile(
+        configuration,
+        stationTemplate,
+        normalizationPhaseCount,
+        inletToOutputEfficiency,
+        restorePersistedTransactions
+      )
     } else if (configuration.evsesStatus != null && configuration.connectorsStatus != null) {
       const errorMsg = `Connectors and evses defined at the same time in configuration file ${this.configurationFile}`
       logger.error(
@@ -3356,6 +3391,64 @@ export class ChargingStation extends EventEmitter {
         `${this.logPrefix()} ${moduleName}.initializeConnectorsOrEvsesFromTemplate: ${errorMsg}`
       )
       throw new BaseError(errorMsg)
+    }
+  }
+
+  private initializeEvsesFromFile (
+    configuration: ChargingStationConfiguration,
+    stationTemplate: ChargingStationTemplate,
+    normalizationPhaseCount: number,
+    inletToOutputEfficiency: number,
+    restorePersistedTransactions: boolean
+  ): void {
+    const evseEntries = toIndexedStatusEntries(configuration.evsesStatus)
+    for (const [evseId, evseStatusConfiguration] of evseEntries) {
+      const evseStatus = clone(evseStatusConfiguration)
+      if (
+        typeof evseStatus.energyActiveImportRegisterValue !== 'number' ||
+        !Number.isFinite(evseStatus.energyActiveImportRegisterValue) ||
+        evseStatus.energyActiveImportRegisterValue < 0
+      ) {
+        delete evseStatus.energyActiveImportRegisterValue
+      }
+      if (
+        typeof evseStatus.energyActiveImportIntervalBaseline !== 'number' ||
+        !Number.isFinite(evseStatus.energyActiveImportIntervalBaseline) ||
+        evseStatus.energyActiveImportIntervalBaseline < 0
+      ) {
+        delete evseStatus.energyActiveImportIntervalBaseline
+      }
+      delete evseStatus.connectorsStatus
+      const connEntries = toIndexedStatusEntries(evseStatusConfiguration.connectorsStatus)
+      const templateEvse = stationTemplate.Evses?.[evseId]
+      if (templateEvse == null) {
+        logger.warn(
+          `${this.logPrefix()} ${moduleName}.initializeEvsesFromFile: Ignoring persisted EVSE ${evseId.toString()} absent from template ${this.templateFile}`
+        )
+        continue
+      }
+      const templateMeterValues = templateEvse.MeterValues
+      const liveEvseStatus = this.evses.get(evseId)
+      if (!restorePersistedTransactions && liveEvseStatus != null) {
+        // Preserve live baselines and pending delivery ownership across hot reloads.
+        liveEvseStatus.MeterValues = clone(templateMeterValues ?? [])
+        continue
+      }
+      this.evses.set(evseId, {
+        ...(evseStatus as EvseStatus),
+        connectors: new Map<number, ConnectorStatus>(
+          connEntries.map(([connectorId, connectorStatus]) => [
+            connectorId,
+            prepareConnectorStatus(
+              connectorStatus,
+              normalizationPhaseCount,
+              inletToOutputEfficiency,
+              restorePersistedTransactions
+            ),
+          ])
+        ),
+        MeterValues: clone(templateMeterValues ?? []),
+      })
     }
   }
 
@@ -4194,6 +4287,69 @@ export class ChargingStation extends EventEmitter {
     return this.inAcceptedState() ? 0 : -1
   }
 
+  /**
+   * Resolves the next buffered message to send and prepares its in-flight send context,
+   * performing the abort side effects (completion callback, entry removal, replay rescheduling)
+   * when the message cannot be sent now.
+   * @param onCompleteCallback - Invoked when the buffered message cannot be sent now.
+   * @param messageIdx - Replay iteration index, defaulted to 0.
+   * @returns The prepared send context, or null when sending is aborted or deferred.
+   */
+  private resolveBufferedMessageInFlight (
+    onCompleteCallback: () => void,
+    messageIdx?: number
+  ): BufferedMessageSendContext | null {
+    const messageIndex = this.resolveBufferedMessageIndex()
+    if (messageIndex < 0) {
+      onCompleteCallback()
+      return null
+    }
+    const message = this.messageQueue[messageIndex]
+    const entry = this.bufferedMessageEntries[messageIndex] ?? {}
+    this.bufferedMessageEntries[messageIndex] = entry
+    let commandName: RequestCommand | undefined
+    let messageId: string | undefined
+    const replayIteration = messageIdx ?? 0
+    const parsedMessage = this.parseBufferedMessage(message)
+    if (parsedMessage === undefined) {
+      this.removeBufferedMessageEntry(messageIndex, true)
+      this.sendMessageBuffer(onCompleteCallback, replayIteration)
+      return null
+    }
+    const [messageType] = parsedMessage
+    const isRequest = messageType === MessageType.CALL_MESSAGE
+    if (isRequest && !this.inAcceptedState()) {
+      onCompleteCallback()
+      return null
+    }
+    if (parsedMessage[0] === MessageType.CALL_MESSAGE) {
+      ;[, messageId, commandName] = parsedMessage
+    }
+    const bufferedMessageInFlight: BufferedMessageInFlight = {
+      entry,
+      isRequest,
+      message,
+      ...(messageId != null && { messageId }),
+      retracted: false,
+      waitingForCallGate: isRequest,
+    }
+    this.bufferedMessageInFlight = bufferedMessageInFlight
+    const replayConnection = this.wsConnection
+    if (replayConnection == null) {
+      delete this.bufferedMessageInFlight
+      onCompleteCallback()
+      return null
+    }
+    return {
+      bufferedMessageInFlight,
+      commandName,
+      messageIdx: replayIteration,
+      messageType,
+      replayConnection,
+      replayLifecycleSignal: this.lifecycleAbortController?.signal,
+    }
+  }
+
   private resolveTransactionEventQueueSaveWaiters (throughVersion: number): void {
     const waitersByVersion = (
       this as unknown as {
@@ -4430,6 +4586,79 @@ export class ChargingStation extends EventEmitter {
       })
   }
 
+  /**
+   * Sends the buffered message over the replay connection and settles the outcome: success
+   * finalization or error logging, outgoing-call release, in-flight cleanup and replay rescheduling.
+   * @param sendContext - The prepared buffered message send context.
+   * @param onCompleteCallback - Invoked when the buffer drain should continue.
+   */
+  private sendBufferedMessageInFlight (
+    sendContext: BufferedMessageSendContext,
+    onCompleteCallback: () => void
+  ): void {
+    const {
+      bufferedMessageInFlight,
+      commandName,
+      messageIdx,
+      messageType,
+      replayConnection,
+      replayLifecycleSignal,
+    } = sendContext
+    const { isRequest, messageId } = bufferedMessageInFlight
+    const messageToSend = bufferedMessageInFlight.message
+    const beginId =
+      isRequest && commandName != null ? PerformanceStatistics.beginMeasure(commandName) : undefined
+    let settled = false
+    const settleBufferedSend = (error?: Error): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(sendTimeout)
+      if (isRequest && commandName != null && beginId != null) {
+        PerformanceStatistics.endMeasure(commandName, beginId)
+      }
+      if (
+        isRequest &&
+        messageId != null &&
+        (error != null ||
+          bufferedMessageInFlight.retracted ||
+          replayConnection !== this.wsConnection ||
+          !this.requests.has(messageId))
+      ) {
+        this.ocppRequestService.releaseOutgoingCall(this, messageId)
+      }
+      if (this.bufferedMessageInFlight === bufferedMessageInFlight) {
+        delete this.bufferedMessageInFlight
+      }
+      if (error == null) {
+        this.finalizeBufferedSendSuccess(bufferedMessageInFlight, replayConnection, messageType)
+      } else {
+        logger.error(
+          `${this.logPrefix()} ${moduleName}.sendMessageBuffer: Error while sending buffered ${getMessageTypeString(messageType)} OCPP message '${messageToSend}':`,
+          error
+        )
+      }
+      if (bufferedMessageInFlight.stopDrain === true) {
+        onCompleteCallback()
+        this.flushMessageBuffer()
+        return
+      }
+      this.scheduleBufferedReplay(onCompleteCallback, messageIdx, replayLifecycleSignal)
+    }
+    const sendTimeout = setTimeout(() => {
+      settleBufferedSend(
+        new OCPPError(
+          ErrorType.GENERIC_ERROR,
+          `Timeout ${formatDurationMilliSeconds(OCPPConstants.OCPP_WEBSOCKET_TIMEOUT_MS)} sending buffered ${getMessageTypeString(messageType)} OCPP message '${messageToSend}'`
+        )
+      )
+    }, OCPPConstants.OCPP_WEBSOCKET_TIMEOUT_MS)
+    try {
+      replayConnection.send(messageToSend, settleBufferedSend)
+    } catch (error: unknown) {
+      settleBufferedSend(ensureError(error))
+    }
+  }
+
   private sendMessageBuffer (onCompleteCallback: () => void, messageIdx?: number): void {
     if (this.bufferedMessageEntries.length < this.messageQueue.length) {
       this.bufferedMessageEntries.push(
@@ -4443,152 +4672,10 @@ export class ChargingStation extends EventEmitter {
       onCompleteCallback()
       return
     }
-    const replayLifecycleSignal = this.lifecycleAbortController?.signal
     if (isNotEmptyArray<string>(this.messageQueue)) {
-      const messageIndex = this.resolveBufferedMessageIndex()
-      if (messageIndex < 0) {
-        onCompleteCallback()
-        return
-      }
-      const message = this.messageQueue[messageIndex]
-      const entry = this.bufferedMessageEntries[messageIndex] ?? {}
-      this.bufferedMessageEntries[messageIndex] = entry
-      let commandName: RequestCommand | undefined
-      let messageId: string | undefined
-      messageIdx ??= 0
-      const parsedMessage = this.parseBufferedMessage(message)
-      if (parsedMessage === undefined) {
-        this.removeBufferedMessageEntry(messageIndex, true)
-        this.sendMessageBuffer(onCompleteCallback, messageIdx)
-        return
-      }
-      const [messageType] = parsedMessage
-      const isRequest = messageType === MessageType.CALL_MESSAGE
-      if (isRequest && !this.inAcceptedState()) {
-        onCompleteCallback()
-        return
-      }
-      if (parsedMessage[0] === MessageType.CALL_MESSAGE) {
-        ;[, messageId, commandName] = parsedMessage
-      }
-      const bufferedMessageInFlight: BufferedMessageInFlight = {
-        entry,
-        isRequest,
-        message,
-        ...(messageId != null && { messageId }),
-        retracted: false,
-        waitingForCallGate: isRequest,
-      }
-      this.bufferedMessageInFlight = bufferedMessageInFlight
-      const replayConnection = this.wsConnection
-      if (replayConnection == null) {
-        delete this.bufferedMessageInFlight
-        onCompleteCallback()
-        return
-      }
-      const sendBufferedMessage = (): void => {
-        const messageToSend = bufferedMessageInFlight.message
-        const beginId =
-          isRequest && commandName != null
-            ? PerformanceStatistics.beginMeasure(commandName)
-            : undefined
-        let settled = false
-        const settleBufferedSend = (error?: Error): void => {
-          if (settled) return
-          settled = true
-          clearTimeout(sendTimeout)
-          if (isRequest && commandName != null && beginId != null) {
-            PerformanceStatistics.endMeasure(commandName, beginId)
-          }
-          if (
-            isRequest &&
-            messageId != null &&
-            (error != null ||
-              bufferedMessageInFlight.retracted ||
-              replayConnection !== this.wsConnection ||
-              !this.requests.has(messageId))
-          ) {
-            this.ocppRequestService.releaseOutgoingCall(this, messageId)
-          }
-          if (this.bufferedMessageInFlight === bufferedMessageInFlight) {
-            delete this.bufferedMessageInFlight
-          }
-          if (error == null) {
-            this.finalizeBufferedSendSuccess(bufferedMessageInFlight, replayConnection, messageType)
-          } else {
-            logger.error(
-              `${this.logPrefix()} ${moduleName}.sendMessageBuffer: Error while sending buffered ${getMessageTypeString(messageType)} OCPP message '${messageToSend}':`,
-              error
-            )
-          }
-          if (bufferedMessageInFlight.stopDrain === true) {
-            onCompleteCallback()
-            this.flushMessageBuffer()
-            return
-          }
-          this.scheduleBufferedReplay(onCompleteCallback, messageIdx, replayLifecycleSignal)
-        }
-        const sendTimeout = setTimeout(() => {
-          settleBufferedSend(
-            new OCPPError(
-              ErrorType.GENERIC_ERROR,
-              `Timeout ${formatDurationMilliSeconds(OCPPConstants.OCPP_WEBSOCKET_TIMEOUT_MS)} sending buffered ${getMessageTypeString(messageType)} OCPP message '${messageToSend}'`
-            )
-          )
-        }, OCPPConstants.OCPP_WEBSOCKET_TIMEOUT_MS)
-        try {
-          replayConnection.send(messageToSend, settleBufferedSend)
-        } catch (error: unknown) {
-          settleBufferedSend(ensureError(error))
-        }
-      }
-      if (isRequest && messageId != null) {
-        const cachedResponseTimeoutMs = this.requests.get(messageId)?.[7] ?? 0
-        const replaySlotTimeoutMs = clampToSafeTimerValue(
-          clampToSafeTimerValue(OCPPConstants.OCPP_WEBSOCKET_TIMEOUT_MS) +
-            clampToSafeTimerValue(cachedResponseTimeoutMs)
-        )
-        this.ocppRequestService
-          .acquireOutgoingCall(this, messageId, replaySlotTimeoutMs, () => true)
-          .then(() => {
-            bufferedMessageInFlight.waitingForCallGate = false
-            if (
-              this.isStopping() ||
-              !this.inAcceptedState() ||
-              bufferedMessageInFlight.retracted ||
-              replayConnection !== this.wsConnection
-            ) {
-              this.ocppRequestService.releaseOutgoingCall(this, messageId)
-              if (this.bufferedMessageInFlight === bufferedMessageInFlight) {
-                delete this.bufferedMessageInFlight
-              }
-              onCompleteCallback()
-              this.flushMessageBuffer()
-              return undefined
-            }
-            sendBufferedMessage()
-            return undefined
-          })
-          .catch(() => {
-            if (this.bufferedMessageInFlight === bufferedMessageInFlight) {
-              delete this.bufferedMessageInFlight
-            }
-            onCompleteCallback()
-            if (
-              !this.isStopping() &&
-              this.isWebSocketConnectionOpened() &&
-              isNotEmptyArray(this.messageQueue)
-            ) {
-              const hasBufferedResponse = this.messageQueue.some(bufferedMessage =>
-                this.isBufferedMessageResponse(bufferedMessage)
-              )
-              if (hasBufferedResponse) this.flushMessageBuffer()
-              else this.setIntervalFlushMessageBuffer()
-            }
-          })
-      } else {
-        sendBufferedMessage()
-      }
+      const sendContext = this.resolveBufferedMessageInFlight(onCompleteCallback, messageIdx)
+      if (sendContext == null) return
+      this.dispatchBufferedMessageSend(sendContext, onCompleteCallback)
     } else {
       onCompleteCallback()
     }
@@ -4873,6 +4960,23 @@ export class ChargingStation extends EventEmitter {
   private terminateWSConnection (): void {
     if (this.isWebSocketConnectionOpened()) {
       this.wsConnection?.terminate()
+    }
+  }
+
+  private validateConnectorsTemplate (stationTemplate: ChargingStationTemplate): void {
+    if (stationTemplate.Connectors == null && isEmpty(this.connectors)) {
+      const errorMsg = `No already defined connectors and charging station information from template ${this.templateFile} with no connectors configuration defined`
+      logger.error(
+        `${this.logPrefix()} ${moduleName}.initializeConnectorsFromTemplate: ${errorMsg}`
+      )
+      throw new BaseError(errorMsg)
+    }
+    if (stationTemplate.Connectors?.[0] == null) {
+      logger.warn(
+        `${this.logPrefix()} ${moduleName}.initializeConnectorsFromTemplate: Charging station information from template ${
+          this.templateFile
+        } with no connector id 0 configuration`
+      )
     }
   }
 

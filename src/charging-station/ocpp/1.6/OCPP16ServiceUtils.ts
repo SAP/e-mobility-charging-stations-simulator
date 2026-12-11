@@ -21,6 +21,7 @@ import {
   recordTransactionIntervalEmission,
   resolveInletToOutputEfficiency,
   restoreTransactionIntervalState,
+  type TransactionIntervalState,
   type TransactionMeterValueDelivery,
   TransactionMeterValueDeliveryBarrier,
 } from '../../../charging-station/meter-values/index.js'
@@ -195,6 +196,52 @@ const parseStopTransactionTimestamp = (timestamp: string): Date | undefined => {
 
   const normalizedTimestamp = new Date(precedingInstant + (second === 60 ? 1000 : 0))
   return hasOcppTimestampYear(normalizedTimestamp) ? normalizedTimestamp : undefined
+}
+
+interface StopTransactionEndMeterValueContext {
+  chargingStation: ChargingStation
+  connectorId: number
+  hasTransactionDataOverride: boolean
+  meterStop: number
+  signingForcesTransactionData: boolean
+  strictEndMeterValueEnabled: boolean
+  timestamp: Date
+  transactionDataEnabled: boolean
+}
+
+interface StopTransactionPublicKeyState {
+  oncePerTransactionPublicKey: boolean
+  stopTransactionHasPublicKey: boolean
+  strictEndMeterValueIsSolePublicKeyCarrier: boolean
+  terminalMeterValuesHasPublicKey: boolean
+  transactionData: OCPP16MeterValue[] | undefined
+  transactionDataWithPublicKey: OCPP16MeterValue[] | undefined
+}
+
+interface StopTransactionPublicKeyStateContext {
+  chargingStation: ChargingStation
+  hasTransactionDataOverride: boolean
+  strictEndMeterValueEnabled: boolean
+  transactionData: OCPP16MeterValue[] | undefined
+  transactionEndMeterValue: OCPP16MeterValue | undefined
+}
+
+interface StopTransactionTransactionDataContext {
+  chargingStation: ChargingStation
+  connectorId: number
+  connectorStatus: ConnectorStatus
+  hasTransactionDataOverride: boolean
+  meterStop: number
+  rawTransactionId: number | string
+  signingForcesTransactionData: boolean
+  transactionData: OCPP16MeterValue[] | undefined
+  transactionDataEnabled: boolean
+  transactionEndMeterValue: OCPP16MeterValue | undefined
+}
+
+interface StopTransactionTransactionDataResult {
+  intervalState?: TransactionIntervalState
+  transactionData: OCPP16MeterValue[] | undefined
 }
 
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class
@@ -1415,92 +1462,44 @@ export class OCPP16ServiceUtils {
           const hasTransactionDataOverride = Object.hasOwn(requestOverrides, 'transactionData')
           const snapshotOverrides = clone(requestOverrides)
           let transactionData = snapshotOverrides.transactionData
-          let transactionEndMeterValue: OCPP16MeterValue | undefined
-
-          if (
-            strictEndMeterValueEnabled ||
-            (!hasTransactionDataOverride &&
-              (transactionDataEnabled || signingForcesTransactionData))
-          ) {
-            if (strictEndMeterValueEnabled || transactionDataEnabled) {
-              transactionEndMeterValue = OCPP16ServiceUtils.buildTransactionEndMeterValue(
-                chargingStation,
-                connectorId,
-                meterStop,
-                timestamp
-              )
-            } else {
-              try {
-                transactionEndMeterValue = OCPP16ServiceUtils.buildTransactionEndMeterValue(
-                  chargingStation,
-                  connectorId,
-                  meterStop,
-                  timestamp
-                )
-              } catch (error) {
-                logger.warn(
-                  `${chargingStation.logPrefix()} ${moduleName}.stopTransactionOnConnector: Failed to build signed transaction data meter values for StopTransaction:`,
-                  error
-                )
-              }
-            }
-          }
-          if (
-            !hasTransactionDataOverride &&
-            transactionEndMeterValue != null &&
-            (transactionDataEnabled || signingForcesTransactionData)
-          ) {
-            const intervalState = captureTransactionIntervalState(connectorStatus)
-            const intervalMeterValue = OCPP16ServiceUtils.buildStopTransactionIntervalMeterValue(
+          const transactionEndMeterValue = OCPP16ServiceUtils.buildStopTransactionEndMeterValue({
+            chargingStation,
+            connectorId,
+            hasTransactionDataOverride,
+            meterStop,
+            signingForcesTransactionData,
+            strictEndMeterValueEnabled,
+            timestamp,
+            transactionDataEnabled,
+          })
+          const stopTransactionTransactionData =
+            OCPP16ServiceUtils.buildStopTransactionTransactionData({
               chargingStation,
               connectorId,
-              rawTransactionId,
+              connectorStatus,
+              hasTransactionDataOverride,
               meterStop,
-              transactionEndMeterValue
-            )
-            const transactionDataEndMeterValue = intervalMeterValue ?? transactionEndMeterValue
-            if (intervalMeterValue != null) {
-              completeTransactionIntervalState(intervalState, 'default', [intervalMeterValue])
-              stopTransactionIntervalState = intervalState
-            }
-            transactionData = OCPP16ServiceUtils.buildTransactionDataMeterValues(
-              connectorStatus.transactionBeginMeterValue as OCPP16MeterValue,
-              transactionDataEndMeterValue
-            )
-          }
-
-          const oncePerTransactionPublicKey =
-            parsePublicKeyWithSignedMeterValue(
-              getConfigurationKey(
-                chargingStation,
-                OCPP16VendorParametersKey.PublicKeyWithSignedMeterValue
-              )?.value
-            ) === PublicKeyWithSignedMeterValueEnumType.OncePerTransaction
-          terminalMeterValuesHasPublicKey =
-            transactionEndMeterValue != null &&
-            OCPP16ServiceUtils.meterValueHasPublicKey(transactionEndMeterValue)
-          stopTransactionHasPublicKey =
-            Array.isArray(transactionData) &&
-            transactionData.some(meterValue =>
-              OCPP16ServiceUtils.meterValueHasPublicKey(meterValue)
-            )
-          const transactionDataWithPublicKey = transactionData
-          if (
-            !hasTransactionDataOverride &&
-            oncePerTransactionPublicKey &&
-            strictEndMeterValueEnabled &&
-            terminalMeterValuesHasPublicKey &&
-            stopTransactionHasPublicKey
-          ) {
-            transactionData = OCPP16ServiceUtils.removePublicKeys(transactionData)
-            stopTransactionHasPublicKey = false
-          }
-
+              rawTransactionId,
+              signingForcesTransactionData,
+              transactionData,
+              transactionDataEnabled,
+              transactionEndMeterValue,
+            })
+          transactionData = stopTransactionTransactionData.transactionData
+          stopTransactionIntervalState = stopTransactionTransactionData.intervalState
+          const publicKeyState = OCPP16ServiceUtils.resolveStopTransactionPublicKeyState({
+            chargingStation,
+            hasTransactionDataOverride,
+            strictEndMeterValueEnabled,
+            transactionData,
+            transactionEndMeterValue,
+          })
+          const { oncePerTransactionPublicKey, transactionDataWithPublicKey } = publicKeyState
+          transactionData = publicKeyState.transactionData
+          terminalMeterValuesHasPublicKey = publicKeyState.terminalMeterValuesHasPublicKey
+          stopTransactionHasPublicKey = publicKeyState.stopTransactionHasPublicKey
           strictEndMeterValueIsSolePublicKeyCarrier =
-            oncePerTransactionPublicKey &&
-            strictEndMeterValueEnabled &&
-            terminalMeterValuesHasPublicKey &&
-            !stopTransactionHasPublicKey
+            publicKeyState.strictEndMeterValueIsSolePublicKeyCarrier
 
           stopTransactionSnapshot = Object.freeze({
             ...snapshotOverrides,
@@ -2042,6 +2041,45 @@ export class OCPP16ServiceUtils {
   }
 
   /**
+   * Builds the StopTransaction end meter value when required by the strict compliance, transaction
+   * data or signing configuration.
+   * @param context - End meter value build context
+   * @returns The end meter value, or undefined when not required or when building the signed value failed
+   */
+  private static buildStopTransactionEndMeterValue (
+    context: StopTransactionEndMeterValueContext
+  ): OCPP16MeterValue | undefined {
+    if (
+      !context.strictEndMeterValueEnabled &&
+      (context.hasTransactionDataOverride ||
+        !(context.transactionDataEnabled || context.signingForcesTransactionData))
+    ) {
+      return
+    }
+    if (context.strictEndMeterValueEnabled || context.transactionDataEnabled) {
+      return OCPP16ServiceUtils.buildTransactionEndMeterValue(
+        context.chargingStation,
+        context.connectorId,
+        context.meterStop,
+        context.timestamp
+      )
+    }
+    try {
+      return OCPP16ServiceUtils.buildTransactionEndMeterValue(
+        context.chargingStation,
+        context.connectorId,
+        context.meterStop,
+        context.timestamp
+      )
+    } catch (error) {
+      logger.warn(
+        `${context.chargingStation.logPrefix()} ${moduleName}.stopTransactionOnConnector: Failed to build signed transaction data meter values for StopTransaction:`,
+        error
+      )
+    }
+  }
+
+  /**
    * Builds a StopTransaction transaction-data snapshot carrying restored interval energy without
    * advancing the cumulative register a second time.
    * @param chargingStation - Target charging station
@@ -2102,6 +2140,41 @@ export class OCPP16ServiceUtils {
       )
     }
     return enrichedMeterValue
+  }
+
+  /**
+   * Builds the StopTransaction transaction data and completes the transaction interval state when
+   * an interval meter value was built.
+   * @param context - Transaction data build context
+   * @returns The transaction data and the completed interval state when applicable
+   */
+  private static buildStopTransactionTransactionData (
+    context: StopTransactionTransactionDataContext
+  ): StopTransactionTransactionDataResult {
+    if (
+      context.hasTransactionDataOverride ||
+      context.transactionEndMeterValue == null ||
+      !(context.transactionDataEnabled || context.signingForcesTransactionData)
+    ) {
+      return { transactionData: context.transactionData }
+    }
+    const intervalState = captureTransactionIntervalState(context.connectorStatus)
+    const intervalMeterValue = OCPP16ServiceUtils.buildStopTransactionIntervalMeterValue(
+      context.chargingStation,
+      context.connectorId,
+      context.rawTransactionId,
+      context.meterStop,
+      context.transactionEndMeterValue
+    )
+    const transactionDataEndMeterValue = intervalMeterValue ?? context.transactionEndMeterValue
+    if (intervalMeterValue != null) {
+      completeTransactionIntervalState(intervalState, 'default', [intervalMeterValue])
+    }
+    const transactionData = OCPP16ServiceUtils.buildTransactionDataMeterValues(
+      context.connectorStatus.transactionBeginMeterValue as OCPP16MeterValue,
+      transactionDataEndMeterValue
+    )
+    return intervalMeterValue != null ? { intervalState, transactionData } : { transactionData }
   }
 
   private static readonly composeChargingSchedule = (
@@ -2316,5 +2389,56 @@ export class OCPP16ServiceUtils {
       }
     }
     return cpReplaced
+  }
+
+  /**
+   * Resolves the public key state of the StopTransaction payload and strips the duplicated public
+   * keys from the transaction data under the once-per-transaction vendor configuration.
+   * @param context - Public key state context
+   * @returns The resolved public key state and the transaction data for the snapshot
+   */
+  private static resolveStopTransactionPublicKeyState (
+    context: StopTransactionPublicKeyStateContext
+  ): StopTransactionPublicKeyState {
+    const oncePerTransactionPublicKey =
+      parsePublicKeyWithSignedMeterValue(
+        getConfigurationKey(
+          context.chargingStation,
+          OCPP16VendorParametersKey.PublicKeyWithSignedMeterValue
+        )?.value
+      ) === PublicKeyWithSignedMeterValueEnumType.OncePerTransaction
+    const terminalMeterValuesHasPublicKey =
+      context.transactionEndMeterValue != null &&
+      OCPP16ServiceUtils.meterValueHasPublicKey(context.transactionEndMeterValue)
+    let stopTransactionHasPublicKey =
+      Array.isArray(context.transactionData) &&
+      context.transactionData.some(meterValue =>
+        OCPP16ServiceUtils.meterValueHasPublicKey(meterValue)
+      )
+    const transactionDataWithPublicKey = context.transactionData
+    let transactionData = context.transactionData
+    if (
+      !context.hasTransactionDataOverride &&
+      oncePerTransactionPublicKey &&
+      context.strictEndMeterValueEnabled &&
+      terminalMeterValuesHasPublicKey &&
+      stopTransactionHasPublicKey
+    ) {
+      transactionData = OCPP16ServiceUtils.removePublicKeys(transactionData)
+      stopTransactionHasPublicKey = false
+    }
+    const strictEndMeterValueIsSolePublicKeyCarrier =
+      oncePerTransactionPublicKey &&
+      context.strictEndMeterValueEnabled &&
+      terminalMeterValuesHasPublicKey &&
+      !stopTransactionHasPublicKey
+    return {
+      oncePerTransactionPublicKey,
+      stopTransactionHasPublicKey,
+      strictEndMeterValueIsSolePublicKeyCarrier,
+      terminalMeterValuesHasPublicKey,
+      transactionData,
+      transactionDataWithPublicKey,
+    }
   }
 }

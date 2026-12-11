@@ -1582,7 +1582,7 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     const { location } = commandPayload
     const uri = new URL(location)
     if (uri.protocol.startsWith('ftp:')) {
-      let ftpClient: Client | undefined
+      const ftpClient = new Client()
       const stationState = this.getOrCreateStationState(chargingStation)
       if (stationState.diagnosticsUploadInProgress === true) {
         // Supersede the in-flight lifecycle: abort it so its
@@ -1605,117 +1605,30 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
       // `User closed client during task`.
       // See `basic-ftp` `Client.js` / `FtpContext.js`.
       const abortListener = (): void => {
-        ftpClient?.close()
+        ftpClient.close()
       }
       abortController.signal.addEventListener('abort', abortListener, { once: true })
       stationState.activeDiagnosticsAbortController = abortController
       stationState.diagnosticsUploadInProgress = true
       try {
-        const logConfiguration = Configuration.getConfigurationSection<LogConfiguration>(
-          ConfigurationSection.log
-        )
-        const logFile = logConfiguration.file
-        if (logFile == null) {
-          logger.warn(
-            `${chargingStation.logPrefix()} ${moduleName}.handleRequestGetDiagnostics: Cannot get diagnostics: log file not configured`
-          )
+        const result = await this.uploadDiagnosticsArchiveViaFtp(chargingStation, uri, ftpClient)
+        if (result.type === 'stale' || result.type === 'noLog') {
           return OCPP16Constants.OCPP_RESPONSE_EMPTY
         }
-        // Log files are written by winston relative to the working directory, so the
-        // scan must be too (a module-relative scan read the source tree in dev).
-        const logFiles = readdirSync(resolve(process.cwd(), dirname(logFile)))
-          .filter(file => file.endsWith(extname(logFile)))
-          .map(file => join(dirname(logFile), file))
-        // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-        const diagnosticsArchive = `${chargingStation.stationInfo?.chargingStationId}_logs.tar.gz`
-        await create({ file: diagnosticsArchive, gzip: true }, logFiles)
-        ftpClient = new Client()
-        const accessResponse = await ftpClient.access({
-          host: uri.hostname,
-          ...(isNotEmptyString(uri.port) && { port: convertToInt(uri.port) }),
-          ...(isNotEmptyString(uri.username) && { user: uri.username }),
-          ...(isNotEmptyString(uri.password) && { password: uri.password }),
-        })
+        return { fileName: result.fileName }
+      } catch (error) {
         if (!this.isIncomingRequestDeliveryCurrent(chargingStation)) {
           ftpClient.close()
           return OCPP16Constants.OCPP_RESPONSE_EMPTY
         }
-        let uploadResponse: FTPResponse | undefined
-        if (accessResponse.code === 220) {
-          ftpClient.trackProgress(info => {
-            if (!this.isIncomingRequestDeliveryCurrent(chargingStation)) return
-            logger.info(
-              `${chargingStation.logPrefix()} ${moduleName}.handleRequestGetDiagnostics: ${(
-                info.bytes / 1024
-              ).toString()} bytes transferred from diagnostics archive ${info.name}`
-            )
-            if (chargingStation.stationInfo != null) {
-              chargingStation.stationInfo.diagnosticsStatus = OCPP16DiagnosticsStatus.Uploading
-            }
-            chargingStation.ocppRequestService
-              .requestHandler<
-                OCPP16DiagnosticsStatusNotificationRequest,
-                OCPP16DiagnosticsStatusNotificationResponse
-              >(chargingStation, OCPP16RequestCommand.DIAGNOSTICS_STATUS_NOTIFICATION, {
-                status: OCPP16DiagnosticsStatus.Uploading,
-              })
-              .catch((error: unknown) => {
-                logger.error(
-                  `${chargingStation.logPrefix()} ${moduleName}.handleRequestGetDiagnostics: Error while sending '${
-                    OCPP16RequestCommand.DIAGNOSTICS_STATUS_NOTIFICATION
-                  }'`,
-                  error
-                )
-              })
-          })
-          uploadResponse = await ftpClient.uploadFrom(
-            join(process.cwd(), diagnosticsArchive),
-            `${uri.pathname}${diagnosticsArchive}`
-          )
-          if (!this.isIncomingRequestDeliveryCurrent(chargingStation)) {
-            ftpClient.close()
-            return OCPP16Constants.OCPP_RESPONSE_EMPTY
-          }
-          if (uploadResponse.code === 226) {
-            await chargingStation.ocppRequestService.requestHandler<
-              OCPP16DiagnosticsStatusNotificationRequest,
-              OCPP16DiagnosticsStatusNotificationResponse
-            >(chargingStation, OCPP16RequestCommand.DIAGNOSTICS_STATUS_NOTIFICATION, {
-              status: OCPP16DiagnosticsStatus.Uploaded,
-            })
-            if (chargingStation.stationInfo != null) {
-              chargingStation.stationInfo.diagnosticsStatus = OCPP16DiagnosticsStatus.Uploaded
-            }
-            ftpClient.close()
-            return { fileName: diagnosticsArchive }
-          }
-          throw new OCPPError(
-            ErrorType.GENERIC_ERROR,
-            `Diagnostics transfer failed with error code ${accessResponse.code.toString()}|${uploadResponse.code.toString()}`,
-            OCPP16IncomingRequestCommand.GET_DIAGNOSTICS
-          )
-        }
-        throw new OCPPError(
-          ErrorType.GENERIC_ERROR,
-          // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-          `Diagnostics transfer failed with error code ${accessResponse.code.toString()}|${uploadResponse?.code.toString()}`,
-          OCPP16IncomingRequestCommand.GET_DIAGNOSTICS
+        await this.sendDiagnosticsStatusNotification(
+          chargingStation,
+          OCPP16DiagnosticsStatus.UploadFailed
         )
-      } catch (error) {
-        if (!this.isIncomingRequestDeliveryCurrent(chargingStation)) {
-          ftpClient?.close()
-          return OCPP16Constants.OCPP_RESPONSE_EMPTY
-        }
-        await chargingStation.ocppRequestService.requestHandler<
-          OCPP16DiagnosticsStatusNotificationRequest,
-          OCPP16DiagnosticsStatusNotificationResponse
-        >(chargingStation, OCPP16RequestCommand.DIAGNOSTICS_STATUS_NOTIFICATION, {
-          status: OCPP16DiagnosticsStatus.UploadFailed,
-        })
         if (chargingStation.stationInfo != null) {
           chargingStation.stationInfo.diagnosticsStatus = OCPP16DiagnosticsStatus.UploadFailed
         }
-        ftpClient?.close()
+        ftpClient.close()
         const errorResponse: GetDiagnosticsResponse = OCPP16Constants.OCPP_RESPONSE_EMPTY
         return (
           handleIncomingRequestError<GetDiagnosticsResponse>(
@@ -1738,12 +1651,10 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
           uri.protocol
         } to transfer the diagnostic logs archive`
       )
-      await chargingStation.ocppRequestService.requestHandler<
-        OCPP16DiagnosticsStatusNotificationRequest,
-        OCPP16DiagnosticsStatusNotificationResponse
-      >(chargingStation, OCPP16RequestCommand.DIAGNOSTICS_STATUS_NOTIFICATION, {
-        status: OCPP16DiagnosticsStatus.UploadFailed,
-      })
+      await this.sendDiagnosticsStatusNotification(
+        chargingStation,
+        OCPP16DiagnosticsStatus.UploadFailed
+      )
       if (!this.isIncomingRequestDeliveryCurrent(chargingStation)) {
         return OCPP16Constants.OCPP_RESPONSE_EMPTY
       }
@@ -2562,6 +2473,16 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     }
   }
 
+  private async sendDiagnosticsStatusNotification (
+    chargingStation: ChargingStation,
+    status: OCPP16DiagnosticsStatus
+  ): Promise<void> {
+    await chargingStation.ocppRequestService.requestHandler<
+      OCPP16DiagnosticsStatusNotificationRequest,
+      OCPP16DiagnosticsStatusNotificationResponse
+    >(chargingStation, OCPP16RequestCommand.DIAGNOSTICS_STATUS_NOTIFICATION, { status })
+  }
+
   private async sendFirmwareStatusNotification (
     chargingStation: ChargingStation,
     status: OCPP16FirmwareStatus
@@ -2609,6 +2530,38 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
       return true
     }
     return false
+  }
+
+  private trackDiagnosticsUploadProgress (
+    chargingStation: ChargingStation,
+    ftpClient: Client
+  ): void {
+    ftpClient.trackProgress(info => {
+      if (!this.isIncomingRequestDeliveryCurrent(chargingStation)) return
+      logger.info(
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestGetDiagnostics: ${(
+          info.bytes / 1024
+        ).toString()} bytes transferred from diagnostics archive ${info.name}`
+      )
+      if (chargingStation.stationInfo != null) {
+        chargingStation.stationInfo.diagnosticsStatus = OCPP16DiagnosticsStatus.Uploading
+      }
+      chargingStation.ocppRequestService
+        .requestHandler<
+          OCPP16DiagnosticsStatusNotificationRequest,
+          OCPP16DiagnosticsStatusNotificationResponse
+        >(chargingStation, OCPP16RequestCommand.DIAGNOSTICS_STATUS_NOTIFICATION, {
+          status: OCPP16DiagnosticsStatus.Uploading,
+        })
+        .catch((error: unknown) => {
+          logger.error(
+            `${chargingStation.logPrefix()} ${moduleName}.handleRequestGetDiagnostics: Error while sending '${
+              OCPP16RequestCommand.DIAGNOSTICS_STATUS_NOTIFICATION
+            }'`,
+            error
+          )
+        })
+    })
   }
 
   private async updateFirmwareSimulation (
@@ -2689,6 +2642,75 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     } finally {
       stationState.firmwareUpdateInProgress = undefined
     }
+  }
+
+  private async uploadDiagnosticsArchiveViaFtp (
+    chargingStation: ChargingStation,
+    uri: URL,
+    ftpClient: Client
+  ): Promise<{ fileName: string; type: 'uploaded' } | { type: 'noLog' } | { type: 'stale' }> {
+    const logConfiguration = Configuration.getConfigurationSection<LogConfiguration>(
+      ConfigurationSection.log
+    )
+    const logFile = logConfiguration.file
+    if (logFile == null) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestGetDiagnostics: Cannot get diagnostics: log file not configured`
+      )
+      return { type: 'noLog' }
+    }
+    // Log files are written by winston relative to the working directory, so the
+    // scan must be too (a module-relative scan read the source tree in dev).
+    const logFiles = readdirSync(resolve(process.cwd(), dirname(logFile)))
+      .filter(file => file.endsWith(extname(logFile)))
+      .map(file => join(dirname(logFile), file))
+    // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
+    const diagnosticsArchive = `${chargingStation.stationInfo?.chargingStationId}_logs.tar.gz`
+    await create({ file: diagnosticsArchive, gzip: true }, logFiles)
+    const accessResponse = await ftpClient.access({
+      host: uri.hostname,
+      ...(isNotEmptyString(uri.port) && { port: convertToInt(uri.port) }),
+      ...(isNotEmptyString(uri.username) && { user: uri.username }),
+      ...(isNotEmptyString(uri.password) && { password: uri.password }),
+    })
+    if (!this.isIncomingRequestDeliveryCurrent(chargingStation)) {
+      ftpClient.close()
+      return { type: 'stale' }
+    }
+    let uploadResponse: FTPResponse | undefined
+    if (accessResponse.code === 220) {
+      this.trackDiagnosticsUploadProgress(chargingStation, ftpClient)
+      uploadResponse = await ftpClient.uploadFrom(
+        join(process.cwd(), diagnosticsArchive),
+        `${uri.pathname}${diagnosticsArchive}`
+      )
+      if (!this.isIncomingRequestDeliveryCurrent(chargingStation)) {
+        ftpClient.close()
+        return { type: 'stale' }
+      }
+      if (uploadResponse.code === 226) {
+        await this.sendDiagnosticsStatusNotification(
+          chargingStation,
+          OCPP16DiagnosticsStatus.Uploaded
+        )
+        if (chargingStation.stationInfo != null) {
+          chargingStation.stationInfo.diagnosticsStatus = OCPP16DiagnosticsStatus.Uploaded
+        }
+        ftpClient.close()
+        return { fileName: diagnosticsArchive, type: 'uploaded' }
+      }
+      throw new OCPPError(
+        ErrorType.GENERIC_ERROR,
+        `Diagnostics transfer failed with error code ${accessResponse.code.toString()}|${uploadResponse.code.toString()}`,
+        OCPP16IncomingRequestCommand.GET_DIAGNOSTICS
+      )
+    }
+    throw new OCPPError(
+      ErrorType.GENERIC_ERROR,
+      // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
+      `Diagnostics transfer failed with error code ${accessResponse.code.toString()}|${uploadResponse?.code.toString()}`,
+      OCPP16IncomingRequestCommand.GET_DIAGNOSTICS
+    )
   }
 
   private async waitForTransactionsAndPause (
