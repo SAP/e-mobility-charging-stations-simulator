@@ -1017,6 +1017,16 @@ const MAX_COLLECTED_ENDED_METER_VALUES = Math.floor(
 const MAX_COLLECTED_ENDED_METER_VALUE_BYTES = Math.floor(
   Constants.MAX_TRANSACTION_EVENT_QUEUE_BYTES * COLLECTED_ENDED_METER_VALUES_HEADROOM_RATIO
 )
+interface ClockAlignedIntervalTotals {
+  retainedIntervalTotals: Map<string, number>
+  retainedUnsignedSamples: Map<string, OCPP20SampledValue>
+}
+interface CollectedEndedMeterValueRetention {
+  firstSignedIndex?: number
+  intervalTotals: Map<string, { readonly sample: OCPP20SampledValue; total: number }>
+  latestSignedIndex?: number
+  publicKeyIndex?: number
+}
 interface CollectedEndedMeterValuesAccounting {
   bytes: number
   last?: OCPP20MeterValue
@@ -1028,13 +1038,10 @@ const collectedEndedMeterValuesAccounting = new WeakMap<
   CollectedEndedMeterValuesAccounting
 >()
 
-const getCollectedMeterValuesBytes = (meterValues: readonly OCPP20MeterValue[]): number =>
-  Buffer.byteLength(JSON.stringify(meterValues), 'utf8')
-
-const appendBoundedCollectedEndedMeterValue = (
+const refreshCollectedEndedMeterValuesAccounting = (
   connectorStatus: ConnectorStatus,
   meterValue: OCPP20MeterValue
-): void => {
+): CollectedEndedMeterValuesAccounting | undefined => {
   const meterValues = connectorStatus.transactionEndedMeterValues as OCPP20MeterValue[] | undefined
   if (meterValues == null) return
   let accounting = collectedEndedMeterValuesAccounting.get(connectorStatus)
@@ -1056,6 +1063,72 @@ const appendBoundedCollectedEndedMeterValue = (
   accounting.last = meterValue
   accounting.length = meterValues.length
   collectedEndedMeterValuesAccounting.set(connectorStatus, accounting)
+  return accounting
+}
+
+const collectEndedMeterValueRetention = (
+  meterValues: OCPP20MeterValue[]
+): CollectedEndedMeterValueRetention => {
+  const retention: CollectedEndedMeterValueRetention = {
+    intervalTotals: new Map(),
+  }
+  for (const [meterValueIndex, collectedMeterValue] of meterValues.entries()) {
+    for (const sampledValue of collectedMeterValue.sampledValue) {
+      if (sampledValue.signedMeterValue != null) {
+        retention.firstSignedIndex ??= meterValueIndex
+        retention.latestSignedIndex = meterValueIndex
+        if (
+          retention.publicKeyIndex == null &&
+          isNotEmptyString(getRawSignedMeterValuePublicKey(sampledValue))
+        ) {
+          retention.publicKeyIndex = meterValueIndex
+        }
+      }
+      if (!isClockAlignedIntervalSample(sampledValue) || !Number.isFinite(sampledValue.value)) {
+        continue
+      }
+      const identity = clockAlignedSampleIdentity({ ...sampledValue, signedMeterValue: undefined })
+      const total = retention.intervalTotals.get(identity)
+      if (total == null) {
+        retention.intervalTotals.set(identity, { sample: sampledValue, total: sampledValue.value })
+      } else {
+        total.total += sampledValue.value
+      }
+    }
+  }
+  return retention
+}
+
+const reconcileMissingIntervalEnergy = (
+  latestMeterValue: OCPP20MeterValue,
+  intervalTotals: Map<string, { readonly sample: OCPP20SampledValue; total: number }>,
+  intervalTotalsState: ClockAlignedIntervalTotals
+): void => {
+  for (const [identity, { sample, total }] of intervalTotals) {
+    const missingEnergy = total - (intervalTotalsState.retainedIntervalTotals.get(identity) ?? 0)
+    if (missingEnergy === 0) continue
+    const retainedSample = intervalTotalsState.retainedUnsignedSamples.get(identity)
+    if (retainedSample != null) {
+      retainedSample.value += missingEnergy
+      continue
+    }
+    const aggregateSample = clone(sample)
+    delete aggregateSample.signedMeterValue
+    aggregateSample.value = missingEnergy
+    latestMeterValue.sampledValue.push(aggregateSample)
+  }
+}
+
+const getCollectedMeterValuesBytes = (meterValues: readonly OCPP20MeterValue[]): number =>
+  Buffer.byteLength(JSON.stringify(meterValues), 'utf8')
+
+const appendBoundedCollectedEndedMeterValue = (
+  connectorStatus: ConnectorStatus,
+  meterValue: OCPP20MeterValue
+): void => {
+  const accounting = refreshCollectedEndedMeterValuesAccounting(connectorStatus, meterValue)
+  if (accounting == null) return
+  const meterValues = accounting.meterValues
   if (
     accounting.length <= MAX_COLLECTED_ENDED_METER_VALUES &&
     accounting.bytes <= MAX_COLLECTED_ENDED_METER_VALUE_BYTES
@@ -1064,69 +1137,38 @@ const appendBoundedCollectedEndedMeterValue = (
   }
 
   const retainedIndexes = new Set<number>([0, meterValues.length - 1])
-  let firstSignedIndex: number | undefined
-  let latestSignedIndex: number | undefined
-  let publicKeyIndex: number | undefined
-  const intervalTotals = new Map<string, { readonly sample: OCPP20SampledValue; total: number }>()
-  for (const [meterValueIndex, collectedMeterValue] of meterValues.entries()) {
-    for (const sampledValue of collectedMeterValue.sampledValue) {
-      if (sampledValue.signedMeterValue != null) {
-        firstSignedIndex ??= meterValueIndex
-        latestSignedIndex = meterValueIndex
-        if (
-          publicKeyIndex == null &&
-          isNotEmptyString(getRawSignedMeterValuePublicKey(sampledValue))
-        ) {
-          publicKeyIndex = meterValueIndex
-        }
-      }
-      if (!isClockAlignedIntervalSample(sampledValue) || !Number.isFinite(sampledValue.value)) {
-        continue
-      }
-      const identity = clockAlignedSampleIdentity({ ...sampledValue, signedMeterValue: undefined })
-      const total = intervalTotals.get(identity)
-      if (total == null) {
-        intervalTotals.set(identity, { sample: sampledValue, total: sampledValue.value })
-      } else {
-        total.total += sampledValue.value
-      }
-    }
-  }
-  for (const index of [firstSignedIndex, latestSignedIndex, publicKeyIndex]) {
+  const retention = collectEndedMeterValueRetention(meterValues)
+  for (const index of [
+    retention.firstSignedIndex,
+    retention.latestSignedIndex,
+    retention.publicKeyIndex,
+  ]) {
     if (index != null) retainedIndexes.add(index)
   }
 
   const retainedMeterValues = meterValues.filter((_, index) => retainedIndexes.has(index))
-  const retainedIntervalTotals = new Map<string, number>()
-  const retainedUnsignedSamples = new Map<string, OCPP20SampledValue>()
+  const intervalTotalsState: ClockAlignedIntervalTotals = {
+    retainedIntervalTotals: new Map(),
+    retainedUnsignedSamples: new Map(),
+  }
   for (const retainedMeterValue of retainedMeterValues) {
     for (const sampledValue of retainedMeterValue.sampledValue) {
       if (!isClockAlignedIntervalSample(sampledValue) || !Number.isFinite(sampledValue.value)) {
         continue
       }
       const identity = clockAlignedSampleIdentity({ ...sampledValue, signedMeterValue: undefined })
-      retainedIntervalTotals.set(
+      intervalTotalsState.retainedIntervalTotals.set(
         identity,
-        (retainedIntervalTotals.get(identity) ?? 0) + sampledValue.value
+        (intervalTotalsState.retainedIntervalTotals.get(identity) ?? 0) + sampledValue.value
       )
-      if (sampledValue.signedMeterValue == null) retainedUnsignedSamples.set(identity, sampledValue)
+      if (sampledValue.signedMeterValue == null) {
+        intervalTotalsState.retainedUnsignedSamples.set(identity, sampledValue)
+      }
     }
   }
   const latestMeterValue = retainedMeterValues.at(-1)
   if (latestMeterValue != null) {
-    for (const [identity, { sample, total }] of intervalTotals) {
-      const missingEnergy = total - (retainedIntervalTotals.get(identity) ?? 0)
-      if (missingEnergy === 0) continue
-      const retainedSample = retainedUnsignedSamples.get(identity)
-      if (retainedSample != null) {
-        retainedSample.value += missingEnergy
-        continue
-      }
-      const aggregateSample = clone(sample)
-      delete aggregateSample.signedMeterValue
-      aggregateSample.value = missingEnergy
-      latestMeterValue.sampledValue.push(aggregateSample)
-    }
+    reconcileMissingIntervalEnergy(latestMeterValue, retention.intervalTotals, intervalTotalsState)
   }
   meterValues.splice(0, meterValues.length, ...retainedMeterValues)
   accounting.bytes = getCollectedMeterValuesBytes(meterValues)

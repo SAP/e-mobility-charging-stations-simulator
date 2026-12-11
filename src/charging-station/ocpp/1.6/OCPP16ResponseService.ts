@@ -84,6 +84,96 @@ const finalizeTransactionConnectorStatus = (
   }
 }
 
+const applyConnectorStatusAfterTransactionStop = (
+  chargingStation: ChargingStation,
+  connectorStatus: ConnectorStatus | undefined
+): void => {
+  if (connectorStatus != null) {
+    connectorStatus.status =
+      chargingStation.isChargingStationAvailable() &&
+      connectorStatus.availability === AvailabilityType.Operative
+        ? OCPP16ChargePointStatus.Available
+        : OCPP16ChargePointStatus.Unavailable
+  }
+}
+
+const sendOutOfOrderEndMeterValues = async (
+  chargingStation: ChargingStation,
+  transactionConnectorId: number,
+  requestPayload: OCPP16StopTransactionRequest
+): Promise<void> => {
+  if (
+    chargingStation.stationInfo?.beginEndMeterValues === true &&
+    chargingStation.stationInfo.ocppStrictCompliance === false &&
+    chargingStation.stationInfo.outOfOrderEndMeterValues === true
+  ) {
+    const endMeterValue = OCPP16ServiceUtils.buildTransactionEndMeterValue(
+      chargingStation,
+      transactionConnectorId,
+      requestPayload.meterStop
+    )
+    if (isNotEmptyArray(endMeterValue.sampledValue)) {
+      await chargingStation.ocppRequestService.requestHandler<
+        OCPP16MeterValuesRequest,
+        OCPP16MeterValuesResponse
+      >(chargingStation, OCPP16RequestCommand.METER_VALUES, {
+        connectorId: transactionConnectorId,
+        meterValue: [endMeterValue],
+        transactionId: requestPayload.transactionId,
+      })
+    }
+  }
+}
+
+// Returns true when the station is stopping, aborted or already stopped: the
+// caller then returns without sending the post-transaction status or the
+// final log. Otherwise the post-transaction status is sent and the caller
+// continues to the final log.
+const handlePostTransactionDelay = async (
+  chargingStation: ChargingStation,
+  transactionConnectorId: number,
+  transactionConnectorStatus: ConnectorStatus | undefined,
+  requestPayload: OCPP16StopTransactionRequest,
+  lifecycleAbortSignal: AbortSignal | undefined,
+  postTransactionDelay: number
+): Promise<boolean> => {
+  decrementPowerDivider(chargingStation)
+  // Send Finishing status if not already set (idempotency guard)
+  if (transactionConnectorStatus?.status !== OCPP16ChargePointStatus.Finishing) {
+    await sendAndSetConnectorStatus(chargingStation, {
+      connectorId: transactionConnectorId,
+      status: OCPP16ChargePointStatus.Finishing,
+    })
+  }
+  OCPP16ServiceUtils.stopUpdatedMeterValues(chargingStation, transactionConnectorId)
+  if (transactionConnectorStatus != null) {
+    delete transactionConnectorStatus.transactionId
+  }
+  // Destroy the coherent session BEFORE sleeping so an intervening
+  // stop cannot leak it. `destroyCoherentSession` is idempotent so a
+  // subsequent call from `finalizeTransactionConnectorStatus` post-sleep
+  // is a no-op.
+  chargingStation.destroyCoherentSession(requestPayload.transactionId)
+  if (!chargingStation.isStopping()) {
+    if (lifecycleAbortSignal == null) {
+      await sleep(secondsToMilliseconds(postTransactionDelay))
+    } else {
+      await interruptibleSleep(secondsToMilliseconds(postTransactionDelay), lifecycleAbortSignal)
+    }
+  }
+  finalizeTransactionConnectorStatus(chargingStation, transactionConnectorStatus, requestPayload)
+  if (
+    chargingStation.isStopping() ||
+    lifecycleAbortSignal?.aborted === true ||
+    !chargingStation.started
+  ) {
+    applyConnectorStatusAfterTransactionStop(chargingStation, transactionConnectorStatus)
+    return true
+  }
+  await sendPostTransactionStatus(chargingStation, transactionConnectorId)
+  return false
+}
+
 /**
  * OCPP 1.6 Response Service - handles and processes all outgoing request responses
  * from the Charging Station (CP) to the Central System (CS) using OCPP 1.6 protocol.
@@ -541,27 +631,7 @@ export class OCPP16ResponseService extends OCPPResponseService {
       chargingStation.destroyCoherentSession(requestPayload.transactionId)
       return
     }
-    if (
-      chargingStation.stationInfo?.beginEndMeterValues === true &&
-      chargingStation.stationInfo.ocppStrictCompliance === false &&
-      chargingStation.stationInfo.outOfOrderEndMeterValues === true
-    ) {
-      const endMeterValue = OCPP16ServiceUtils.buildTransactionEndMeterValue(
-        chargingStation,
-        transactionConnectorId,
-        requestPayload.meterStop
-      )
-      if (isNotEmptyArray(endMeterValue.sampledValue)) {
-        await chargingStation.ocppRequestService.requestHandler<
-          OCPP16MeterValuesRequest,
-          OCPP16MeterValuesResponse
-        >(chargingStation, OCPP16RequestCommand.METER_VALUES, {
-          connectorId: transactionConnectorId,
-          meterValue: [endMeterValue],
-          transactionId: requestPayload.transactionId,
-        })
-      }
-    }
+    await sendOutOfOrderEndMeterValues(chargingStation, transactionConnectorId, requestPayload)
     const postTransactionDelay = chargingStation.stationInfo?.postTransactionDelay ?? 0
     if (chargingStation.isStopping()) {
       decrementPowerDivider(chargingStation)
@@ -571,63 +641,22 @@ export class OCPP16ResponseService extends OCPPResponseService {
         transactionConnectorStatus,
         requestPayload
       )
-      if (transactionConnectorStatus != null) {
-        transactionConnectorStatus.status =
-          chargingStation.isChargingStationAvailable() &&
-          transactionConnectorStatus.availability === AvailabilityType.Operative
-            ? OCPP16ChargePointStatus.Available
-            : OCPP16ChargePointStatus.Unavailable
-      }
+      applyConnectorStatusAfterTransactionStop(chargingStation, transactionConnectorStatus)
       return
     }
     if (postTransactionDelay > 0) {
-      decrementPowerDivider(chargingStation)
-      // Send Finishing status if not already set (idempotency guard)
-      if (transactionConnectorStatus?.status !== OCPP16ChargePointStatus.Finishing) {
-        await sendAndSetConnectorStatus(chargingStation, {
-          connectorId: transactionConnectorId,
-          status: OCPP16ChargePointStatus.Finishing,
-        })
-      }
-      OCPP16ServiceUtils.stopUpdatedMeterValues(chargingStation, transactionConnectorId)
-      if (transactionConnectorStatus != null) {
-        delete transactionConnectorStatus.transactionId
-      }
-      // Destroy the coherent session BEFORE sleeping so an intervening
-      // stop cannot leak it. `destroyCoherentSession` is idempotent so a
-      // subsequent call from `finalizeTransactionConnectorStatus` post-sleep
-      // is a no-op.
-      chargingStation.destroyCoherentSession(requestPayload.transactionId)
-      if (!chargingStation.isStopping()) {
-        if (lifecycleAbortSignal == null) {
-          await sleep(secondsToMilliseconds(postTransactionDelay))
-        } else {
-          await interruptibleSleep(
-            secondsToMilliseconds(postTransactionDelay),
-            lifecycleAbortSignal
-          )
-        }
-      }
-      finalizeTransactionConnectorStatus(
-        chargingStation,
-        transactionConnectorStatus,
-        requestPayload
-      )
       if (
-        chargingStation.isStopping() ||
-        lifecycleAbortSignal?.aborted === true ||
-        !chargingStation.started
+        await handlePostTransactionDelay(
+          chargingStation,
+          transactionConnectorId,
+          transactionConnectorStatus,
+          requestPayload,
+          lifecycleAbortSignal,
+          postTransactionDelay
+        )
       ) {
-        if (transactionConnectorStatus != null) {
-          transactionConnectorStatus.status =
-            chargingStation.isChargingStationAvailable() &&
-            transactionConnectorStatus.availability === AvailabilityType.Operative
-              ? OCPP16ChargePointStatus.Available
-              : OCPP16ChargePointStatus.Unavailable
-        }
         return
       }
-      await sendPostTransactionStatus(chargingStation, transactionConnectorId)
     } else {
       await sendPostTransactionStatus(chargingStation, transactionConnectorId)
       decrementPowerDivider(chargingStation)

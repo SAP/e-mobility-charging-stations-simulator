@@ -574,6 +574,24 @@ export const prepareConnectorStatus = (
 }
 
 /**
+ * Normalizes a persisted status list into `[index, status]` entries,
+ * accepting either a plain array or an index-prefixed tuple array. A
+ * missing list yields no entries.
+ * @param statuses - Persisted connector or EVSE status list to normalize.
+ * @returns The status list as `[index, status]` entries.
+ */
+export const toIndexedStatusEntries = <T>(
+  statuses: [number, T][] | null | T[] | undefined
+): [number, T][] => {
+  if (statuses == null) {
+    return []
+  }
+  return isNotEmptyArray(statuses) && Array.isArray(statuses[0])
+    ? (statuses as [number, T][])
+    : (statuses as T[]).map((status, index): [number, T] => [index, status])
+}
+
+/**
  * Validates and rehydrates a persisted OCPP 2.0 TransactionEvent queue before
  * deriving sequence, signing, or lifecycle ownership from it.
  * @param connectorStatus - Queue owner to finalize in place.

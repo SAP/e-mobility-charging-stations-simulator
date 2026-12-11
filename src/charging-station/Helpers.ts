@@ -52,6 +52,7 @@ export {
   preparePersistedTransactionEventQueue,
   resetAuthorizeConnectorStatus,
   resetConnectorStatus,
+  toIndexedStatusEntries,
 } from './HelpersConnectorStatus.js'
 export {
   type ChargingStationNameTemplate,
