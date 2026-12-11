@@ -2231,7 +2231,6 @@ export class ChargingStation extends EventEmitter {
     const templateMaxAvailableConnectors =
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
       connectors[0] != null ? templateMaxConnectors - 1 : templateMaxConnectors
-    this.connectors.clear()
     for (let connectorId = 0; connectorId <= configuredMaxConnectors; connectorId++) {
       if (
         connectorId === 0 &&
@@ -3146,6 +3145,8 @@ export class ChargingStation extends EventEmitter {
     if (!isEmpty(this.connectors) && !connectorsConfigChanged) {
       return
     }
+    connectorsConfigChanged && this.connectors.clear()
+    this.connectorsConfigurationHash = connectorsConfigHash
     if (templateMaxConnectors <= 0) {
       logger.warn(
         `${this.logPrefix()} ${moduleName}.initializeConnectorsFromTemplate: Charging station information from template ${
@@ -3159,7 +3160,6 @@ export class ChargingStation extends EventEmitter {
       stationTemplate.Connectors,
       configuredMaxConnectors
     )
-    this.connectorsConfigurationHash = connectorsConfigHash
     initializeConnectorsMapStatus(
       this.connectors,
       this.logPrefix(),

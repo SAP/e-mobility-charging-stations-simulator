@@ -3906,6 +3906,21 @@ await describe('ChargingStation Lifecycle', async () => {
       assert.strictEqual(liveConnector.transactionRestored, undefined)
     })
 
+    await it('should clear connectors when a template reload defines no connectors', () => {
+      const result = createMockChargingStation({ connectorsCount: 1 })
+      station = result.station
+      assert.ok(station.getNumberOfConnectors() > 0)
+      const initializeFromTemplate = (
+        ChargingStation.prototype as unknown as {
+          initializeConnectorsFromTemplate: (stationTemplate: unknown) => void
+        }
+      ).initializeConnectorsFromTemplate
+
+      initializeFromTemplate.call(station, { Connectors: {} })
+
+      assert.strictEqual(station.getNumberOfConnectors(), 0)
+    })
+
     await it('should preserve the live EVSE baseline during same-template reload', () => {
       const result = createMockChargingStation({
         connectorsCount: 1,
