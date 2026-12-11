@@ -184,7 +184,7 @@ import { resetTransactionEventQueueRuntimeState } from './TransactionEventQueueU
 
 const moduleName = 'ChargingStation'
 
-type MessageParsed = ErrorResponse | OutgoingRequest | Response
+type ParsedMessage = ErrorResponse | OutgoingRequest | Response
 type ReceivedMessage = ErrorResponse | IncomingRequest | Response
 type SessionTransactionId = number | string | undefined
 const MAX_BUFFERED_RESPONSE_CALLBACK_BYTES = 1024 * 1024
@@ -668,7 +668,7 @@ export class ChargingStation extends EventEmitter {
     const inFlight = this.bufferedMessageInFlight
     if (inFlight?.isRequest === true && inFlight.waitingForCallGate && inFlight.messageId != null) {
       try {
-        const [messageType] = JSON.parse(message) as MessageParsed
+        const [messageType] = JSON.parse(message) as ParsedMessage
         if (messageType !== MessageType.CALL_MESSAGE) {
           const cancelled = this.ocppRequestService.cancelOutgoingCallWaiter(
             this,
@@ -879,7 +879,7 @@ export class ChargingStation extends EventEmitter {
     const messageIds = new Set<string>()
     for (const message of [...this.messageQueue, ...this.acknowledgedBufferedMessages.values()]) {
       try {
-        const parsedMessage = JSON.parse(message) as MessageParsed
+        const parsedMessage = JSON.parse(message) as ParsedMessage
         if (parsedMessage[0] === MessageType.CALL_MESSAGE) messageIds.add(parsedMessage[1])
       } catch {
         // Ignore malformed frames: they cannot identify a pending CALL.
@@ -1497,7 +1497,7 @@ export class ChargingStation extends EventEmitter {
   public removeBufferedRequest (messageId: string): boolean {
     const messageIndex = this.messageQueue.findIndex(message => {
       try {
-        const parsedMessage = JSON.parse(message) as MessageParsed
+        const parsedMessage = JSON.parse(message) as ParsedMessage
         return parsedMessage[0] === MessageType.CALL_MESSAGE && parsedMessage[1] === messageId
       } catch {
         return false
@@ -1509,7 +1509,7 @@ export class ChargingStation extends EventEmitter {
     }
     for (const message of this.acknowledgedBufferedMessages) {
       try {
-        const parsedMessage = JSON.parse(message) as MessageParsed
+        const parsedMessage = JSON.parse(message) as ParsedMessage
         if (parsedMessage[0] === MessageType.CALL_MESSAGE && parsedMessage[1] === messageId) {
           return this.acknowledgedBufferedMessages.delete(message)
         }
@@ -1795,7 +1795,7 @@ export class ChargingStation extends EventEmitter {
   public retainBufferedRequest (messageId: string): boolean {
     for (const message of [...this.messageQueue, ...this.acknowledgedBufferedMessages.values()]) {
       try {
-        const parsedMessage = JSON.parse(message) as MessageParsed
+        const parsedMessage = JSON.parse(message) as ParsedMessage
         if (parsedMessage[0] === MessageType.CALL_MESSAGE && parsedMessage[1] === messageId) {
           return this.retainBufferedMessage(message)
         }
@@ -3662,7 +3662,7 @@ export class ChargingStation extends EventEmitter {
 
   private isBufferedMessageResponse (bufferedMessage: string): boolean {
     try {
-      const [messageType] = JSON.parse(bufferedMessage) as MessageParsed
+      const [messageType] = JSON.parse(bufferedMessage) as ParsedMessage
       return messageType !== MessageType.CALL_MESSAGE
     } catch {
       return true
@@ -3834,13 +3834,13 @@ export class ChargingStation extends EventEmitter {
     )
   }
 
-  private parseBufferedMessage (message: string): MessageParsed | undefined {
+  private parseBufferedMessage (message: string): ParsedMessage | undefined {
     try {
       const parsedBufferedMessage: unknown = JSON.parse(message)
       if (!Array.isArray(parsedBufferedMessage)) {
         throw new TypeError('Buffered OCPP message is not an array')
       }
-      return parsedBufferedMessage as MessageParsed
+      return parsedBufferedMessage as ParsedMessage
     } catch (error) {
       logger.error(
         `${this.logPrefix()} ${moduleName}.sendMessageBuffer: Error while parsing buffered OCPP message '${message}' to JSON:`,
