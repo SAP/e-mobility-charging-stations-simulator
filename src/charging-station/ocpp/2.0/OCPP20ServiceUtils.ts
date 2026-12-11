@@ -4796,10 +4796,12 @@ export class OCPP20ServiceUtils {
           rejectionResults
         )
       )
-      .catch((error: unknown) => { OCPP20ServiceUtils.handleTransactionEventPredecessorFailure(state, queuedEvent, error) }
-      )
-      .finally(() => { OCPP20ServiceUtils.finishTransactionEventPredecessorSettlement(state, queuedEvent) }
-      )
+      .catch((error: unknown) => {
+        OCPP20ServiceUtils.handleTransactionEventPredecessorFailure(state, queuedEvent, error)
+      })
+      .finally(() => {
+        OCPP20ServiceUtils.finishTransactionEventPredecessorSettlement(state, queuedEvent)
+      })
     return state.predecessorSettlement
   }
 
@@ -5341,7 +5343,9 @@ export class OCPP20ServiceUtils {
         state.lifecycleAbortSignal.removeEventListener('abort', onAbort)
       }
       OCPP20ServiceUtils.ensureTerminalDeliveryIsCurrent(terminalDeliveryIsCurrent)
-      if (OCPP20ServiceUtils.deferUnreconciledTransactionEvent(state, state.stagedEvent)) { return { idTokenInfo: undefined } }
+      if (OCPP20ServiceUtils.deferUnreconciledTransactionEvent(state, state.stagedEvent)) {
+        return { idTokenInfo: undefined }
+      }
     }
     OCPP20ServiceUtils.assertTransactionEventLifecycleIsCurrent(state, true)
     const queuedEventsBeforeRequest = new Set(
@@ -5368,7 +5372,9 @@ export class OCPP20ServiceUtils {
           state,
           queuedEventsBeforeRequest
         )
-      ) { return { idTokenInfo: undefined } }
+      ) {
+        return { idTokenInfo: undefined }
+      }
       if (OCPP20ServiceUtils.discardStaleTransactionEvent(state)) return { idTokenInfo: undefined }
       OCPP20ServiceUtils.finalizeStagedEndedTransactionEventCoverage(state)
       OCPP20ServiceUtils.ensureTransactionEventStagedForDelivery(state)
@@ -6001,8 +6007,17 @@ export class OCPP20ServiceUtils {
   ): void {
     const { chargingStation, connectorId, connectorStatus, evseId } = failure.context
     if (definitelyUnsent) {
-      if (error.outcome === 'write-ahead-failed' && chargingStation.isWebSocketConnectionOpened() && chargingStation.inAcceptedState()) {
-        OCPP20ServiceUtils.scheduleTransactionEventQueueDrain(chargingStation, connectorId, connectorStatus, evseId)
+      if (
+        error.outcome === 'write-ahead-failed' &&
+        chargingStation.isWebSocketConnectionOpened() &&
+        chargingStation.inAcceptedState()
+      ) {
+        OCPP20ServiceUtils.scheduleTransactionEventQueueDrain(
+          chargingStation,
+          connectorId,
+          connectorStatus,
+          evseId
+        )
       }
     } else {
       setTransactionEventQueueStaged(connectorStatus, stagedEvent, false)
@@ -6174,7 +6189,9 @@ export class OCPP20ServiceUtils {
       setTransactionEventQueueStaged(connectorStatus, queuedEvent, false)
       unblockTransactionEventQueueEntry(queuedEvent)
     }
-    if (OCPP20ServiceUtils.restorePreDurableTransactionEventQueue(state)) { endedPredecessors?.onRolledBack?.() }
+    if (OCPP20ServiceUtils.restorePreDurableTransactionEventQueue(state)) {
+      endedPredecessors?.onRolledBack?.()
+    }
     if (error instanceof TransactionEventDeliveryError && error.outcome === 'aborted') {
       throw error
     }
@@ -6190,16 +6207,26 @@ export class OCPP20ServiceUtils {
       deliveryAttemptedByThisInvocation: state.deliveryAttemptedByThisInvocation,
       lifecycleAbortSignal: state.lifecycleAbortSignal,
       publicKeyDeliveryToken: state.publicKeyDeliveryToken,
-      removeStagedEvent: () => { OCPP20ServiceUtils.removeStagedTransactionEvent(state) },
+      removeStagedEvent: () => {
+        OCPP20ServiceUtils.removeStagedTransactionEvent(state)
+      },
       stagedEvent: state.stagedEvent,
       transactionEventRequest: state.transactionEventRequest,
     }
     const { chargingStation, connectorStatus, terminalDeliveryIsCurrent } = failure.context
     if (terminalDeliveryIsCurrent?.() === false) throw error
-    if (!OCPP20ServiceUtils.isLifecycleGenerationCurrent(chargingStation, failure.lifecycleAbortSignal)) {
+    if (
+      !OCPP20ServiceUtils.isLifecycleGenerationCurrent(
+        chargingStation,
+        failure.lifecycleAbortSignal
+      )
+    ) {
       throw error
     }
-    if (OCPP20ServiceUtils.shouldRetainTransactionEventDelivery(error) && failure.stagedEvent != null) {
+    if (
+      OCPP20ServiceUtils.shouldRetainTransactionEventDelivery(error) &&
+      failure.stagedEvent != null
+    ) {
       const definitelyUnsent = error.definitelyUnsent
       if (definitelyUnsent) {
         const rollbackPersisted = await OCPP20ServiceUtils.rollbackDefinitelyUnsentTransactionEvent(
@@ -6211,13 +6238,23 @@ export class OCPP20ServiceUtils {
           failure.lifecycleAbortSignal
         )
         if (!rollbackPersisted) {
-          if (!OCPP20ServiceUtils.isLifecycleGenerationCurrent(chargingStation, failure.lifecycleAbortSignal)) {
+          if (
+            !OCPP20ServiceUtils.isLifecycleGenerationCurrent(
+              chargingStation,
+              failure.lifecycleAbortSignal
+            )
+          ) {
             throw error
           }
           return { idTokenInfo: undefined }
         }
       }
-      OCPP20ServiceUtils.finishRetainedTransactionEventDelivery(failure, failure.stagedEvent, error, definitelyUnsent)
+      OCPP20ServiceUtils.finishRetainedTransactionEventDelivery(
+        failure,
+        failure.stagedEvent,
+        error,
+        definitelyUnsent
+      )
       return { idTokenInfo: undefined }
     }
     OCPP20ServiceUtils.rejectTransactionEventDelivery(failure, error)
@@ -6347,7 +6384,9 @@ export class OCPP20ServiceUtils {
       await persistence
       return
     }
-    if (terminalDeliveryAbortSignal.aborted) { OCPP20ServiceUtils.ensureTerminalDeliveryIsCurrent(terminalDeliveryIsCurrent) }
+    if (terminalDeliveryAbortSignal.aborted) {
+      OCPP20ServiceUtils.ensureTerminalDeliveryIsCurrent(terminalDeliveryIsCurrent)
+    }
     const cancelled = Promise.withResolvers<undefined>()
     const onAbort = (): void => {
       cancelled.resolve(undefined)
@@ -6451,7 +6490,9 @@ export class OCPP20ServiceUtils {
       state.isReservedTriggeredDelivery ||
       eventType !== OCPP20TransactionEventEnumType.Updated ||
       !state.queuedBehindTransactionEventDelivery
-    ) { return false }
+    ) {
+      return false
+    }
     OCPP20ServiceUtils.enqueueTransactionEvent(
       chargingStation,
       connectorStatus,
@@ -6755,7 +6796,10 @@ export class OCPP20ServiceUtils {
       (error.outcome === 'pre-send-failed' ||
         (error.outcome === 'exhausted' && error.confirmedRejected))
     ) {
-      OCPP20ServiceUtils.preserveDiscardedUpdatedIntervalEnergy(connectorStatus, failure.transactionEventRequest)
+      OCPP20ServiceUtils.preserveDiscardedUpdatedIntervalEnergy(
+        connectorStatus,
+        failure.transactionEventRequest
+      )
       chargingStation.saveTransactionEventQueues()
     }
     const definitelyRejected =
@@ -6764,7 +6808,11 @@ export class OCPP20ServiceUtils {
       (error instanceof TransactionEventDeliveryError &&
         (error.outcome === 'pre-send-failed' || error.confirmedRejected || error.definitelyUnsent))
     if (definitelyRejected) {
-      OCPP20ServiceUtils.transferRejectedTransactionEventPublicKey(connectorStatus, failure.transactionEventRequest, failure.publicKeyDeliveryToken)
+      OCPP20ServiceUtils.transferRejectedTransactionEventPublicKey(
+        connectorStatus,
+        failure.transactionEventRequest,
+        failure.publicKeyDeliveryToken
+      )
       chargingStation.saveTransactionEventQueues()
     } else {
       retainPublicKeyDelivery(failure.publicKeyDeliveryToken)
@@ -7496,7 +7544,11 @@ export class OCPP20ServiceUtils {
     let transactionMeterValueDelivery = preparedMeterValueDelivery
     try {
       const evseId = typeof options.evseId === 'number' ? options.evseId : undefined
-      const connectorStatus = OCPP20ServiceUtils.getTransactionEventConnectorStatus(chargingStation, connectorId, evseId)
+      const connectorStatus = OCPP20ServiceUtils.getTransactionEventConnectorStatus(
+        chargingStation,
+        connectorId,
+        evseId
+      )
       const optionMeterValues = (options as { meterValue?: OCPP20MeterValue[] }).meterValue
       const optionMeterValuesCarryPublicKey =
         optionMeterValues?.some(meterValue =>
@@ -7592,17 +7644,16 @@ export class OCPP20ServiceUtils {
             canSend,
             publicKeyDeliveryToken
           )
-        ) { return { idTokenInfo: undefined } }
-        const state = OCPP20ServiceUtils.createTransactionEventDeliveryState(
-          context,
-          {
-            isReservedTriggeredDelivery,
-            lifecycleAbortSignal,
-            queuedBehindTransactionEventDelivery,
-            transactionOwnedWhenQueued,
-            webSocketOpen,
-          }
-        )
+        ) {
+          return { idTokenInfo: undefined }
+        }
+        const state = OCPP20ServiceUtils.createTransactionEventDeliveryState(context, {
+          isReservedTriggeredDelivery,
+          lifecycleAbortSignal,
+          queuedBehindTransactionEventDelivery,
+          transactionOwnedWhenQueued,
+          webSocketOpen,
+        })
         if (!canSend) {
           const queuedEvent = OCPP20ServiceUtils.queueUnavailableTransactionEvent(state)
           if (eventType === OCPP20TransactionEventEnumType.Ended) {
@@ -7641,8 +7692,12 @@ export class OCPP20ServiceUtils {
           }
           OCPP20ServiceUtils.finishOnlineEndedTransactionEventPersistence(state, stagedEndedEvent)
         }
-        if (eventType === OCPP20TransactionEventEnumType.Ended) { await OCPP20ServiceUtils.waitForPreviousTransactionEventDelivery(previousDelivery) }
-        if (OCPP20ServiceUtils.queueTransactionEventBehindActiveDelivery(state)) { return { idTokenInfo: undefined } }
+        if (eventType === OCPP20TransactionEventEnumType.Ended) {
+          await OCPP20ServiceUtils.waitForPreviousTransactionEventDelivery(previousDelivery)
+        }
+        if (OCPP20ServiceUtils.queueTransactionEventBehindActiveDelivery(state)) {
+          return { idTokenInfo: undefined }
+        }
         logger.debug(
           `${chargingStation.logPrefix()} ${moduleName}.sendTransactionEvent: Sending TransactionEvent for trigger ${triggerReason}`
         )
@@ -7720,12 +7775,14 @@ export class OCPP20ServiceUtils {
   private static shouldRetainTransactionEventDelivery (
     error: unknown
   ): error is TransactionEventDeliveryError {
-    return error instanceof TransactionEventDeliveryError &&
+    return (
+      error instanceof TransactionEventDeliveryError &&
       (error.outcome === 'aborted' ||
         error.outcome === 'offline' ||
         error.outcome === 'response-handling-failed' ||
         error.outcome === 'write-ahead-failed' ||
         error.definitelyUnsent)
+    )
   }
 
   /**
