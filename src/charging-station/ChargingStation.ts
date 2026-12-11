@@ -2958,6 +2958,29 @@ export class ChargingStation extends EventEmitter {
     )
   }
 
+  private handleConfigurationSaveError (
+    saveRequest: ConfigurationSaveRequest,
+    error: unknown
+  ): void {
+    const saveError = ensureError(error)
+    const isErrnoException =
+      'code' in saveError && typeof (saveError as NodeJS.ErrnoException).code === 'string'
+    if (isErrnoException) {
+      logger.debug(
+        `${this.logPrefix()} ${moduleName}.saveConfiguration: configuration save rejected:`,
+        saveError
+      )
+    } else {
+      logger.error(
+        `${this.logPrefix()} ${moduleName}.saveConfiguration: unexpected error inside configuration save lock:`,
+        saveError
+      )
+    }
+    for (const errorCallback of saveRequest.onErrorCallbacks) {
+      errorCallback(saveError)
+    }
+  }
+
   private handleErrorMessage (errorResponse: ErrorResponse): void {
     const [messageType, messageId, errorType, errorMessage, errorDetails] = errorResponse
     if (!this.requests.has(messageId)) {
@@ -3678,6 +3701,18 @@ export class ChargingStation extends EventEmitter {
       if (skipZero && connectorId === 0) continue
       yield { connectorId, connectorStatus, evseId }
     }
+  }
+
+  private needsConfigurationSave (
+    pendingSaveRequest: ConfigurationSaveRequest | undefined,
+    configurationHash: string,
+    lifecycleSignal: AbortSignal
+  ): boolean {
+    if (pendingSaveRequest == null) return this.configurationFileHash !== configurationHash
+    return (
+      pendingSaveRequest.configurationHash !== configurationHash ||
+      pendingSaveRequest.lifecycleSignal !== lifecycleSignal
+    )
   }
 
   private onClose (wsConnection: WebSocket, code: number, reason: Buffer): void {
@@ -4438,6 +4473,35 @@ export class ChargingStation extends EventEmitter {
     }
   }
 
+  private runConfigurationSave (
+    configurationData: ChargingStationConfiguration,
+    configurationHash: string,
+    lifecycleSignal: AbortSignal,
+    saveRequest: ConfigurationSaveRequest
+  ): void {
+    this.pendingConfigurationSave = AsyncLock.runExclusive(AsyncLockType.configuration, () => {
+      if (this.lifecycleAbortSignal !== lifecycleSignal) {
+        throw new BaseError('Configuration persistence lifecycle generation was superseded')
+      }
+      if (this.persistenceDiscarded) {
+        throw new BaseError('Configuration persistence was discarded by station deletion')
+      }
+      this.writeConfigurationFile(configurationData, configurationHash)
+    })
+      .catch((error: unknown) => {
+        // File-system failures are already logged at error level by the atomic
+        // write via handleFileException; absorb them here at debug level. Other
+        // failures inside the lock body (JSON serialization, cache mutation, ...)
+        // would otherwise go unobserved, so log them at error level.
+        this.handleConfigurationSaveError(saveRequest, error)
+      })
+      .finally(() => {
+        if (this.pendingConfigurationSaveRequest === saveRequest) {
+          delete this.pendingConfigurationSaveRequest
+        }
+      })
+  }
+
   private saveAutomaticTransactionGeneratorConfiguration (): void {
     if (this.stationInfo?.automaticTransactionGeneratorPersistentConfiguration === true) {
       this.saveConfiguration()
@@ -4452,95 +4516,56 @@ export class ChargingStation extends EventEmitter {
       onError?.(error)
       return
     }
-    if (isNotEmptyString(this.configurationFile)) {
-      try {
-        if (!existsSync(dirname(this.configurationFile))) {
-          mkdirSync(dirname(this.configurationFile), { recursive: true })
-        }
-        const configurationData = this.buildConfigurationSnapshot()
-        delete configurationData.configurationHash
-        const configurationHash = this.computeConfigurationHash(configurationData)
-        const pendingSaveRequest = this.pendingConfigurationSaveRequest
-        if (
-          (pendingSaveRequest == null && this.configurationFileHash !== configurationHash) ||
-          (pendingSaveRequest != null &&
-            (pendingSaveRequest.configurationHash !== configurationHash ||
-              pendingSaveRequest.lifecycleSignal !== lifecycleSignal))
-        ) {
-          const saveRequest: ConfigurationSaveRequest = {
-            configurationHash,
-            lifecycleSignal,
-            onErrorCallbacks: onError == null ? [] : [onError],
-          }
-          this.pendingConfigurationSaveRequest = saveRequest
-          this.pendingConfigurationSave = AsyncLock.runExclusive(
-            AsyncLockType.configuration,
-            () => {
-              if (this.lifecycleAbortSignal !== lifecycleSignal) {
-                throw new BaseError('Configuration persistence lifecycle generation was superseded')
-              }
-              if (this.persistenceDiscarded) {
-                throw new BaseError('Configuration persistence was discarded by station deletion')
-              }
-              this.writeConfigurationFile(configurationData, configurationHash)
-            }
-          )
-            .catch((error: unknown) => {
-              // File-system failures are already logged at error level by the atomic
-              // write via handleFileException; absorb them here at debug level. Other
-              // failures inside the lock body (JSON serialization, cache mutation, ...)
-              // would otherwise go unobserved, so log them at error level.
-              const saveError = ensureError(error)
-              const isErrnoException =
-                'code' in saveError && typeof (saveError as NodeJS.ErrnoException).code === 'string'
-              if (isErrnoException) {
-                logger.debug(
-                  `${this.logPrefix()} ${moduleName}.saveConfiguration: configuration save rejected:`,
-                  saveError
-                )
-              } else {
-                logger.error(
-                  `${this.logPrefix()} ${moduleName}.saveConfiguration: unexpected error inside configuration save lock:`,
-                  saveError
-                )
-              }
-              for (const errorCallback of saveRequest.onErrorCallbacks) {
-                errorCallback(saveError)
-              }
-            })
-            .finally(() => {
-              if (this.pendingConfigurationSaveRequest === saveRequest) {
-                delete this.pendingConfigurationSaveRequest
-              }
-            })
-        } else if (pendingSaveRequest != null) {
-          if (onError != null) pendingSaveRequest.onErrorCallbacks.push(onError)
-          logger.debug(
-            `${this.logPrefix()} ${moduleName}.saveConfiguration: Coalescing unchanged pending charging station configuration file ${
-              this.configurationFile
-            }`
-          )
-        } else {
-          logger.debug(
-            `${this.logPrefix()} ${moduleName}.saveConfiguration: Not saving unchanged charging station configuration file ${
-              this.configurationFile
-            }`
-          )
-        }
-      } catch (error) {
-        const saveError = ensureError(error)
-        handleFileException(
-          this.configurationFile,
-          FileType.ChargingStationConfiguration,
-          saveError,
-          this.logPrefix()
-        )
-        onError?.(saveError)
-      }
-    } else {
+    if (!isNotEmptyString(this.configurationFile)) {
       logger.error(
         `${this.logPrefix()} ${moduleName}.saveConfiguration: Trying to save charging station configuration to undefined configuration file`
       )
+      return
+    }
+    try {
+      if (!existsSync(dirname(this.configurationFile))) {
+        mkdirSync(dirname(this.configurationFile), { recursive: true })
+      }
+      const configurationData = this.buildConfigurationSnapshot()
+      delete configurationData.configurationHash
+      const configurationHash = this.computeConfigurationHash(configurationData)
+      const pendingSaveRequest = this.pendingConfigurationSaveRequest
+      if (this.needsConfigurationSave(pendingSaveRequest, configurationHash, lifecycleSignal)) {
+        const saveRequest: ConfigurationSaveRequest = {
+          configurationHash,
+          lifecycleSignal,
+          onErrorCallbacks: onError == null ? [] : [onError],
+        }
+        this.pendingConfigurationSaveRequest = saveRequest
+        this.runConfigurationSave(
+          configurationData,
+          configurationHash,
+          lifecycleSignal,
+          saveRequest
+        )
+      } else if (pendingSaveRequest != null) {
+        if (onError != null) pendingSaveRequest.onErrorCallbacks.push(onError)
+        logger.debug(
+          `${this.logPrefix()} ${moduleName}.saveConfiguration: Coalescing unchanged pending charging station configuration file ${
+            this.configurationFile
+          }`
+        )
+      } else {
+        logger.debug(
+          `${this.logPrefix()} ${moduleName}.saveConfiguration: Not saving unchanged charging station configuration file ${
+            this.configurationFile
+          }`
+        )
+      }
+    } catch (error) {
+      const saveError = ensureError(error)
+      handleFileException(
+        this.configurationFile,
+        FileType.ChargingStationConfiguration,
+        saveError,
+        this.logPrefix()
+      )
+      onError?.(saveError)
     }
   }
 
