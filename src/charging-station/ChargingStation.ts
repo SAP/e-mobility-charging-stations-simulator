@@ -36,7 +36,6 @@ import {
   ErrorType,
   type EvseEntry,
   type EvseStatus,
-  type EvseStatusConfiguration,
   FileType,
   FirmwareStatus,
   type FirmwareStatusNotificationRequest,
@@ -161,6 +160,7 @@ import {
   propagateSerialNumber,
   setChargingStationOptions,
   stationTemplateToStationInfo,
+  toIndexedStatusEntries,
   validateStationInfo,
 } from './Helpers.js'
 import { IdTagsCache } from './IdTagsCache.js'
@@ -3148,6 +3148,29 @@ export class ChargingStation extends EventEmitter {
     }
   }
 
+  private initializeConnectorsFromFile (
+    configuration: ChargingStationConfiguration,
+    normalizationPhaseCount: number,
+    inletToOutputEfficiency: number,
+    restorePersistedTransactions: boolean
+  ): void {
+    const entries = toIndexedStatusEntries(configuration.connectorsStatus)
+    for (const [connectorId, connectorStatus] of entries) {
+      const liveConnectorStatus = this.connectors.get(connectorId)
+      this.connectors.set(
+        connectorId,
+        !restorePersistedTransactions && liveConnectorStatus != null
+          ? liveConnectorStatus
+          : prepareConnectorStatus(
+            clone(connectorStatus),
+            normalizationPhaseCount,
+            inletToOutputEfficiency,
+            restorePersistedTransactions
+          )
+      )
+    }
+  }
+
   private initializeConnectorsFromTemplate (stationTemplate: ChargingStationTemplate): void {
     if (stationTemplate.Connectors == null && isEmpty(this.connectors)) {
       const errorMsg = `No already defined connectors and charging station information from template ${this.templateFile} with no connectors configuration defined`
@@ -3248,94 +3271,20 @@ export class ChargingStation extends EventEmitter {
     const inletToOutputEfficiency =
       currentOutType === CurrentType.DC ? (electricalStationInfo?.conversionEfficiency ?? 1) : 1
     if (configuration.connectorsStatus != null && configuration.evsesStatus == null) {
-      const isTupleFormat =
-        isNotEmptyArray(configuration.connectorsStatus) &&
-        Array.isArray(configuration.connectorsStatus[0])
-      const entries: [number, ConnectorStatus][] = isTupleFormat
-        ? (configuration.connectorsStatus as [number, ConnectorStatus][])
-        : (configuration.connectorsStatus as ConnectorStatus[]).map((status, index) => [
-            index,
-            status,
-          ])
-      for (const [connectorId, connectorStatus] of entries) {
-        const liveConnectorStatus = this.connectors.get(connectorId)
-        this.connectors.set(
-          connectorId,
-          !restorePersistedTransactions && liveConnectorStatus != null
-            ? liveConnectorStatus
-            : prepareConnectorStatus(
-              clone(connectorStatus),
-              normalizationPhaseCount,
-              inletToOutputEfficiency,
-              restorePersistedTransactions
-            )
-        )
-      }
+      this.initializeConnectorsFromFile(
+        configuration,
+        normalizationPhaseCount,
+        inletToOutputEfficiency,
+        restorePersistedTransactions
+      )
     } else if (configuration.evsesStatus != null && configuration.connectorsStatus == null) {
-      const isTupleFormat =
-        isNotEmptyArray(configuration.evsesStatus) && Array.isArray(configuration.evsesStatus[0])
-      const evseEntries: [number, EvseStatusConfiguration][] = isTupleFormat
-        ? (configuration.evsesStatus as [number, EvseStatusConfiguration][])
-        : (configuration.evsesStatus as EvseStatusConfiguration[]).map((status, index) => [
-            index,
-            status,
-          ])
-      for (const [evseId, evseStatusConfiguration] of evseEntries) {
-        const evseStatus = clone(evseStatusConfiguration)
-        if (
-          typeof evseStatus.energyActiveImportRegisterValue !== 'number' ||
-          !Number.isFinite(evseStatus.energyActiveImportRegisterValue) ||
-          evseStatus.energyActiveImportRegisterValue < 0
-        ) {
-          delete evseStatus.energyActiveImportRegisterValue
-        }
-        if (
-          typeof evseStatus.energyActiveImportIntervalBaseline !== 'number' ||
-          !Number.isFinite(evseStatus.energyActiveImportIntervalBaseline) ||
-          evseStatus.energyActiveImportIntervalBaseline < 0
-        ) {
-          delete evseStatus.energyActiveImportIntervalBaseline
-        }
-        delete evseStatus.connectorsStatus
-        const connIsTupleFormat =
-          evseStatusConfiguration.connectorsStatus != null &&
-          isNotEmptyArray(evseStatusConfiguration.connectorsStatus) &&
-          Array.isArray(evseStatusConfiguration.connectorsStatus[0])
-        const connEntries: [number, ConnectorStatus][] = connIsTupleFormat
-          ? (evseStatusConfiguration.connectorsStatus as [number, ConnectorStatus][])
-          : ((evseStatusConfiguration.connectorsStatus ?? []) as ConnectorStatus[]).map(
-              (status, index) => [index, status]
-            )
-        const templateEvse = stationTemplate.Evses?.[evseId]
-        if (templateEvse == null) {
-          logger.warn(
-            `${this.logPrefix()} ${moduleName}.initializeConnectorsOrEvsesFromFile: Ignoring persisted EVSE ${evseId.toString()} absent from template ${this.templateFile}`
-          )
-          continue
-        }
-        const templateMeterValues = templateEvse.MeterValues
-        const liveEvseStatus = this.evses.get(evseId)
-        if (!restorePersistedTransactions && liveEvseStatus != null) {
-          // Preserve live baselines and pending delivery ownership across hot reloads.
-          liveEvseStatus.MeterValues = clone(templateMeterValues ?? [])
-          continue
-        }
-        this.evses.set(evseId, {
-          ...(evseStatus as EvseStatus),
-          connectors: new Map<number, ConnectorStatus>(
-            connEntries.map(([connectorId, connectorStatus]) => [
-              connectorId,
-              prepareConnectorStatus(
-                connectorStatus,
-                normalizationPhaseCount,
-                inletToOutputEfficiency,
-                restorePersistedTransactions
-              ),
-            ])
-          ),
-          MeterValues: clone(templateMeterValues ?? []),
-        })
-      }
+      this.initializeEvsesFromFile(
+        configuration,
+        stationTemplate,
+        normalizationPhaseCount,
+        inletToOutputEfficiency,
+        restorePersistedTransactions
+      )
     } else if (configuration.evsesStatus != null && configuration.connectorsStatus != null) {
       const errorMsg = `Connectors and evses defined at the same time in configuration file ${this.configurationFile}`
       logger.error(
@@ -3368,6 +3317,64 @@ export class ChargingStation extends EventEmitter {
         `${this.logPrefix()} ${moduleName}.initializeConnectorsOrEvsesFromTemplate: ${errorMsg}`
       )
       throw new BaseError(errorMsg)
+    }
+  }
+
+  private initializeEvsesFromFile (
+    configuration: ChargingStationConfiguration,
+    stationTemplate: ChargingStationTemplate,
+    normalizationPhaseCount: number,
+    inletToOutputEfficiency: number,
+    restorePersistedTransactions: boolean
+  ): void {
+    const evseEntries = toIndexedStatusEntries(configuration.evsesStatus)
+    for (const [evseId, evseStatusConfiguration] of evseEntries) {
+      const evseStatus = clone(evseStatusConfiguration)
+      if (
+        typeof evseStatus.energyActiveImportRegisterValue !== 'number' ||
+        !Number.isFinite(evseStatus.energyActiveImportRegisterValue) ||
+        evseStatus.energyActiveImportRegisterValue < 0
+      ) {
+        delete evseStatus.energyActiveImportRegisterValue
+      }
+      if (
+        typeof evseStatus.energyActiveImportIntervalBaseline !== 'number' ||
+        !Number.isFinite(evseStatus.energyActiveImportIntervalBaseline) ||
+        evseStatus.energyActiveImportIntervalBaseline < 0
+      ) {
+        delete evseStatus.energyActiveImportIntervalBaseline
+      }
+      delete evseStatus.connectorsStatus
+      const connEntries = toIndexedStatusEntries(evseStatusConfiguration.connectorsStatus)
+      const templateEvse = stationTemplate.Evses?.[evseId]
+      if (templateEvse == null) {
+        logger.warn(
+          `${this.logPrefix()} ${moduleName}.initializeEvsesFromFile: Ignoring persisted EVSE ${evseId.toString()} absent from template ${this.templateFile}`
+        )
+        continue
+      }
+      const templateMeterValues = templateEvse.MeterValues
+      const liveEvseStatus = this.evses.get(evseId)
+      if (!restorePersistedTransactions && liveEvseStatus != null) {
+        // Preserve live baselines and pending delivery ownership across hot reloads.
+        liveEvseStatus.MeterValues = clone(templateMeterValues ?? [])
+        continue
+      }
+      this.evses.set(evseId, {
+        ...(evseStatus as EvseStatus),
+        connectors: new Map<number, ConnectorStatus>(
+          connEntries.map(([connectorId, connectorStatus]) => [
+            connectorId,
+            prepareConnectorStatus(
+              connectorStatus,
+              normalizationPhaseCount,
+              inletToOutputEfficiency,
+              restorePersistedTransactions
+            ),
+          ])
+        ),
+        MeterValues: clone(templateMeterValues ?? []),
+      })
     }
   }
 
