@@ -2222,6 +2222,33 @@ export class ChargingStation extends EventEmitter {
     }
   }
 
+  private buildConnectorsFromTemplate (
+    stationTemplate: ChargingStationTemplate,
+    connectors: Record<string, ConnectorStatus>,
+    configuredMaxConnectors: number
+  ): void {
+    const templateMaxConnectors = getMaxNumberOfConnectors(connectors)
+    const templateMaxAvailableConnectors =
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+      connectors[0] != null ? templateMaxConnectors - 1 : templateMaxConnectors
+    this.connectors.clear()
+    for (let connectorId = 0; connectorId <= configuredMaxConnectors; connectorId++) {
+      if (
+        connectorId === 0 &&
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+        (connectors[connectorId] == null || !this.getUseConnectorId0(stationTemplate))
+      ) {
+        continue
+      }
+      this.createTemplateConnector(
+        stationTemplate,
+        connectors,
+        connectorId,
+        templateMaxAvailableConnectors
+      )
+    }
+  }
+
   private clearIntervalFlushMessageBuffer (): void {
     if (this.flushMessageBufferSetInterval != null) {
       clearInterval(this.flushMessageBufferSetInterval)
@@ -2256,6 +2283,26 @@ export class ChargingStation extends EventEmitter {
         getDefaultConnectorMaximumPower(stationTemplate)
       )
     }
+  }
+
+  private createTemplateConnector (
+    stationTemplate: ChargingStationTemplate,
+    connectors: Record<string, ConnectorStatus>,
+    connectorId: number,
+    templateMaxAvailableConnectors: number
+  ): void {
+    const templateConnectorId =
+      connectorId > 0 && stationTemplate.randomConnectors === true
+        ? randomInt(1, templateMaxAvailableConnectors + 1)
+        : connectorId
+    const connectorStatus = connectors[templateConnectorId]
+    checkStationInfoConnectorStatus(
+      templateConnectorId,
+      connectorStatus,
+      this.logPrefix(),
+      this.templateFile
+    )
+    this.connectors.set(connectorId, clone(connectorStatus))
   }
 
   private discardPersistence (): void {
@@ -3078,80 +3125,47 @@ export class ChargingStation extends EventEmitter {
   }
 
   private initializeConnectorsFromTemplate (stationTemplate: ChargingStationTemplate): void {
-    if (stationTemplate.Connectors == null && isEmpty(this.connectors)) {
-      const errorMsg = `No already defined connectors and charging station information from template ${this.templateFile} with no connectors configuration defined`
-      logger.error(
-        `${this.logPrefix()} ${moduleName}.initializeConnectorsFromTemplate: ${errorMsg}`
-      )
-      throw new BaseError(errorMsg)
-    }
-    if (stationTemplate.Connectors?.[0] == null) {
-      logger.warn(
-        `${this.logPrefix()} ${moduleName}.initializeConnectorsFromTemplate: Charging station information from template ${
-          this.templateFile
-        } with no connector id 0 configuration`
-      )
-    }
-    if (stationTemplate.Connectors != null) {
-      const configuredMaxConnectors = getConfiguredMaxNumberOfConnectors(stationTemplate)
-      const templateMaxConnectors = getMaxNumberOfConnectors(stationTemplate.Connectors)
-      const templateMaxAvailableConnectors =
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-        stationTemplate.Connectors[0] != null ? templateMaxConnectors - 1 : templateMaxConnectors
-      const connectorsConfigHash = hash(
-        Constants.DEFAULT_HASH_ALGORITHM,
-        `${JSON.stringify(stationTemplate.Connectors)}${configuredMaxConnectors.toString()}`,
-        'hex'
-      )
-      const connectorsConfigChanged =
-        !isEmpty(this.connectors) && this.connectorsConfigurationHash !== connectorsConfigHash
-      if (isEmpty(this.connectors) || connectorsConfigChanged) {
-        connectorsConfigChanged && this.connectors.clear()
-        this.connectorsConfigurationHash = connectorsConfigHash
-        if (templateMaxConnectors > 0) {
-          for (let connectorId = 0; connectorId <= configuredMaxConnectors; connectorId++) {
-            if (
-              connectorId === 0 &&
-              // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-              (stationTemplate.Connectors[connectorId] == null ||
-                !this.getUseConnectorId0(stationTemplate))
-            ) {
-              continue
-            }
-            const templateConnectorId =
-              connectorId > 0 && stationTemplate.randomConnectors === true
-                ? randomInt(1, templateMaxAvailableConnectors + 1)
-                : connectorId
-            const connectorStatus = stationTemplate.Connectors[templateConnectorId]
-            checkStationInfoConnectorStatus(
-              templateConnectorId,
-              connectorStatus,
-              this.logPrefix(),
-              this.templateFile
-            )
-            this.connectors.set(connectorId, clone(connectorStatus))
-          }
-          initializeConnectorsMapStatus(
-            this.connectors,
-            this.logPrefix(),
-            getDefaultConnectorMaximumPower(stationTemplate)
-          )
-          this.saveConnectorsStatus()
-        } else {
-          logger.warn(
-            `${this.logPrefix()} ${moduleName}.initializeConnectorsFromTemplate: Charging station information from template ${
-              this.templateFile
-            } with no connectors configuration defined, cannot create connectors`
-          )
-        }
-      }
-    } else {
+    this.validateConnectorsTemplate(stationTemplate)
+    if (stationTemplate.Connectors == null) {
       logger.warn(
         `${this.logPrefix()} ${moduleName}.initializeConnectorsFromTemplate: Charging station information from template ${
           this.templateFile
         } with no connectors configuration defined, using already defined connectors`
       )
+      return
     }
+    const configuredMaxConnectors = getConfiguredMaxNumberOfConnectors(stationTemplate)
+    const templateMaxConnectors = getMaxNumberOfConnectors(stationTemplate.Connectors)
+    const connectorsConfigHash = hash(
+      Constants.DEFAULT_HASH_ALGORITHM,
+      `${JSON.stringify(stationTemplate.Connectors)}${configuredMaxConnectors.toString()}`,
+      'hex'
+    )
+    const connectorsConfigChanged =
+      !isEmpty(this.connectors) && this.connectorsConfigurationHash !== connectorsConfigHash
+    if (!isEmpty(this.connectors) && !connectorsConfigChanged) {
+      return
+    }
+    if (templateMaxConnectors <= 0) {
+      logger.warn(
+        `${this.logPrefix()} ${moduleName}.initializeConnectorsFromTemplate: Charging station information from template ${
+          this.templateFile
+        } with no connectors configuration defined, cannot create connectors`
+      )
+      return
+    }
+    this.buildConnectorsFromTemplate(
+      stationTemplate,
+      stationTemplate.Connectors,
+      configuredMaxConnectors
+    )
+    this.connectorsConfigurationHash = connectorsConfigHash
+    initializeConnectorsMapStatus(
+      this.connectors,
+      this.logPrefix(),
+      getDefaultConnectorMaximumPower(stationTemplate)
+    )
+    this.saveConnectorsStatus()
   }
 
   private initializeConnectorsOrEvsesFromFile (
@@ -4877,6 +4891,23 @@ export class ChargingStation extends EventEmitter {
   private terminateWSConnection (): void {
     if (this.isWebSocketConnectionOpened()) {
       this.wsConnection?.terminate()
+    }
+  }
+
+  private validateConnectorsTemplate (stationTemplate: ChargingStationTemplate): void {
+    if (stationTemplate.Connectors == null && isEmpty(this.connectors)) {
+      const errorMsg = `No already defined connectors and charging station information from template ${this.templateFile} with no connectors configuration defined`
+      logger.error(
+        `${this.logPrefix()} ${moduleName}.initializeConnectorsFromTemplate: ${errorMsg}`
+      )
+      throw new BaseError(errorMsg)
+    }
+    if (stationTemplate.Connectors?.[0] == null) {
+      logger.warn(
+        `${this.logPrefix()} ${moduleName}.initializeConnectorsFromTemplate: Charging station information from template ${
+          this.templateFile
+        } with no connector id 0 configuration`
+      )
     }
   }
 
