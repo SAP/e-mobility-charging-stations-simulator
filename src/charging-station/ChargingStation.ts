@@ -2242,6 +2242,47 @@ export class ChargingStation extends EventEmitter {
     }
   }
 
+  private buildConfigurationSnapshot (): ChargingStationConfiguration {
+    const configurationFromFile = this.getConfigurationFromFile()
+    let configurationData: ChargingStationConfiguration =
+      configurationFromFile != null ? clone(configurationFromFile) : {}
+    if (this.stationInfo?.stationInfoPersistentConfiguration === true) {
+      configurationData.stationInfo = this.stationInfo
+    } else {
+      delete configurationData.stationInfo
+    }
+    if (
+      this.stationInfo?.ocppPersistentConfiguration === true &&
+      Array.isArray(this.ocppConfiguration?.configurationKey)
+    ) {
+      configurationData.configurationKey = this.ocppConfiguration.configurationKey
+    } else {
+      delete configurationData.configurationKey
+    }
+    configurationData = mergeDeepRight(
+      configurationData,
+      buildChargingStationAutomaticTransactionGeneratorConfiguration(
+        this
+      ) as Partial<ChargingStationConfiguration>
+    )
+    if (this.stationInfo?.automaticTransactionGeneratorPersistentConfiguration !== true) {
+      delete configurationData.automaticTransactionGenerator
+    }
+    if (!isEmpty(this.connectors)) {
+      configurationData.connectorsStatus = buildConnectorsStatus(this)
+    } else {
+      delete configurationData.connectorsStatus
+    }
+    if (!isEmpty(this.evses)) {
+      configurationData.evsesStatus = buildEvsesStatus(this)
+    } else {
+      delete configurationData.evsesStatus
+    }
+    // Freeze one coherent persistence snapshot before hashing and before
+    // waiting for the shared configuration-file lock.
+    return clone(configurationData)
+  }
+
   private buildConnectorsFromTemplate (
     stationTemplate: ChargingStationTemplate,
     connectors: Record<string, ConnectorStatus>,
@@ -2273,6 +2314,24 @@ export class ChargingStation extends EventEmitter {
       clearInterval(this.flushMessageBufferSetInterval)
       delete this.flushMessageBufferSetInterval
     }
+  }
+
+  private computeConfigurationHash (configurationData: ChargingStationConfiguration): string {
+    return hash(
+      Constants.DEFAULT_HASH_ALGORITHM,
+      JSON.stringify({
+        automaticTransactionGenerator: configurationData.automaticTransactionGenerator,
+        configurationKey: configurationData.configurationKey,
+        stationInfo: configurationData.stationInfo,
+        ...(!isEmpty(this.connectors) && {
+          connectorsStatus: configurationData.connectorsStatus,
+        }),
+        ...(!isEmpty(this.evses) && {
+          evsesStatus: configurationData.evsesStatus,
+        }),
+      } satisfies ChargingStationConfiguration),
+      'hex'
+    )
   }
 
   /**
@@ -4397,60 +4456,9 @@ export class ChargingStation extends EventEmitter {
         if (!existsSync(dirname(this.configurationFile))) {
           mkdirSync(dirname(this.configurationFile), { recursive: true })
         }
-        const configurationFromFile = this.getConfigurationFromFile()
-        let configurationData: ChargingStationConfiguration =
-          configurationFromFile != null ? clone(configurationFromFile) : {}
-        if (this.stationInfo?.stationInfoPersistentConfiguration === true) {
-          configurationData.stationInfo = this.stationInfo
-        } else {
-          delete configurationData.stationInfo
-        }
-        if (
-          this.stationInfo?.ocppPersistentConfiguration === true &&
-          Array.isArray(this.ocppConfiguration?.configurationKey)
-        ) {
-          configurationData.configurationKey = this.ocppConfiguration.configurationKey
-        } else {
-          delete configurationData.configurationKey
-        }
-        configurationData = mergeDeepRight(
-          configurationData,
-          buildChargingStationAutomaticTransactionGeneratorConfiguration(
-            this
-          ) as Partial<ChargingStationConfiguration>
-        )
-        if (this.stationInfo?.automaticTransactionGeneratorPersistentConfiguration !== true) {
-          delete configurationData.automaticTransactionGenerator
-        }
-        if (!isEmpty(this.connectors)) {
-          configurationData.connectorsStatus = buildConnectorsStatus(this)
-        } else {
-          delete configurationData.connectorsStatus
-        }
-        if (!isEmpty(this.evses)) {
-          configurationData.evsesStatus = buildEvsesStatus(this)
-        } else {
-          delete configurationData.evsesStatus
-        }
-        // Freeze one coherent persistence snapshot before hashing and before
-        // waiting for the shared configuration-file lock.
-        configurationData = clone(configurationData)
+        const configurationData = this.buildConfigurationSnapshot()
         delete configurationData.configurationHash
-        const configurationHash = hash(
-          Constants.DEFAULT_HASH_ALGORITHM,
-          JSON.stringify({
-            automaticTransactionGenerator: configurationData.automaticTransactionGenerator,
-            configurationKey: configurationData.configurationKey,
-            stationInfo: configurationData.stationInfo,
-            ...(!isEmpty(this.connectors) && {
-              connectorsStatus: configurationData.connectorsStatus,
-            }),
-            ...(!isEmpty(this.evses) && {
-              evsesStatus: configurationData.evsesStatus,
-            }),
-          } satisfies ChargingStationConfiguration),
-          'hex'
-        )
+        const configurationHash = this.computeConfigurationHash(configurationData)
         const pendingSaveRequest = this.pendingConfigurationSaveRequest
         if (
           (pendingSaveRequest == null && this.configurationFileHash !== configurationHash) ||
@@ -4473,19 +4481,7 @@ export class ChargingStation extends EventEmitter {
               if (this.persistenceDiscarded) {
                 throw new BaseError('Configuration persistence was discarded by station deletion')
               }
-              configurationData.configurationHash = configurationHash
-              const measureId = `${FileType.ChargingStationConfiguration} write`
-              const beginId = PerformanceStatistics.beginMeasure(measureId)
-              atomicWriteFileSync(
-                this.configurationFile,
-                JSONStringify(configurationData, 2, MapStringifyFormat.object),
-                FileType.ChargingStationConfiguration,
-                this.logPrefix()
-              )
-              PerformanceStatistics.endMeasure(measureId, beginId)
-              this.sharedLRUCache.deleteChargingStationConfiguration(this.configurationFileHash)
-              this.sharedLRUCache.setChargingStationConfiguration(configurationData)
-              this.configurationFileHash = configurationHash
+              this.writeConfigurationFile(configurationData, configurationHash)
             }
           )
             .catch((error: unknown) => {
@@ -5053,5 +5049,24 @@ export class ChargingStation extends EventEmitter {
         } with evse id 0 with more than one connector configuration, only connector id 0 configuration will be used`
       )
     }
+  }
+
+  private writeConfigurationFile (
+    configurationData: ChargingStationConfiguration,
+    configurationHash: string
+  ): void {
+    configurationData.configurationHash = configurationHash
+    const measureId = `${FileType.ChargingStationConfiguration} write`
+    const beginId = PerformanceStatistics.beginMeasure(measureId)
+    atomicWriteFileSync(
+      this.configurationFile,
+      JSONStringify(configurationData, 2, MapStringifyFormat.object),
+      FileType.ChargingStationConfiguration,
+      this.logPrefix()
+    )
+    PerformanceStatistics.endMeasure(measureId, beginId)
+    this.sharedLRUCache.deleteChargingStationConfiguration(this.configurationFileHash)
+    this.sharedLRUCache.setChargingStationConfiguration(configurationData)
+    this.configurationFileHash = configurationHash
   }
 }
