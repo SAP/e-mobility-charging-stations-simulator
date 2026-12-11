@@ -4701,7 +4701,7 @@ export class OCPP20ServiceUtils {
     finalMeterValue: OCPP20MeterValue,
     recoverableIntervalEnergy: number
   ): void {
-    if (!(recoverableIntervalEnergy > 0)) return
+    if (recoverableIntervalEnergy <= 0) return
     if (isEndedIntervalRecoverySigningRequired(chargingStation)) {
       if (!hasSignedTerminalImportRegister(terminalMeterValues)) {
         throw new TransactionEventSignedEvidenceError()
