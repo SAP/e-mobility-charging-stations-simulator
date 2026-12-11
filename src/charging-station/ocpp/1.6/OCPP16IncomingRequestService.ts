@@ -1280,6 +1280,34 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     return compositeSchedule
   }
 
+  private async handleDiagnosticsFtpUploadFailure (
+    chargingStation: ChargingStation,
+    ftpClient: Client,
+    error: unknown
+  ): Promise<GetDiagnosticsResponse> {
+    if (!this.isIncomingRequestDeliveryCurrent(chargingStation)) {
+      ftpClient.close()
+      return OCPP16Constants.OCPP_RESPONSE_EMPTY
+    }
+    await this.sendDiagnosticsStatusNotification(
+      chargingStation,
+      OCPP16DiagnosticsStatus.UploadFailed
+    )
+    if (chargingStation.stationInfo != null) {
+      chargingStation.stationInfo.diagnosticsStatus = OCPP16DiagnosticsStatus.UploadFailed
+    }
+    ftpClient.close()
+    const errorResponse: GetDiagnosticsResponse = OCPP16Constants.OCPP_RESPONSE_EMPTY
+    return (
+      handleIncomingRequestError<GetDiagnosticsResponse>(
+        chargingStation,
+        OCPP16IncomingRequestCommand.GET_DIAGNOSTICS,
+        ensureError(error),
+        { errorResponse }
+      ) ?? errorResponse
+    )
+  }
+
   private async handleRequestCancelReservation (
     chargingStation: ChargingStation,
     commandPayload: OCPP16CancelReservationRequest
@@ -1581,88 +1609,10 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     }
     const { location } = commandPayload
     const uri = new URL(location)
-    if (uri.protocol.startsWith('ftp:')) {
-      const ftpClient = new Client()
-      const stationState = this.getOrCreateStationState(chargingStation)
-      if (stationState.diagnosticsUploadInProgress === true) {
-        // Supersede the in-flight lifecycle: abort it so its
-        // `basic-ftp` client is closed and its awaited `uploadFrom`
-        // promise rejects with `User closed client during task`, which
-        // the outer catch converts into a terminal
-        // `DiagnosticsStatusNotification(UploadFailed)` per OCPP 1.6
-        // §4.4 / §7.24. The `finally` clause of the superseded handler
-        // is identity-guarded and therefore will not clobber the state
-        // fields this new lifecycle is about to claim.
-        logger.info(
-          `${chargingStation.logPrefix()} ${moduleName}.handleRequestGetDiagnostics: Canceled previous diagnostics upload`
-        )
-        stationState.activeDiagnosticsAbortController?.abort()
-      }
-      const abortController = new AbortController()
-      // `basic-ftp` v6 does not natively consume `AbortSignal`; the
-      // documented interruption path is `Client.close()`, which invokes
-      // `FtpContext.close()` and rejects the pending task with
-      // `User closed client during task`.
-      // See `basic-ftp` `Client.js` / `FtpContext.js`.
-      const abortListener = (): void => {
-        ftpClient.close()
-      }
-      abortController.signal.addEventListener('abort', abortListener, { once: true })
-      stationState.activeDiagnosticsAbortController = abortController
-      stationState.diagnosticsUploadInProgress = true
-      try {
-        const result = await this.uploadDiagnosticsArchiveViaFtp(chargingStation, uri, ftpClient)
-        if (result.type === 'stale' || result.type === 'noLog') {
-          return OCPP16Constants.OCPP_RESPONSE_EMPTY
-        }
-        return { fileName: result.fileName }
-      } catch (error) {
-        if (!this.isIncomingRequestDeliveryCurrent(chargingStation)) {
-          ftpClient.close()
-          return OCPP16Constants.OCPP_RESPONSE_EMPTY
-        }
-        await this.sendDiagnosticsStatusNotification(
-          chargingStation,
-          OCPP16DiagnosticsStatus.UploadFailed
-        )
-        if (chargingStation.stationInfo != null) {
-          chargingStation.stationInfo.diagnosticsStatus = OCPP16DiagnosticsStatus.UploadFailed
-        }
-        ftpClient.close()
-        const errorResponse: GetDiagnosticsResponse = OCPP16Constants.OCPP_RESPONSE_EMPTY
-        return (
-          handleIncomingRequestError<GetDiagnosticsResponse>(
-            chargingStation,
-            OCPP16IncomingRequestCommand.GET_DIAGNOSTICS,
-            ensureError(error),
-            { errorResponse }
-          ) ?? errorResponse
-        )
-      } finally {
-        abortController.signal.removeEventListener('abort', abortListener)
-        if (stationState.activeDiagnosticsAbortController === abortController) {
-          stationState.activeDiagnosticsAbortController = undefined
-          stationState.diagnosticsUploadInProgress = undefined
-        }
-      }
-    } else {
-      logger.warn(
-        `${chargingStation.logPrefix()} ${moduleName}.handleRequestGetDiagnostics: Unsupported protocol ${
-          uri.protocol
-        } to transfer the diagnostic logs archive`
-      )
-      await this.sendDiagnosticsStatusNotification(
-        chargingStation,
-        OCPP16DiagnosticsStatus.UploadFailed
-      )
-      if (!this.isIncomingRequestDeliveryCurrent(chargingStation)) {
-        return OCPP16Constants.OCPP_RESPONSE_EMPTY
-      }
-      if (chargingStation.stationInfo != null) {
-        chargingStation.stationInfo.diagnosticsStatus = OCPP16DiagnosticsStatus.UploadFailed
-      }
-      return OCPP16Constants.OCPP_RESPONSE_EMPTY
+    if (!uri.protocol.startsWith('ftp:')) {
+      return this.handleUnsupportedDiagnosticsProtocol(chargingStation, uri)
     }
+    return this.uploadDiagnosticsArchiveViaFtpLifecycle(chargingStation, uri)
   }
 
   /**
@@ -2210,6 +2160,28 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     return OCPP16Constants.OCPP_TRIGGER_MESSAGE_RESPONSE_ACCEPTED
   }
 
+  private async handleUnsupportedDiagnosticsProtocol (
+    chargingStation: ChargingStation,
+    uri: URL
+  ): Promise<GetDiagnosticsResponse> {
+    logger.warn(
+      `${chargingStation.logPrefix()} ${moduleName}.handleRequestGetDiagnostics: Unsupported protocol ${
+        uri.protocol
+      } to transfer the diagnostic logs archive`
+    )
+    await this.sendDiagnosticsStatusNotification(
+      chargingStation,
+      OCPP16DiagnosticsStatus.UploadFailed
+    )
+    if (!this.isIncomingRequestDeliveryCurrent(chargingStation)) {
+      return OCPP16Constants.OCPP_RESPONSE_EMPTY
+    }
+    if (chargingStation.stationInfo != null) {
+      chargingStation.stationInfo.diagnosticsStatus = OCPP16DiagnosticsStatus.UploadFailed
+    }
+    return OCPP16Constants.OCPP_RESPONSE_EMPTY
+  }
+
   private isIntegerConfigurationValueValid (value: string): boolean {
     // convertToInt would truncate '1.5' → 1 and throw on ''/'abc'; Number() instead yields a non-integer
     // float or NaN that !Number.isInteger rejects, and isNotEmptyString rejects '' (Number('') === 0 would otherwise pass).
@@ -2711,6 +2683,55 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
       `Diagnostics transfer failed with error code ${accessResponse.code.toString()}|${uploadResponse?.code.toString()}`,
       OCPP16IncomingRequestCommand.GET_DIAGNOSTICS
     )
+  }
+
+  private async uploadDiagnosticsArchiveViaFtpLifecycle (
+    chargingStation: ChargingStation,
+    uri: URL
+  ): Promise<GetDiagnosticsResponse> {
+    const ftpClient = new Client()
+    const stationState = this.getOrCreateStationState(chargingStation)
+    if (stationState.diagnosticsUploadInProgress === true) {
+      // Supersede the in-flight lifecycle: abort it so its
+      // `basic-ftp` client is closed and its awaited `uploadFrom`
+      // promise rejects with `User closed client during task`, which
+      // the outer catch converts into a terminal
+      // `DiagnosticsStatusNotification(UploadFailed)` per OCPP 1.6
+      // §4.4 / §7.24. The `finally` clause of the superseded handler
+      // is identity-guarded and therefore will not clobber the state
+      // fields this new lifecycle is about to claim.
+      logger.info(
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestGetDiagnostics: Canceled previous diagnostics upload`
+      )
+      stationState.activeDiagnosticsAbortController?.abort()
+    }
+    const abortController = new AbortController()
+    // `basic-ftp` v6 does not natively consume `AbortSignal`; the
+    // documented interruption path is `Client.close()`, which invokes
+    // `FtpContext.close()` and rejects the pending task with
+    // `User closed client during task`.
+    // See `basic-ftp` `Client.js` / `FtpContext.js`.
+    const abortListener = (): void => {
+      ftpClient.close()
+    }
+    abortController.signal.addEventListener('abort', abortListener, { once: true })
+    stationState.activeDiagnosticsAbortController = abortController
+    stationState.diagnosticsUploadInProgress = true
+    try {
+      const result = await this.uploadDiagnosticsArchiveViaFtp(chargingStation, uri, ftpClient)
+      if (result.type === 'stale' || result.type === 'noLog') {
+        return OCPP16Constants.OCPP_RESPONSE_EMPTY
+      }
+      return { fileName: result.fileName }
+    } catch (error) {
+      return await this.handleDiagnosticsFtpUploadFailure(chargingStation, ftpClient, error)
+    } finally {
+      abortController.signal.removeEventListener('abort', abortListener)
+      if (stationState.activeDiagnosticsAbortController === abortController) {
+        stationState.activeDiagnosticsAbortController = undefined
+        stationState.diagnosticsUploadInProgress = undefined
+      }
+    }
   }
 
   private async waitForTransactionsAndPause (
