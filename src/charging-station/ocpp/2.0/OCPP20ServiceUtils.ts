@@ -1230,6 +1230,31 @@ const reconcileMissingIntervalEnergy = (
 const getCollectedMeterValuesBytes = (meterValues: readonly OCPP20MeterValue[]): number =>
   Buffer.byteLength(JSON.stringify(meterValues), 'utf8')
 
+const collectRetainedIntervalTotals = (
+  retainedMeterValues: OCPP20MeterValue[]
+): ClockAlignedIntervalTotals => {
+  const intervalTotalsState: ClockAlignedIntervalTotals = {
+    retainedIntervalTotals: new Map(),
+    retainedUnsignedSamples: new Map(),
+  }
+  for (const retainedMeterValue of retainedMeterValues) {
+    for (const sampledValue of retainedMeterValue.sampledValue) {
+      if (!isClockAlignedIntervalSample(sampledValue) || !Number.isFinite(sampledValue.value)) {
+        continue
+      }
+      const identity = clockAlignedSampleIdentity({ ...sampledValue, signedMeterValue: undefined })
+      intervalTotalsState.retainedIntervalTotals.set(
+        identity,
+        (intervalTotalsState.retainedIntervalTotals.get(identity) ?? 0) + sampledValue.value
+      )
+      if (sampledValue.signedMeterValue == null) {
+        intervalTotalsState.retainedUnsignedSamples.set(identity, sampledValue)
+      }
+    }
+  }
+  return intervalTotalsState
+}
+
 const appendBoundedCollectedEndedMeterValue = (
   connectorStatus: ConnectorStatus,
   meterValue: OCPP20MeterValue
@@ -1255,25 +1280,7 @@ const appendBoundedCollectedEndedMeterValue = (
   }
 
   const retainedMeterValues = meterValues.filter((_, index) => retainedIndexes.has(index))
-  const intervalTotalsState: ClockAlignedIntervalTotals = {
-    retainedIntervalTotals: new Map(),
-    retainedUnsignedSamples: new Map(),
-  }
-  for (const retainedMeterValue of retainedMeterValues) {
-    for (const sampledValue of retainedMeterValue.sampledValue) {
-      if (!isClockAlignedIntervalSample(sampledValue) || !Number.isFinite(sampledValue.value)) {
-        continue
-      }
-      const identity = clockAlignedSampleIdentity({ ...sampledValue, signedMeterValue: undefined })
-      intervalTotalsState.retainedIntervalTotals.set(
-        identity,
-        (intervalTotalsState.retainedIntervalTotals.get(identity) ?? 0) + sampledValue.value
-      )
-      if (sampledValue.signedMeterValue == null) {
-        intervalTotalsState.retainedUnsignedSamples.set(identity, sampledValue)
-      }
-    }
-  }
+  const intervalTotalsState = collectRetainedIntervalTotals(retainedMeterValues)
   const latestMeterValue = retainedMeterValues.at(-1)
   if (latestMeterValue != null) {
     reconcileMissingIntervalEnergy(latestMeterValue, retention.intervalTotals, intervalTotalsState)
