@@ -2225,9 +2225,9 @@ export class ChargingStation extends EventEmitter {
   private buildConnectorsFromTemplate (
     stationTemplate: ChargingStationTemplate,
     connectors: Record<string, ConnectorStatus>,
-    configuredMaxConnectors: number
+    configuredMaxConnectors: number,
+    templateMaxConnectors: number
   ): void {
-    const templateMaxConnectors = getMaxNumberOfConnectors(connectors)
     const templateMaxAvailableConnectors =
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
       connectors[0] != null ? templateMaxConnectors - 1 : templateMaxConnectors
@@ -3158,7 +3158,8 @@ export class ChargingStation extends EventEmitter {
     this.buildConnectorsFromTemplate(
       stationTemplate,
       stationTemplate.Connectors,
-      configuredMaxConnectors
+      configuredMaxConnectors,
+      templateMaxConnectors
     )
     initializeConnectorsMapStatus(
       this.connectors,
