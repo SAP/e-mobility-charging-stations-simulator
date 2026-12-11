@@ -936,8 +936,7 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
         `${this.chargingStation.logPrefix()} ${moduleName}.handleMeterValues: meterValue must be an array`
       )
     }
-    const requestedMeterValues = requestedMeterValuesPayload as
-      RequestedMeterValues
+    const requestedMeterValues = requestedMeterValuesPayload as RequestedMeterValues
     if (
       requestedMeterValues?.some(
         meterValue =>
