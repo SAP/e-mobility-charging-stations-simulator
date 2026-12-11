@@ -103,6 +103,8 @@ type CommandResponse =
   | StartTransactionResponse
   | StopTransactionResponse
 
+type RequestedMeterValues = OCPP16MeterValue[] | OCPP20MeterValue[] | undefined
+
 export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChannel {
   private static readonly acceptedStatusCommands = new Map<
     BroadcastChannelProcedureName,
@@ -313,7 +315,7 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
     connectorId: number
     connectorStatus: ConnectorStatus | undefined
     evseId: number | undefined
-    requestedMeterValues: OCPP16MeterValue[] | OCPP20MeterValue[] | undefined
+    requestedMeterValues: RequestedMeterValues
     requestedPublicKeyIncluded: boolean
     transactionId: number | string | undefined
   }):
@@ -501,7 +503,7 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
     interval: number
     isOcpp2: boolean
     measurandsKey: string
-    requestedMeterValues: OCPP16MeterValue[] | OCPP20MeterValue[] | undefined
+    requestedMeterValues: RequestedMeterValues
     requestedPublicKeyIncluded: boolean
     transactionId: number | string | undefined
   }): { meterValues: (OCPP16MeterValue | OCPP20MeterValue)[]; publicKeyIncluded: boolean } {
@@ -766,7 +768,7 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
   }
 
   private requestedMeterValuesCarryPublicKey (
-    requestedMeterValues: OCPP16MeterValue[] | OCPP20MeterValue[] | undefined,
+    requestedMeterValues: RequestedMeterValues,
     isOcpp2: boolean
   ): boolean {
     return (
@@ -925,7 +927,7 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
 
   private resolveRequestedMeterValues (
     requestPayload: BroadcastChannelRequestPayload | undefined
-  ): OCPP16MeterValue[] | OCPP20MeterValue[] | undefined {
+  ): RequestedMeterValues {
     const requestedMeterValuesPayload: unknown = (
       requestPayload as undefined | { meterValue?: unknown }
     )?.meterValue
@@ -935,7 +937,7 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
       )
     }
     const requestedMeterValues = requestedMeterValuesPayload as
-      OCPP16MeterValue[] | OCPP20MeterValue[] | undefined
+      RequestedMeterValues
     if (
       requestedMeterValues?.some(
         meterValue =>
@@ -957,7 +959,7 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
     intervalState: TransactionIntervalState | undefined
     publicKeyDeliveryToken: PublicKeyDeliveryToken | undefined
     request: MeterValuesRequest
-    requestedMeterValues: OCPP16MeterValue[] | OCPP20MeterValue[] | undefined
+    requestedMeterValues: RequestedMeterValues
     transactionDelivery: TransactionMeterValueDelivery | undefined
   }): Promise<MeterValuesResponse> {
     const {

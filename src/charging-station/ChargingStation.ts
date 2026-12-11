@@ -185,6 +185,7 @@ import { resetTransactionEventQueueRuntimeState } from './TransactionEventQueueU
 const moduleName = 'ChargingStation'
 
 type MessageParsed = ErrorResponse | OutgoingRequest | Response
+type ReceivedMessage = ErrorResponse | IncomingRequest | Response
 type SessionTransactionId = number | string | undefined
 const MAX_BUFFERED_RESPONSE_CALLBACK_BYTES = 1024 * 1024
 const MAX_BUFFERED_RESPONSE_CALLBACK_COUNT = 1024
@@ -2458,7 +2459,7 @@ export class ChargingStation extends EventEmitter {
   }
 
   private async dispatchIncomingMessage (
-    request: ErrorResponse | IncomingRequest | Response,
+    request: ReceivedMessage,
     messageLifecycleSignal: AbortSignal,
     messageLifecycleIsCurrent: () => boolean,
     messageSourceIsCurrent: () => boolean
@@ -2987,7 +2988,7 @@ export class ChargingStation extends EventEmitter {
   }
 
   private async handleIncomingCommandError (
-    request: ErrorResponse | IncomingRequest | Response,
+    request: ReceivedMessage,
     messageType: MessageType | undefined,
     error: unknown,
     data: RawData,
@@ -3082,7 +3083,7 @@ export class ChargingStation extends EventEmitter {
   }
 
   private async handleIncomingMessageParseError (
-    request: ErrorResponse | IncomingRequest | Response | undefined,
+    request: ReceivedMessage | undefined,
     data: RawData,
     error: unknown,
     messageLifecycleIsCurrent: () => boolean,
@@ -3739,11 +3740,11 @@ export class ChargingStation extends EventEmitter {
     const messageSourceIsCurrent = (): boolean => sourceConnection === this.wsConnection
     const messageLifecycleIsCurrent = (): boolean =>
       this.lifecycleAbortSignal === messageLifecycleSignal && !messageLifecycleSignal.aborted
-    let request: ErrorResponse | IncomingRequest | Response | undefined
+    let request: ReceivedMessage | undefined
     let messageType: MessageType | undefined
     try {
       // eslint-disable-next-line @typescript-eslint/no-base-to-string
-      request = JSON.parse(data.toString()) as ErrorResponse | IncomingRequest | Response
+      request = JSON.parse(data.toString()) as ReceivedMessage
       if (!Array.isArray(request)) {
         throw new OCPPError(
           ErrorType.PROTOCOL_ERROR,
