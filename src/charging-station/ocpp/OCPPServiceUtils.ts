@@ -2555,7 +2555,7 @@ const markPublicKeySentInTransaction = (
   signingState: { publicKeyIncluded: boolean },
   snapshot: boolean,
   suppressSigning: boolean,
-  transactionId: number | string | undefined
+  transactionId: SessionTransactionId
 ): void => {
   if (
     !snapshot &&
