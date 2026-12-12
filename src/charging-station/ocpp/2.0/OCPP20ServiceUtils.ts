@@ -31,6 +31,7 @@ import {
   advanceStationEnergyRegister,
   advanceTransactionEnergyRegister,
   canonicalizeCustomData,
+  type CoherentSession,
   computeCoherentSampleAtTime,
   consumePendingSharedEnergy,
   getMeterValueUnitFamily,
@@ -56,6 +57,7 @@ import {
   type ConnectorStatusEnum,
   CurrentType,
   ErrorType,
+  type EvseStatus,
   isOCPP20MeterValue,
   type MeterValue,
   MeterValueLocation,
@@ -782,6 +784,252 @@ const canContributeToSharedObservation = (
   canAdvanceAlignedEnergy(connectorStatus) ||
   (context === OCPP20ReadingContextEnumType.TRANSACTION_END &&
     hasOngoingTransaction(connectorStatus))
+
+const resolveSharedEnergyOwnerConnectorId = (
+  chargingStation: ChargingStation,
+  connectors: [number, ConnectorStatus][],
+  connectorId: number,
+  context: OCPP20ReadingContextEnumType | undefined,
+  coherentSession: CoherentSession | undefined,
+  hasCoherentTransaction: boolean,
+  isNewLegacySharedObservation: boolean,
+  usesSharedEvseRegister: boolean
+): number | undefined => {
+  if (!usesSharedEvseRegister) return undefined
+  if (hasCoherentTransaction) {
+    if (coherentSession != null || context !== OCPP20ReadingContextEnumType.SAMPLE_CLOCK) {
+      return connectorId
+    }
+    return (
+      connectors.find(([, status]) => {
+        return (
+          canAdvanceAlignedEnergy(status) &&
+          status.transactionId != null &&
+          chargingStation.getCoherentSession(status.transactionId) == null
+        )
+      })?.[0] ?? connectors.find(([, status]) => canAdvanceAlignedEnergy(status))?.[0]
+    )
+  }
+  return isNewLegacySharedObservation ? connectorId : undefined
+}
+
+const buildLegacySharedEnergyObservation = (
+  chargingStation: ChargingStation,
+  connectors: [number, ConnectorStatus][],
+  evseId: number | undefined,
+  context: OCPP20ReadingContextEnumType | undefined,
+  meterValueTimestamp: Date,
+  energyNominalInterval: number | undefined,
+  interval: number,
+  measurandsKey: ConfigurationKeyType | undefined,
+  sharedEnergyRegisterWh: number | undefined,
+  ownerSession: CoherentSession | undefined
+): void => {
+  if (ownerSession == null) return
+  const legacyOwner = connectors.find(([, status]) => {
+    return (
+      canContributeToSharedObservation(status, context) &&
+      status.transactionId != null &&
+      chargingStation.getCoherentSession(status.transactionId) == null
+    )
+  })
+  if (legacyOwner == null) return
+  const [legacyConnectorId, legacyConnectorStatus] = legacyOwner
+  const previousLegacyEnergyWh = Math.max(
+    0,
+    legacyConnectorStatus.transactionEnergyActiveImportRegisterValue ?? 0
+  )
+  const observationInterval = energyNominalInterval ?? interval
+  const legacyObservationInterval = getTransactionObservationInterval(
+    legacyConnectorStatus,
+    meterValueTimestamp,
+    observationInterval
+  )
+  buildMeterValue(chargingStation, {
+    context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
+    debug: false,
+    identity: {
+      advanceEnergy: false,
+      connectorId: legacyConnectorId,
+      deferEnergyInterval: true,
+      energyNominalInterval,
+      energyRegisterWhOverride: sharedEnergyRegisterWh,
+      evseId,
+      suppressSigning: true,
+      timestamp: meterValueTimestamp,
+    },
+    interval,
+    measurandsKey,
+    transactionId: legacyConnectorStatus.transactionId,
+  })
+  const legacyObservationEnergyWh = Math.max(
+    0,
+    (legacyConnectorStatus.transactionEnergyActiveImportRegisterValue ?? 0) - previousLegacyEnergyWh
+  )
+  recordPendingSharedEnergy(ownerSession, legacyObservationEnergyWh)
+  for (const [otherLegacyConnectorId, otherLegacyStatus] of connectors) {
+    if (
+      otherLegacyConnectorId === legacyConnectorId ||
+      !canContributeToSharedObservation(otherLegacyStatus, context) ||
+      otherLegacyStatus.transactionId == null ||
+      chargingStation.getCoherentSession(otherLegacyStatus.transactionId) != null ||
+      (otherLegacyStatus.transactionEnergyActiveImportRegisterLastUpdatedAt != null &&
+        otherLegacyStatus.transactionEnergyActiveImportRegisterLastUpdatedAt >= meterValueTimestamp)
+    ) {
+      continue
+    }
+    const peerObservationEnergyWh = prorateSharedObservationEnergy(
+      legacyObservationEnergyWh,
+      legacyObservationInterval,
+      otherLegacyStatus,
+      meterValueTimestamp,
+      observationInterval
+    )
+    otherLegacyStatus.transactionEnergyActiveImportRegisterValue =
+      Math.max(0, otherLegacyStatus.transactionEnergyActiveImportRegisterValue ?? 0) +
+      peerObservationEnergyWh
+    otherLegacyStatus.transactionEnergyActiveImportRegisterLastUpdatedAt = meterValueTimestamp
+  }
+}
+
+const distributeCoherentPendingSharedEnergy = (
+  chargingStation: ChargingStation,
+  connectors: [number, ConnectorStatus][],
+  connectorId: number,
+  evseId: number | undefined,
+  context: OCPP20ReadingContextEnumType | undefined,
+  observationInterval: number,
+  ownerSession: CoherentSession | undefined,
+  sharedEnergyOwnerConnectorId: number | undefined,
+  meterValueTimestamp: Date,
+  sharedEnergyRegisterWh: number | undefined
+): number | undefined => {
+  const sampledAtMs = meterValueTimestamp.getTime()
+  for (const [otherConnectorId, otherConnectorStatus] of connectors) {
+    if (
+      otherConnectorId === connectorId ||
+      !canContributeToSharedObservation(otherConnectorStatus, context)
+    ) {
+      continue
+    }
+    const otherTransactionId = otherConnectorStatus.transactionId
+    const otherSession =
+      otherTransactionId != null
+        ? chargingStation.getCoherentSession(otherTransactionId)
+        : undefined
+    if (otherSession == null) continue
+    const sample = computeCoherentSampleAtTime(
+      chargingStation,
+      otherConnectorStatus,
+      otherSession,
+      {
+        intervalMs: observationInterval,
+        nowMs: sampledAtMs,
+        rootSeed: resolveRootSeed(chargingStation.stationInfo),
+      },
+      evseId
+    )
+    advanceTransactionEnergyRegister(otherConnectorStatus, sample.deltaEnergyWh)
+    const pendingSharedEnergyWh = consumePendingSharedEnergy(otherSession, sample.deltaEnergyWh)
+    if (ownerSession != null) {
+      recordPendingSharedEnergy(ownerSession, pendingSharedEnergyWh)
+    } else {
+      const ownerStatus = connectors.find(
+        ([candidateConnectorId]) => candidateConnectorId === sharedEnergyOwnerConnectorId
+      )?.[1]
+      advanceConnectorEnergyRegister(ownerStatus, pendingSharedEnergyWh)
+      advanceStationEnergyRegister(
+        chargingStation,
+        evseId,
+        otherSession.currentType,
+        MeterValueLocation.OUTLET,
+        pendingSharedEnergyWh
+      )
+      if (sharedEnergyRegisterWh != null) sharedEnergyRegisterWh += pendingSharedEnergyWh
+    }
+  }
+  return sharedEnergyRegisterWh
+}
+
+const computeSharedObservationEnergyDelta = (
+  connectors: [number, ConnectorStatus][],
+  usesSharedEvseRegister: boolean,
+  context: OCPP20ReadingContextEnumType | undefined,
+  connectorId: number,
+  sharedEnergyOwnerConnectorId: number | undefined,
+  connectorStatus: ConnectorStatus | undefined,
+  meterValueTimestamp: Date,
+  sharedRegisterBeforeRequestedBuild: number | undefined
+): number | undefined =>
+  usesSharedEvseRegister &&
+  context !== OCPP20ReadingContextEnumType.TRANSACTION_BEGIN &&
+  connectorId === sharedEnergyOwnerConnectorId &&
+  connectorStatus?.transactionEnergyActiveImportRegisterLastUpdatedAt?.getTime() ===
+    meterValueTimestamp.getTime()
+    ? Math.max(
+      0,
+      connectors.reduce(
+        (total, [, status]) => total + Math.max(0, status.energyActiveImportRegisterValue ?? 0),
+        0
+      ) - (sharedRegisterBeforeRequestedBuild ?? 0)
+    )
+    : undefined
+
+const recordSharedObservationEnergy = (
+  chargingStation: ChargingStation,
+  connectors: [number, ConnectorStatus][],
+  connectorId: number,
+  evseStatus: EvseStatus | undefined,
+  context: OCPP20ReadingContextEnumType | undefined,
+  sharedObservationEnergyWh: number | undefined,
+  sharedEnergyInterval: number,
+  previousSharedEnergyUpdate: Date | undefined,
+  meterValueTimestamp: Date,
+  observationInterval: number,
+  coherentSession: CoherentSession | undefined
+): void => {
+  if (sharedObservationEnergyWh == null) return
+  if (evseStatus != null && sharedObservationEnergyWh > 0) {
+    evseStatus.energyActiveImportRegisterValue =
+      Math.max(0, evseStatus.energyActiveImportRegisterValue ?? 0) + sharedObservationEnergyWh
+  }
+  if (
+    evseStatus != null &&
+    (previousSharedEnergyUpdate == null || meterValueTimestamp > previousSharedEnergyUpdate)
+  ) {
+    evseStatus.energyActiveImportRegisterLastUpdatedAt = meterValueTimestamp
+  }
+  if (coherentSession == null) {
+    for (const [otherConnectorId, otherConnectorStatus] of connectors) {
+      if (
+        otherConnectorId === connectorId ||
+        otherConnectorStatus.transactionId == null ||
+        chargingStation.getCoherentSession(otherConnectorStatus.transactionId) != null ||
+        (!canAdvanceAlignedEnergy(otherConnectorStatus) &&
+          !(
+            context === OCPP20ReadingContextEnumType.TRANSACTION_END &&
+            hasOngoingTransaction(otherConnectorStatus)
+          )) ||
+        (otherConnectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt != null &&
+          otherConnectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt >=
+            meterValueTimestamp)
+      ) {
+        continue
+      }
+      const peerObservationEnergyWh = prorateSharedObservationEnergy(
+        sharedObservationEnergyWh,
+        sharedEnergyInterval,
+        otherConnectorStatus,
+        meterValueTimestamp,
+        observationInterval
+      )
+      otherConnectorStatus.transactionEnergyActiveImportRegisterValue =
+        Math.max(0, otherConnectorStatus.transactionEnergyActiveImportRegisterValue ?? 0) +
+        peerObservationEnergyWh
+      otherConnectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt = meterValueTimestamp
+    }
+  }
+}
 
 export interface IntervalBaselineRestore {
   consumed?: number
@@ -1698,156 +1946,59 @@ export class OCPP20ServiceUtils {
       !hasCoherentTransaction &&
       (evseStatus?.energyActiveImportRegisterLastUpdatedAt == null ||
         meterValueTimestamp > evseStatus.energyActiveImportRegisterLastUpdatedAt)
-    let sharedEnergyOwnerConnectorId: number | undefined
-    if (usesSharedEvseRegister) {
-      if (hasCoherentTransaction) {
-        if (coherentSession != null || context !== OCPP20ReadingContextEnumType.SAMPLE_CLOCK) {
-          sharedEnergyOwnerConnectorId = connectorId
-        } else {
-          sharedEnergyOwnerConnectorId =
-            connectors.find(([, status]) => {
-              return (
-                canAdvanceAlignedEnergy(status) &&
-                status.transactionId != null &&
-                chargingStation.getCoherentSession(status.transactionId) == null
-              )
-            })?.[0] ?? connectors.find(([, status]) => canAdvanceAlignedEnergy(status))?.[0]
-        }
-      } else if (isNewLegacySharedObservation) {
-        sharedEnergyOwnerConnectorId = connectorId
-      }
-    }
+    const sharedEnergyOwnerConnectorId = resolveSharedEnergyOwnerConnectorId(
+      chargingStation,
+      connectors,
+      connectorId,
+      context,
+      coherentSession,
+      hasCoherentTransaction,
+      isNewLegacySharedObservation,
+      usesSharedEvseRegister
+    )
     let sharedEnergyRegisterWh = usesSharedEvseRegister
       ? connectors.reduce(
         (total, [, status]) => total + Math.max(0, status.energyActiveImportRegisterValue ?? 0),
         0
       )
       : undefined
-    const ownerTransactionId = connectors.find(
-      ([candidateConnectorId]) => candidateConnectorId === sharedEnergyOwnerConnectorId
-    )?.[1].transactionId
-    const ownerSession =
-      ownerTransactionId != null
-        ? chargingStation.getCoherentSession(ownerTransactionId)
-        : undefined
+    const observationInterval = energyNominalInterval ?? interval
     if (
       usesSharedEvseRegister &&
       connectorId === sharedEnergyOwnerConnectorId &&
       context !== OCPP20ReadingContextEnumType.TRANSACTION_BEGIN
     ) {
-      const sampledAtMs = meterValueTimestamp.getTime()
-      if (ownerSession != null) {
-        const legacyOwner = connectors.find(([, status]) => {
-          return (
-            canContributeToSharedObservation(status, context) &&
-            status.transactionId != null &&
-            chargingStation.getCoherentSession(status.transactionId) == null
-          )
-        })
-        if (legacyOwner != null) {
-          const [legacyConnectorId, legacyConnectorStatus] = legacyOwner
-          const previousLegacyEnergyWh = Math.max(
-            0,
-            legacyConnectorStatus.transactionEnergyActiveImportRegisterValue ?? 0
-          )
-          const legacyObservationInterval = getTransactionObservationInterval(
-            legacyConnectorStatus,
-            meterValueTimestamp,
-            energyNominalInterval ?? interval
-          )
-          buildMeterValue(chargingStation, {
-            context: OCPP20ReadingContextEnumType.SAMPLE_PERIODIC,
-            debug: false,
-            identity: {
-              advanceEnergy: false,
-              connectorId: legacyConnectorId,
-              deferEnergyInterval: true,
-              energyNominalInterval,
-              energyRegisterWhOverride: sharedEnergyRegisterWh,
-              evseId,
-              suppressSigning: true,
-              timestamp: meterValueTimestamp,
-            },
-            interval,
-            measurandsKey,
-            transactionId: legacyConnectorStatus.transactionId,
-          })
-          const legacyObservationEnergyWh = Math.max(
-            0,
-            (legacyConnectorStatus.transactionEnergyActiveImportRegisterValue ?? 0) -
-              previousLegacyEnergyWh
-          )
-          recordPendingSharedEnergy(ownerSession, legacyObservationEnergyWh)
-          for (const [otherLegacyConnectorId, otherLegacyStatus] of connectors) {
-            if (
-              otherLegacyConnectorId === legacyConnectorId ||
-              !canContributeToSharedObservation(otherLegacyStatus, context) ||
-              otherLegacyStatus.transactionId == null ||
-              chargingStation.getCoherentSession(otherLegacyStatus.transactionId) != null ||
-              (otherLegacyStatus.transactionEnergyActiveImportRegisterLastUpdatedAt != null &&
-                otherLegacyStatus.transactionEnergyActiveImportRegisterLastUpdatedAt >=
-                  meterValueTimestamp)
-            ) {
-              continue
-            }
-            const peerObservationEnergyWh = prorateSharedObservationEnergy(
-              legacyObservationEnergyWh,
-              legacyObservationInterval,
-              otherLegacyStatus,
-              meterValueTimestamp,
-              energyNominalInterval ?? interval
-            )
-            otherLegacyStatus.transactionEnergyActiveImportRegisterValue =
-              Math.max(0, otherLegacyStatus.transactionEnergyActiveImportRegisterValue ?? 0) +
-              peerObservationEnergyWh
-            otherLegacyStatus.transactionEnergyActiveImportRegisterLastUpdatedAt =
-              meterValueTimestamp
-          }
-        }
-      }
-      for (const [otherConnectorId, otherConnectorStatus] of connectors) {
-        if (
-          otherConnectorId === connectorId ||
-          !canContributeToSharedObservation(otherConnectorStatus, context)
-        ) {
-          continue
-        }
-        const otherTransactionId = otherConnectorStatus.transactionId
-        const otherSession =
-          otherTransactionId != null
-            ? chargingStation.getCoherentSession(otherTransactionId)
-            : undefined
-        if (otherSession == null) continue
-        const sample = computeCoherentSampleAtTime(
-          chargingStation,
-          otherConnectorStatus,
-          otherSession,
-          {
-            intervalMs: energyNominalInterval ?? interval,
-            nowMs: sampledAtMs,
-            rootSeed: resolveRootSeed(chargingStation.stationInfo),
-          },
-          evseId
-        )
-        advanceTransactionEnergyRegister(otherConnectorStatus, sample.deltaEnergyWh)
-        const pendingSharedEnergyWh = consumePendingSharedEnergy(otherSession, sample.deltaEnergyWh)
-        if (ownerSession != null) {
-          recordPendingSharedEnergy(ownerSession, pendingSharedEnergyWh)
-        } else {
-          const ownerStatus = connectors.find(
-            ([candidateConnectorId]) => candidateConnectorId === sharedEnergyOwnerConnectorId
-          )?.[1]
-          advanceConnectorEnergyRegister(ownerStatus, pendingSharedEnergyWh)
-          advanceStationEnergyRegister(
-            chargingStation,
-            evseId,
-            otherSession.currentType,
-            MeterValueLocation.OUTLET,
-            pendingSharedEnergyWh
-          )
-          if (sharedEnergyRegisterWh != null) sharedEnergyRegisterWh += pendingSharedEnergyWh
-        }
-      }
+      const ownerTransactionId = connectors.find(
+        ([candidateConnectorId]) => candidateConnectorId === sharedEnergyOwnerConnectorId
+      )?.[1].transactionId
+      const ownerSession =
+        ownerTransactionId != null
+          ? chargingStation.getCoherentSession(ownerTransactionId)
+          : undefined
+      buildLegacySharedEnergyObservation(
+        chargingStation,
+        connectors,
+        evseId,
+        context,
+        meterValueTimestamp,
+        energyNominalInterval,
+        interval,
+        measurandsKey,
+        sharedEnergyRegisterWh,
+        ownerSession
+      )
+      sharedEnergyRegisterWh = distributeCoherentPendingSharedEnergy(
+        chargingStation,
+        connectors,
+        connectorId,
+        evseId,
+        context,
+        observationInterval,
+        ownerSession,
+        sharedEnergyOwnerConnectorId,
+        meterValueTimestamp,
+        sharedEnergyRegisterWh
+      )
     }
     const connectorStatus = chargingStation.getConnectorStatus(connectorId, evseId)
     const sharedRegisterBeforeRequestedBuild = sharedEnergyRegisterWh
@@ -1874,65 +2025,29 @@ export class OCPP20ServiceUtils {
       transactionId,
     })
     assertMeterValueBuilderResult(meterValue, OCPPVersion.VERSION_201)
-    const sharedObservationEnergyWh =
-      usesSharedEvseRegister &&
-      context !== OCPP20ReadingContextEnumType.TRANSACTION_BEGIN &&
-      connectorId === sharedEnergyOwnerConnectorId &&
-      connectorStatus?.transactionEnergyActiveImportRegisterLastUpdatedAt?.getTime() ===
-        meterValueTimestamp.getTime()
-        ? Math.max(
-          0,
-          connectors.reduce(
-            (total, [, status]) =>
-              total + Math.max(0, status.energyActiveImportRegisterValue ?? 0),
-            0
-          ) - (sharedRegisterBeforeRequestedBuild ?? 0)
-        )
-        : undefined
-    if (sharedObservationEnergyWh != null) {
-      if (evseStatus != null && sharedObservationEnergyWh > 0) {
-        evseStatus.energyActiveImportRegisterValue =
-          Math.max(0, evseStatus.energyActiveImportRegisterValue ?? 0) + sharedObservationEnergyWh
-      }
-      const sharedObservationInterval = sharedEnergyInterval
-      if (
-        evseStatus != null &&
-        (previousSharedEnergyUpdate == null || meterValueTimestamp > previousSharedEnergyUpdate)
-      ) {
-        evseStatus.energyActiveImportRegisterLastUpdatedAt = meterValueTimestamp
-      }
-      if (coherentSession == null) {
-        for (const [otherConnectorId, otherConnectorStatus] of connectors) {
-          if (
-            otherConnectorId === connectorId ||
-            otherConnectorStatus.transactionId == null ||
-            chargingStation.getCoherentSession(otherConnectorStatus.transactionId) != null ||
-            (!canAdvanceAlignedEnergy(otherConnectorStatus) &&
-              !(
-                context === OCPP20ReadingContextEnumType.TRANSACTION_END &&
-                hasOngoingTransaction(otherConnectorStatus)
-              )) ||
-            (otherConnectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt != null &&
-              otherConnectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt >=
-                meterValueTimestamp)
-          ) {
-            continue
-          }
-          const peerObservationEnergyWh = prorateSharedObservationEnergy(
-            sharedObservationEnergyWh,
-            sharedObservationInterval,
-            otherConnectorStatus,
-            meterValueTimestamp,
-            energyNominalInterval ?? interval
-          )
-          otherConnectorStatus.transactionEnergyActiveImportRegisterValue =
-            Math.max(0, otherConnectorStatus.transactionEnergyActiveImportRegisterValue ?? 0) +
-            peerObservationEnergyWh
-          otherConnectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt =
-            meterValueTimestamp
-        }
-      }
-    }
+    const sharedObservationEnergyWh = computeSharedObservationEnergyDelta(
+      connectors,
+      usesSharedEvseRegister,
+      context,
+      connectorId,
+      sharedEnergyOwnerConnectorId,
+      connectorStatus,
+      meterValueTimestamp,
+      sharedRegisterBeforeRequestedBuild
+    )
+    recordSharedObservationEnergy(
+      chargingStation,
+      connectors,
+      connectorId,
+      evseStatus,
+      context,
+      sharedObservationEnergyWh,
+      sharedEnergyInterval,
+      previousSharedEnergyUpdate,
+      meterValueTimestamp,
+      observationInterval,
+      coherentSession
+    )
     return meterValue
   }
 
