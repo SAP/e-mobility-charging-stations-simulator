@@ -8252,40 +8252,79 @@ export class OCPP20ServiceUtils {
 }
 
 /**
+ * Logs and throws a buildTransactionEvent failure.
  * @param chargingStation - Charging station instance
- * @param commandParams - Transaction event request parameters
- * @returns Built TransactionEventRequest
+ * @param errorType - OCPP error type
+ * @param message - Error message
  */
-export function buildTransactionEvent (
+function throwTransactionEventBuildError (
+  chargingStation: ChargingStation,
+  errorType: ErrorType,
+  message: string
+): never {
+  logger.error(`${chargingStation.logPrefix()} ${moduleName}.buildTransactionEvent: ${message}`)
+  throw new OCPPError(errorType, message)
+}
+
+const assertTransactionEventIdentityConsistency = (
   chargingStation: ChargingStation,
   commandParams: OCPP20TransactionEventOptions
-): OCPP20TransactionEventRequest {
-  const eventType = commandParams.eventType
-  const defaultTriggerReason =
-    eventType === OCPP20TransactionEventEnumType.Ended
-      ? OCPP20TriggerReasonEnumType.RemoteStop
-      : OCPP20TriggerReasonEnumType.Authorized
-  const triggerReason = commandParams.triggerReason ?? defaultTriggerReason
+): void => {
   const inputEvse = commandParams.evse
   if (
     commandParams.evseId != null &&
     inputEvse?.id != null &&
     commandParams.evseId !== inputEvse.id
   ) {
-    const errorMsg = `Conflicting EVSE IDs ${commandParams.evseId.toString()} and ${inputEvse.id.toString()}`
-    logger.error(`${chargingStation.logPrefix()} ${moduleName}.buildTransactionEvent: ${errorMsg}`)
-    throw new OCPPError(ErrorType.PROPERTY_CONSTRAINT_VIOLATION, errorMsg)
+    throwTransactionEventBuildError(
+      chargingStation,
+      ErrorType.PROPERTY_CONSTRAINT_VIOLATION,
+      `Conflicting EVSE IDs ${commandParams.evseId.toString()} and ${inputEvse.id.toString()}`
+    )
   }
   if (
     commandParams.connectorId != null &&
     inputEvse?.connectorId != null &&
     commandParams.connectorId !== inputEvse.connectorId
   ) {
-    const errorMsg = `Conflicting connector IDs ${commandParams.connectorId.toString()} and ${inputEvse.connectorId.toString()}`
-    logger.error(`${chargingStation.logPrefix()} ${moduleName}.buildTransactionEvent: ${errorMsg}`)
-    throw new OCPPError(ErrorType.PROPERTY_CONSTRAINT_VIOLATION, errorMsg)
+    throwTransactionEventBuildError(
+      chargingStation,
+      ErrorType.PROPERTY_CONSTRAINT_VIOLATION,
+      `Conflicting connector IDs ${commandParams.connectorId.toString()} and ${inputEvse.connectorId.toString()}`
+    )
   }
+}
 
+const resolveEvseIdForConnector = (
+  chargingStation: ChargingStation,
+  suppliedConnectorId: number
+): number => {
+  const matchingEvseIds = [
+    ...new Set(
+      chargingStation
+        .iterateConnectors()
+        .filter(candidate => candidate.connectorId === suppliedConnectorId)
+        .map(candidate => candidate.evseId)
+        .filter((candidateEvseId): candidateEvseId is number => candidateEvseId != null)
+    ),
+  ]
+  if (matchingEvseIds.length !== 1) {
+    throwTransactionEventBuildError(
+      chargingStation,
+      ErrorType.PROPERTY_CONSTRAINT_VIOLATION,
+      isEmpty(matchingEvseIds)
+        ? `Cannot find EVSE ID for connector ${suppliedConnectorId.toString()}`
+        : `Connector ${suppliedConnectorId.toString()} is ambiguous without an EVSE ID`
+    )
+  }
+  return matchingEvseIds[0]
+}
+
+const resolveTransactionEventTarget = (
+  chargingStation: ChargingStation,
+  commandParams: OCPP20TransactionEventOptions
+): { connectorId: number; connectorStatus: ConnectorStatus; evseId: number } => {
+  const inputEvse = commandParams.evse
   const suppliedEvseId = commandParams.evseId ?? inputEvse?.id
   const suppliedConnectorId = commandParams.connectorId ?? inputEvse?.connectorId
   let connectorId: number
@@ -8295,36 +8334,18 @@ export function buildTransactionEvent (
     if (suppliedEvseId != null) {
       evseId = suppliedEvseId
     } else if (suppliedConnectorId != null) {
-      const matchingEvseIds = [
-        ...new Set(
-          chargingStation
-            .iterateConnectors()
-            .filter(candidate => candidate.connectorId === suppliedConnectorId)
-            .map(candidate => candidate.evseId)
-            .filter((candidateEvseId): candidateEvseId is number => candidateEvseId != null)
-        ),
-      ]
-      if (matchingEvseIds.length !== 1) {
-        const errorMsg = isEmpty(matchingEvseIds)
-          ? `Cannot find EVSE ID for connector ${suppliedConnectorId.toString()}`
-          : `Connector ${suppliedConnectorId.toString()} is ambiguous without an EVSE ID`
-        logger.error(
-          `${chargingStation.logPrefix()} ${moduleName}.buildTransactionEvent: ${errorMsg}`
-        )
-        throw new OCPPError(ErrorType.PROPERTY_CONSTRAINT_VIOLATION, errorMsg)
-      }
-      evseId = matchingEvseIds[0]
+      evseId = resolveEvseIdForConnector(chargingStation, suppliedConnectorId)
     } else {
       evseId = 1
     }
     const resolvedConnectorId =
       suppliedConnectorId ?? chargingStation.getConnectorIdByEvseId(evseId)
     if (resolvedConnectorId == null) {
-      const errorMsg = `Cannot find a connector for EVSE ${evseId.toString()}`
-      logger.error(
-        `${chargingStation.logPrefix()} ${moduleName}.buildTransactionEvent: ${errorMsg}`
+      throwTransactionEventBuildError(
+        chargingStation,
+        ErrorType.PROPERTY_CONSTRAINT_VIOLATION,
+        `Cannot find a connector for EVSE ${evseId.toString()}`
       )
-      throw new OCPPError(ErrorType.PROPERTY_CONSTRAINT_VIOLATION, errorMsg)
     }
     connectorId = resolvedConnectorId
     connectorStatus = chargingStation.getConnectorStatus(connectorId, evseId)
@@ -8334,23 +8355,41 @@ export function buildTransactionEvent (
     connectorStatus = chargingStation.getConnectorStatus(connectorId)
   }
   if (connectorStatus == null) {
-    const errorMsg = `Cannot find connector status for connector ${connectorId.toString()} on EVSE ${evseId.toString()}`
-    logger.error(`${chargingStation.logPrefix()} ${moduleName}.buildTransactionEvent: ${errorMsg}`)
-    throw new OCPPError(ErrorType.PROPERTY_CONSTRAINT_VIOLATION, errorMsg)
+    throwTransactionEventBuildError(
+      chargingStation,
+      ErrorType.PROPERTY_CONSTRAINT_VIOLATION,
+      `Cannot find connector status for connector ${connectorId.toString()} on EVSE ${evseId.toString()}`
+    )
   }
+  return { connectorId, connectorStatus, evseId }
+}
 
+const resolveTransactionEventId = (
+  chargingStation: ChargingStation,
+  commandParams: OCPP20TransactionEventOptions,
+  connectorStatus: ConnectorStatus,
+  eventType: OCPP20TransactionEventEnumType
+): string => {
   const transactionId =
     commandParams.transactionId ??
     (eventType === OCPP20TransactionEventEnumType.Ended
       ? (connectorStatus.transactionId?.toString() ?? generateUUID())
       : generateUUID())
-
   if (!validateIdentifierString(transactionId, 36)) {
-    const errorMsg = `Invalid transaction ID format (must be non-empty string ≤36 characters): ${transactionId}`
-    logger.error(`${chargingStation.logPrefix()} ${moduleName}.buildTransactionEvent: ${errorMsg}`)
-    throw new OCPPError(ErrorType.PROPERTY_CONSTRAINT_VIOLATION, errorMsg)
+    throwTransactionEventBuildError(
+      chargingStation,
+      ErrorType.PROPERTY_CONSTRAINT_VIOLATION,
+      `Invalid transaction ID format (must be non-empty string ≤36 characters): ${transactionId}`
+    )
   }
+  return transactionId
+}
 
+const allocateTransactionEventSequenceNumber = (
+  chargingStation: ChargingStation,
+  connectorStatus: ConnectorStatus,
+  eventType: OCPP20TransactionEventEnumType
+): number => {
   const currentSeqNo = connectorStatus.transactionSeqNo
   if (
     currentSeqNo != null &&
@@ -8360,57 +8399,53 @@ export function buildTransactionEvent (
       (currentSeqNo === Number.MAX_SAFE_INTEGER - 1 &&
         eventType !== OCPP20TransactionEventEnumType.Ended))
   ) {
-    const errorMsg = `Cannot allocate a safe transaction sequence number after ${currentSeqNo.toString()}${eventType !== OCPP20TransactionEventEnumType.Ended ? ' while reserving the final value for Ended' : ''}`
-    logger.error(`${chargingStation.logPrefix()} ${moduleName}.buildTransactionEvent: ${errorMsg}`)
-    throw new OCPPError(ErrorType.INTERNAL_ERROR, errorMsg)
+    throwTransactionEventBuildError(
+      chargingStation,
+      ErrorType.INTERNAL_ERROR,
+      `Cannot allocate a safe transaction sequence number after ${currentSeqNo.toString()}${eventType !== OCPP20TransactionEventEnumType.Ended ? ' while reserving the final value for Ended' : ''}`
+    )
   }
-  connectorStatus.transactionSeqNo = currentSeqNo == null ? 0 : currentSeqNo + 1
+  const nextSeqNo = currentSeqNo == null ? 0 : currentSeqNo + 1
+  connectorStatus.transactionSeqNo = nextSeqNo
+  return nextSeqNo
+}
 
-  // E01.FR.16: only include EVSE in first TransactionEvent
-  let evse: OCPP20EVSEType | undefined
-  if (connectorStatus.transactionEvseSent !== true) {
-    evse = { id: evseId }
-    if (connectorId !== evseId) {
-      evse.connectorId = connectorId
-    }
-    connectorStatus.transactionEvseSent = true
+// E01.FR.16: only include EVSE in first TransactionEvent
+const buildTransactionEventEvse = (
+  connectorStatus: ConnectorStatus,
+  connectorId: number,
+  evseId: number
+): OCPP20EVSEType | undefined => {
+  if (connectorStatus.transactionEvseSent === true) return undefined
+  const evse: OCPP20EVSEType = { id: evseId }
+  if (connectorId !== evseId) {
+    evse.connectorId = connectorId
   }
+  connectorStatus.transactionEvseSent = true
+  return evse
+}
 
-  const transactionInfo: OCPP20TransactionType = {
-    transactionId: transactionId as UUIDv4,
-  }
-
-  let chargingState: OCPP20ChargingStateEnumType | undefined
+const resolveTransactionEventChargingState = (
+  commandParams: OCPP20TransactionEventOptions,
+  eventType: OCPP20TransactionEventEnumType,
+  connectorStatus: ConnectorStatus
+): OCPP20ChargingStateEnumType | undefined => {
   if (commandParams.chargingState != null) {
-    chargingState = commandParams.chargingState
-  } else if (eventType !== OCPP20TransactionEventEnumType.Ended) {
-    chargingState =
-      connectorStatus.transactionStarted === true
-        ? OCPP20ChargingStateEnumType.Charging
-        : OCPP20ChargingStateEnumType.EVConnected
+    return commandParams.chargingState
   }
-  if (chargingState !== undefined) {
-    transactionInfo.chargingState = chargingState
+  if (eventType === OCPP20TransactionEventEnumType.Ended) {
+    return undefined
   }
-  if (commandParams.stoppedReason !== undefined) {
-    transactionInfo.stoppedReason = commandParams.stoppedReason
-  }
-  if (commandParams.remoteStartId !== undefined) {
-    transactionInfo.remoteStartId = commandParams.remoteStartId
-  }
+  return connectorStatus.transactionStarted === true
+    ? OCPP20ChargingStateEnumType.Charging
+    : OCPP20ChargingStateEnumType.EVConnected
+}
 
-  const transactionEventRequest: OCPP20TransactionEventRequest = {
-    eventType,
-    seqNo: connectorStatus.transactionSeqNo,
-    timestamp: commandParams.timestamp ?? new Date(),
-    transactionInfo,
-    triggerReason,
-  }
-
-  if (evse !== undefined) {
-    transactionEventRequest.evse = evse
-  }
-
+const applyTransactionEventOptionalFields = (
+  transactionEventRequest: OCPP20TransactionEventRequest,
+  commandParams: OCPP20TransactionEventOptions,
+  connectorStatus: ConnectorStatus
+): void => {
   // E03.FR.01: Include idToken only once per transaction
   if (commandParams.idToken !== undefined && connectorStatus.transactionIdTokenSent !== true) {
     transactionEventRequest.idToken = commandParams.idToken
@@ -8434,10 +8469,66 @@ export function buildTransactionEvent (
   if (commandParams.customData !== undefined) {
     transactionEventRequest.customData = commandParams.customData
   }
+}
 
+/**
+ * @param chargingStation - Charging station instance
+ * @param commandParams - Transaction event request parameters
+ * @returns Built TransactionEventRequest
+ */
+export function buildTransactionEvent (
+  chargingStation: ChargingStation,
+  commandParams: OCPP20TransactionEventOptions
+): OCPP20TransactionEventRequest {
+  const eventType = commandParams.eventType
+  const defaultTriggerReason =
+    eventType === OCPP20TransactionEventEnumType.Ended
+      ? OCPP20TriggerReasonEnumType.RemoteStop
+      : OCPP20TriggerReasonEnumType.Authorized
+  const triggerReason = commandParams.triggerReason ?? defaultTriggerReason
+  assertTransactionEventIdentityConsistency(chargingStation, commandParams)
+  const { connectorId, connectorStatus, evseId } = resolveTransactionEventTarget(
+    chargingStation,
+    commandParams
+  )
+  const transactionId = resolveTransactionEventId(
+    chargingStation,
+    commandParams,
+    connectorStatus,
+    eventType
+  )
+  const seqNo = allocateTransactionEventSequenceNumber(chargingStation, connectorStatus, eventType)
+  const evse = buildTransactionEventEvse(connectorStatus, connectorId, evseId)
+  const transactionInfo: OCPP20TransactionType = {
+    transactionId: transactionId as UUIDv4,
+  }
+  const chargingState = resolveTransactionEventChargingState(
+    commandParams,
+    eventType,
+    connectorStatus
+  )
+  if (chargingState !== undefined) {
+    transactionInfo.chargingState = chargingState
+  }
+  if (commandParams.stoppedReason !== undefined) {
+    transactionInfo.stoppedReason = commandParams.stoppedReason
+  }
+  if (commandParams.remoteStartId !== undefined) {
+    transactionInfo.remoteStartId = commandParams.remoteStartId
+  }
+  const transactionEventRequest: OCPP20TransactionEventRequest = {
+    eventType,
+    seqNo,
+    timestamp: commandParams.timestamp ?? new Date(),
+    transactionInfo,
+    triggerReason,
+  }
+  if (evse !== undefined) {
+    transactionEventRequest.evse = evse
+  }
+  applyTransactionEventOptionalFields(transactionEventRequest, commandParams, connectorStatus)
   logger.debug(
     `${chargingStation.logPrefix()} ${moduleName}.buildTransactionEvent: Building ${OCPP20RequestCommand.TRANSACTION_EVENT} for trigger '${triggerReason}'`
   )
-
   return transactionEventRequest
 }
