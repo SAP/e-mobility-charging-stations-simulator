@@ -3028,7 +3028,7 @@ await describe('J01 - Autonomous clock-aligned MeterValues (#2011 Category 2F)',
         ) {
           await endedRequestBlocked
         }
-        return undefined
+        return {}
       })
 
       const stopPromise = OCPP20ServiceUtils.requestStopTransaction(mockStation, 1, 1)
