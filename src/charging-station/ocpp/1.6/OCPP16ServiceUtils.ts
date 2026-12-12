@@ -2098,8 +2098,9 @@ export class OCPP16ServiceUtils {
   }
 
   /**
-   * Handles a rejected terminal MeterValues request by retaining its cached payload or by
-   * releasing the rejected public-key delivery.
+   * Handles a rejected terminal MeterValues request by retaining its cached payload,
+   * transferring its public key to the StopTransaction fallback, or releasing the rejected
+   * public-key delivery.
    * @param context - Stop transaction delivery context
    * @param error - Terminal MeterValues rejection error
    * @param terminalMeterValuesDelivery - Terminal MeterValues delivery state
@@ -2560,8 +2561,8 @@ export class OCPP16ServiceUtils {
   }
 
   /**
-   * Awaits the terminal MeterValues request outcome and buffers the StopTransaction when the
-   * lifecycle aborts before settlement.
+   * Awaits the terminal MeterValues request outcome and, when the lifecycle aborts before
+   * settlement, buffers the terminal MeterValues and flags the StopTransaction for buffering.
    * @param context - Stop transaction delivery context
    * @param meterValuesRequest - Terminal MeterValues request promise
    * @param terminalMeterValuesDelivery - Terminal MeterValues delivery state
