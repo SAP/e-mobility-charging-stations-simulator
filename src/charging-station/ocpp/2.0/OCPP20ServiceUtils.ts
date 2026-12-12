@@ -1318,106 +1318,147 @@ const filterUnconvertibleDcStationSamples = (
   })
 }
 
+interface ClockAlignedMeterSampleEntry {
+  additive: boolean
+  sampledValue: OCPP20SampledValue
+}
+
+const buildClockAlignedSampleKey = (sample: OCPP20SampledValue, additive: boolean): string =>
+  JSON.stringify([
+    sample.measurand,
+    sample.context,
+    sample.location,
+    sample.phase,
+    canonicalizeCustomData(sample.customData),
+    ...(additive ? [] : [sample.unitOfMeasure?.unit, sample.unitOfMeasure?.multiplier]),
+  ])
+
+const buildClockAlignedSampleGroupKey = (sample: OCPP20SampledValue): string =>
+  JSON.stringify([
+    sample.measurand,
+    sample.context,
+    sample.location,
+    sample.unitOfMeasure?.unit,
+    sample.unitOfMeasure?.multiplier,
+    canonicalizeCustomData(sample.customData),
+  ])
+
+const collectClockAlignedMeterSamples = (
+  meterValue: OCPP20MeterValue
+): Map<string, ClockAlignedMeterSampleEntry> => {
+  const meterSamples = new Map<string, ClockAlignedMeterSampleEntry>()
+  for (const sampledValue of meterValue.sampledValue) {
+    const additiveUnitFamily = getMeterValueUnitFamily(
+      sampledValue.measurand,
+      sampledValue.unitOfMeasure?.unit
+    )
+    const normalizedSample =
+      additiveUnitFamily != null
+        ? normalizeClockAlignedAdditiveSample(sampledValue, additiveUnitFamily)
+        : sampledValue
+    meterSamples.set(buildClockAlignedSampleKey(normalizedSample, additiveUnitFamily != null), {
+      additive: additiveUnitFamily != null,
+      sampledValue: normalizedSample,
+    })
+  }
+  return meterSamples
+}
+
+const accumulateClockAlignedGroupPhases = (
+  groupKey: string,
+  groupSamples: ClockAlignedMeterSampleEntry[],
+  phaseOnlyGroups: Map<string, Map<string, OCPP20SampledValue>>
+): void => {
+  if (groupSamples.some(({ sampledValue }) => sampledValue.phase == null)) return
+  const meterPhases = new Map<string, OCPP20SampledValue>()
+  for (const { sampledValue } of groupSamples) {
+    const lineMatch =
+      sampledValue.phase == null ? null : /^L([123])(?:-N)?$/.exec(sampledValue.phase)
+    const line = lineMatch?.[1]
+    if (line != null && !meterPhases.has(line)) meterPhases.set(line, sampledValue)
+  }
+  const accumulatedPhases = phaseOnlyGroups.get(groupKey) ?? new Map<string, OCPP20SampledValue>()
+  for (const [line, sampledValue] of meterPhases) {
+    const existing = accumulatedPhases.get(line)
+    if (existing == null) {
+      accumulatedPhases.set(line, { ...sampledValue })
+    } else {
+      existing.value += sampledValue.value
+    }
+  }
+  phaseOnlyGroups.set(groupKey, accumulatedPhases)
+}
+
+const accumulateClockAlignedPhaseGroups = (
+  meterSamples: Map<string, ClockAlignedMeterSampleEntry>,
+  phaseOnlyGroups: Map<string, Map<string, OCPP20SampledValue>>
+): void => {
+  const meterGroups = Map.groupBy(
+    [...meterSamples.values()].filter(({ additive }) => additive),
+    ({ sampledValue }) => buildClockAlignedSampleGroupKey(sampledValue)
+  )
+  for (const [groupKey, groupSamples] of meterGroups) {
+    accumulateClockAlignedGroupPhases(groupKey, groupSamples, phaseOnlyGroups)
+  }
+}
+
+const mergeClockAlignedMeterSamples = (
+  meterSamples: Map<string, ClockAlignedMeterSampleEntry>,
+  samples: Map<string, OCPP20SampledValue>
+): void => {
+  for (const [key, { additive, sampledValue }] of meterSamples) {
+    const existing = samples.get(key)
+    if (existing != null && additive) {
+      existing.value += sampledValue.value
+      continue
+    }
+    if (existing == null) {
+      const aggregate = { ...sampledValue }
+      delete aggregate.signedMeterValue
+      samples.set(key, aggregate)
+    }
+  }
+}
+
+const addClockAlignedPhaseAggregate = (
+  byLine: Map<string, OCPP20SampledValue>,
+  numberOfPhases: number,
+  samples: Map<string, OCPP20SampledValue>
+): void => {
+  if (byLine.size < Math.max(1, numberOfPhases)) return
+  const values = [...byLine.values()]
+  const first = values[0]
+  const total = values.reduce((sum, sample) => sum + sample.value, 0)
+  const aggregate = {
+    ...first,
+    phase: undefined,
+    value: first.measurand?.startsWith('Current.') === true ? total / values.length : total,
+  }
+  delete aggregate.signedMeterValue
+  const key = buildClockAlignedSampleKey(aggregate, true)
+  const existing = samples.get(key)
+  if (existing == null) {
+    samples.set(key, aggregate)
+  } else {
+    existing.value += aggregate.value
+  }
+}
+
 const aggregateClockAlignedSamples = (
   meterValues: readonly OCPP20MeterValue[],
   numberOfPhases: number
 ): OCPP20SampledValue[] => {
   const samples = new Map<string, OCPP20SampledValue>()
   const phaseOnlyGroups = new Map<string, Map<string, OCPP20SampledValue>>()
-  const buildKey = (sample: OCPP20SampledValue, additive: boolean): string =>
-    JSON.stringify([
-      sample.measurand,
-      sample.context,
-      sample.location,
-      sample.phase,
-      canonicalizeCustomData(sample.customData),
-      ...(additive ? [] : [sample.unitOfMeasure?.unit, sample.unitOfMeasure?.multiplier]),
-    ])
-  const buildGroupKey = (sample: OCPP20SampledValue): string =>
-    JSON.stringify([
-      sample.measurand,
-      sample.context,
-      sample.location,
-      sample.unitOfMeasure?.unit,
-      sample.unitOfMeasure?.multiplier,
-      canonicalizeCustomData(sample.customData),
-    ])
 
   for (const meterValue of meterValues) {
-    const meterSamples = new Map<string, { additive: boolean; sampledValue: OCPP20SampledValue }>()
-    for (const sampledValue of meterValue.sampledValue) {
-      const additiveUnitFamily = getMeterValueUnitFamily(
-        sampledValue.measurand,
-        sampledValue.unitOfMeasure?.unit
-      )
-      const normalizedSample =
-        additiveUnitFamily != null
-          ? normalizeClockAlignedAdditiveSample(sampledValue, additiveUnitFamily)
-          : sampledValue
-      meterSamples.set(buildKey(normalizedSample, additiveUnitFamily != null), {
-        additive: additiveUnitFamily != null,
-        sampledValue: normalizedSample,
-      })
-    }
-
-    const meterGroups = Map.groupBy(
-      [...meterSamples.values()].filter(({ additive }) => additive),
-      ({ sampledValue }) => buildGroupKey(sampledValue)
-    )
-    for (const [groupKey, groupSamples] of meterGroups) {
-      if (groupSamples.some(({ sampledValue }) => sampledValue.phase == null)) continue
-      const meterPhases = new Map<string, OCPP20SampledValue>()
-      for (const { sampledValue } of groupSamples) {
-        const lineMatch =
-          sampledValue.phase == null ? null : /^L([123])(?:-N)?$/.exec(sampledValue.phase)
-        const line = lineMatch?.[1]
-        if (line != null && !meterPhases.has(line)) meterPhases.set(line, sampledValue)
-      }
-      const accumulatedPhases =
-        phaseOnlyGroups.get(groupKey) ?? new Map<string, OCPP20SampledValue>()
-      for (const [line, sampledValue] of meterPhases) {
-        const existing = accumulatedPhases.get(line)
-        if (existing == null) {
-          accumulatedPhases.set(line, { ...sampledValue })
-        } else {
-          existing.value += sampledValue.value
-        }
-      }
-      phaseOnlyGroups.set(groupKey, accumulatedPhases)
-    }
-
-    for (const [key, { additive, sampledValue }] of meterSamples) {
-      const existing = samples.get(key)
-      if (existing != null && additive) {
-        existing.value += sampledValue.value
-        continue
-      }
-      if (existing == null) {
-        const aggregate = { ...sampledValue }
-        delete aggregate.signedMeterValue
-        samples.set(key, aggregate)
-      }
-    }
+    const meterSamples = collectClockAlignedMeterSamples(meterValue)
+    accumulateClockAlignedPhaseGroups(meterSamples, phaseOnlyGroups)
+    mergeClockAlignedMeterSamples(meterSamples, samples)
   }
 
   for (const byLine of phaseOnlyGroups.values()) {
-    if (byLine.size < Math.max(1, numberOfPhases)) continue
-    const values = [...byLine.values()]
-    const first = values[0]
-    const total = values.reduce((sum, sample) => sum + sample.value, 0)
-    const aggregate = {
-      ...first,
-      phase: undefined,
-      value: first.measurand?.startsWith('Current.') === true ? total / values.length : total,
-    }
-    delete aggregate.signedMeterValue
-    const key = buildKey(aggregate, true)
-    const existing = samples.get(key)
-    if (existing == null) {
-      samples.set(key, aggregate)
-    } else {
-      existing.value += aggregate.value
-    }
+    addClockAlignedPhaseAggregate(byLine, numberOfPhases, samples)
   }
   return [...samples.values()]
 }
