@@ -6433,7 +6433,9 @@ export class OCPP20ServiceUtils {
       !state.evseInTransaction &&
       state.usesEvseMeterTemplate &&
       state.idleMeterConnectorId != null
-    ) { return }
+    ) {
+      return
+    }
     // A transaction whose Ended delivery is in flight already reports as
     // an idle meter point; it must not emit another Updated event.
     // Only accepted Started transactions get TransactionEvent(Updated).
