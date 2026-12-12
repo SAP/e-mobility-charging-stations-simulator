@@ -1479,12 +1479,12 @@ const aggregateClockAlignedSamples = (
 }
 
 interface BuiltTransactionEventRetryContext {
-  attempt: number
-  deliveryIsCurrent?: () => boolean
-  lifecycleAbortSignal?: AbortSignal
-  maximumAttempts: number
-  retryIntervalMs: number
-  retryTally: BuiltTransactionEventRetryTally
+  readonly attempt: number
+  readonly deliveryIsCurrent?: () => boolean
+  readonly lifecycleAbortSignal?: AbortSignal
+  readonly maximumAttempts: number
+  readonly retryIntervalMs: number
+  readonly retryTally: BuiltTransactionEventRetryTally
 }
 
 interface BuiltTransactionEventRetryTally {
