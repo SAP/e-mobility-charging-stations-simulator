@@ -2537,6 +2537,15 @@ const VARIABLE_REGISTRY_LOOKUP_CI: Record<string, VariableMetadata> = Object.val
 }, {})
 
 /**
+ * Outcome of a variable value validation: `ok` plus optional failure `info` and `reason`.
+ */
+interface VariableValidationResult {
+  info?: string
+  ok: boolean
+  reason?: ReasonCodeEnumType
+}
+
+/**
  * Apply optional metadata post-processing to a resolved variable value.
  * @param chargingStation - Charging station context.
  * @param variableMetadata - Variable metadata entry.
@@ -2659,214 +2668,130 @@ export function resolveValue (
 export function validateValue (
   variableMetadata: VariableMetadata,
   rawValue: string
-): { info?: string; ok: boolean; reason?: ReasonCodeEnumType } {
+): VariableValidationResult {
   if (variableMetadata.maxLength != null && rawValue.length > variableMetadata.maxLength) {
-    return {
-      info: 'Value exceeds maximum length (' + variableMetadata.maxLength.toString() + ')',
-      ok: false,
-      reason: ReasonCodeEnumType.InvalidValue,
-    }
+    return invalidValueResult(
+      `Value exceeds maximum length (${variableMetadata.maxLength.toString()})`,
+      ReasonCodeEnumType.InvalidValue
+    )
   }
+  const dataTypeResult = validateDataType(rawValue, variableMetadata)
+  if (dataTypeResult) {
+    return dataTypeResult
+  }
+  const enumerationResult = validateEnumerationMembership(rawValue, variableMetadata)
+  if (enumerationResult) {
+    return enumerationResult
+  }
+  return { ok: true }
+}
+
+/**
+ * Build a failed validation result.
+ * @param info - Failure description.
+ * @param reason - OCPP reason code.
+ * @returns Failed validation result.
+ */
+function invalidValueResult (info: string, reason: ReasonCodeEnumType): VariableValidationResult {
+  return { info, ok: false, reason }
+}
+
+/**
+ * Validate a boolean value literal.
+ * @param rawValue - Raw value string to validate.
+ * @returns Failure result, or `undefined` when valid.
+ */
+function validateBooleanValue (rawValue: string): undefined | VariableValidationResult {
+  const normalizedValue = rawValue.toLowerCase()
+  if (normalizedValue !== 'true' && normalizedValue !== 'false') {
+    return invalidValueResult('Boolean must be "true" or "false"', ReasonCodeEnumType.InvalidValue)
+  }
+  return undefined
+}
+
+/**
+ * Validate value against the datatype specific constraints.
+ * @param rawValue - Raw value string to validate.
+ * @param variableMetadata - Variable metadata entry.
+ * @returns Failure result, or `undefined` when valid.
+ */
+function validateDataType (
+  rawValue: string,
+  variableMetadata: VariableMetadata
+): undefined | VariableValidationResult {
   switch (variableMetadata.dataType) {
-    case DataEnumType.boolean: {
-      const normalizedValue = rawValue.toLowerCase()
-      if (normalizedValue !== 'true' && normalizedValue !== 'false') {
-        return {
-          info: 'Boolean must be "true" or "false"',
-          ok: false,
-          reason: ReasonCodeEnumType.InvalidValue,
-        }
-      }
-      break
-    }
-    case DataEnumType.dateTime: {
-      if (Number.isNaN(Date.parse(rawValue))) {
-        return {
-          info: 'Invalid dateTime format',
-          ok: false,
-          reason: ReasonCodeEnumType.InvalidValue,
-        }
-      }
-      break
-    }
-    case DataEnumType.decimal: {
-      if (!DECIMAL_PATTERN.test(rawValue)) {
-        return {
-          info: 'Invalid decimal format',
-          ok: false,
-          reason: ReasonCodeEnumType.InvalidValue,
-        }
-      }
-      const num = convertToFloat(rawValue)
-      if (variableMetadata.positive && num <= 0) {
-        return {
-          info: 'Positive decimal > 0 required',
-          ok: false,
-          reason: ReasonCodeEnumType.ValuePositiveOnly,
-        }
-      }
-      if (!variableMetadata.positive && !variableMetadata.allowZero && num === 0) {
-        return {
-          info: 'Zero value not allowed',
-          ok: false,
-          reason: ReasonCodeEnumType.ValueZeroNotAllowed,
-        }
-      }
-      if (variableMetadata.min != null && num < variableMetadata.min) {
-        return {
-          info: 'Decimal value below minimum (' + variableMetadata.min.toString() + ')',
-          ok: false,
-          reason: ReasonCodeEnumType.ValueTooLow,
-        }
-      }
-      if (variableMetadata.max != null && num > variableMetadata.max) {
-        return {
-          info: 'Decimal value above maximum (' + variableMetadata.max.toString() + ')',
-          ok: false,
-          reason: ReasonCodeEnumType.ValueTooHigh,
-        }
-      }
-      break
-    }
-    case DataEnumType.integer: {
-      if (variableMetadata.allowZero && !variableMetadata.positive) {
-        if (DECIMAL_ONLY_PATTERN.test(rawValue)) {
-          return {
-            info: 'Integer >= 0 required',
-            ok: false,
-            reason: ReasonCodeEnumType.ValueZeroNotAllowed,
-          }
-        }
-      }
-      if (!SIGNED_INTEGER_PATTERN.test(rawValue)) {
-        if (DECIMAL_ONLY_PATTERN.test(rawValue)) {
-          return {
-            info: variableMetadata.positive
-              ? 'Positive integer > 0 required (no decimals)'
-              : 'Integer must not be decimal',
-            ok: false,
-            reason:
-              variableMetadata.allowZero && !variableMetadata.positive
-                ? ReasonCodeEnumType.ValueZeroNotAllowed
-                : ReasonCodeEnumType.InvalidValue,
-          }
-        }
-        return {
-          info: 'Non-empty digits only string required',
-          ok: false,
-          reason: ReasonCodeEnumType.InvalidValue,
-        }
-      }
-      const num = convertToInt(rawValue)
-      if (variableMetadata.allowZero && !variableMetadata.positive && num < 0) {
-        return {
-          info: 'Integer >= 0 required',
-          ok: false,
-          reason: ReasonCodeEnumType.ValueZeroNotAllowed,
-        }
-      }
-      if (variableMetadata.positive && num <= 0) {
-        return {
-          info: 'Positive integer > 0 required',
-          ok: false,
-          reason: ReasonCodeEnumType.ValuePositiveOnly,
-        }
-      }
-      if (variableMetadata.min != null && num < variableMetadata.min) {
-        return {
-          info: 'Integer value below minimum (' + variableMetadata.min.toString() + ')',
-          ok: false,
-          reason: ReasonCodeEnumType.ValueTooLow,
-        }
-      }
-      if (variableMetadata.max != null && num > variableMetadata.max) {
-        return {
-          info: 'Integer value above maximum (' + variableMetadata.max.toString() + ')',
-          ok: false,
-          reason: ReasonCodeEnumType.ValueTooHigh,
-        }
-      }
-      if (!variableMetadata.positive && !variableMetadata.allowZero && num === 0) {
-        return {
-          info: 'Zero value not allowed',
-          ok: false,
-          reason: ReasonCodeEnumType.ValueZeroNotAllowed,
-        }
-      }
-      break
-    }
+    case DataEnumType.boolean:
+      return validateBooleanValue(rawValue)
+    case DataEnumType.dateTime:
+      return validateDateTimeValue(rawValue)
+    case DataEnumType.decimal:
+      return validateDecimalValue(rawValue, variableMetadata)
+    case DataEnumType.integer:
+      return validateIntegerValue(rawValue, variableMetadata)
     case DataEnumType.MemberList:
-    case DataEnumType.SequenceList: {
-      if (isEmpty(rawValue)) {
-        return { info: 'List cannot be empty', ok: false, reason: ReasonCodeEnumType.InvalidValue }
-      }
-      if (rawValue.startsWith(',') || rawValue.endsWith(',')) {
-        return {
-          info: 'No leading/trailing comma',
-          ok: false,
-          reason: ReasonCodeEnumType.InvalidValue,
-        }
-      }
-      const tokens = rawValue.split(',').map(t => t.trim())
-      if (tokens.some(t => isEmpty(t))) {
-        return { info: 'Empty list member', ok: false, reason: ReasonCodeEnumType.InvalidValue }
-      }
-      const seen = new Set<string>()
-      for (const t of tokens) {
-        if (seen.has(t)) {
-          return {
-            info: 'Duplicate list member',
-            ok: false,
-            reason: ReasonCodeEnumType.InvalidValue,
-          }
-        }
-        seen.add(t)
-      }
-      if (variableMetadata.enumeration?.length) {
-        for (const t of tokens) {
-          if (!variableMetadata.enumeration.includes(t)) {
-            return {
-              info: 'Member not in enumeration',
-              ok: false,
-              reason: ReasonCodeEnumType.InvalidValue,
-            }
-          }
-        }
-      }
-      break
-    }
-    case DataEnumType.string: {
-      if (variableMetadata.urlSchemes?.length) {
-        const schemeValidation = validateUrlScheme(rawValue, variableMetadata.urlSchemes)
-        if (!schemeValidation.ok) {
-          return schemeValidation
-        }
-      } else if (variableMetadata.isUrl) {
-        const generic = validateGenericUrl(rawValue)
-        if (!generic.ok) {
-          return generic
-        }
-      }
-      break
-    }
+    case DataEnumType.SequenceList:
+      return validateListValue(rawValue, variableMetadata)
+    case DataEnumType.string:
+      return validateStringValue(rawValue, variableMetadata)
     default:
-      break
+      return undefined
   }
-  // Centralized enumeration membership for scalar (non-list) types including string.
+}
+
+/**
+ * Validate a dateTime value.
+ * @param rawValue - Raw value string to validate.
+ * @returns Failure result, or `undefined` when valid.
+ */
+function validateDateTimeValue (rawValue: string): undefined | VariableValidationResult {
+  if (Number.isNaN(Date.parse(rawValue))) {
+    return invalidValueResult('Invalid dateTime format', ReasonCodeEnumType.InvalidValue)
+  }
+  return undefined
+}
+
+/**
+ * Validate a decimal value: format, sign and bounds.
+ * @param rawValue - Raw value string to validate.
+ * @param variableMetadata - Variable metadata entry.
+ * @returns Failure result, or `undefined` when valid.
+ */
+function validateDecimalValue (
+  rawValue: string,
+  variableMetadata: VariableMetadata
+): undefined | VariableValidationResult {
+  if (!DECIMAL_PATTERN.test(rawValue)) {
+    return invalidValueResult('Invalid decimal format', ReasonCodeEnumType.InvalidValue)
+  }
+  const num = convertToFloat(rawValue)
+  if (variableMetadata.positive && num <= 0) {
+    return invalidValueResult('Positive decimal > 0 required', ReasonCodeEnumType.ValuePositiveOnly)
+  }
+  if (!variableMetadata.positive && !variableMetadata.allowZero && num === 0) {
+    return invalidValueResult('Zero value not allowed', ReasonCodeEnumType.ValueZeroNotAllowed)
+  }
+  return validateNumericBounds(num, variableMetadata, 'Decimal')
+}
+
+/**
+ * Validate centralized enumeration membership for scalar (non-list) types including string.
+ * @param rawValue - Raw value string to validate.
+ * @param variableMetadata - Variable metadata entry.
+ * @returns Failure result, or `undefined` when valid.
+ */
+function validateEnumerationMembership (
+  rawValue: string,
+  variableMetadata: VariableMetadata
+): undefined | VariableValidationResult {
   if (
     variableMetadata.enumeration?.length &&
     variableMetadata.dataType !== DataEnumType.MemberList &&
-    variableMetadata.dataType !== DataEnumType.SequenceList
+    variableMetadata.dataType !== DataEnumType.SequenceList &&
+    !variableMetadata.enumeration.includes(rawValue)
   ) {
-    if (!variableMetadata.enumeration.includes(rawValue)) {
-      return {
-        info: 'Value not in enumeration',
-        ok: false,
-        reason: ReasonCodeEnumType.InvalidValue,
-      }
-    }
+    return invalidValueResult('Value not in enumeration', ReasonCodeEnumType.InvalidValue)
   }
-  return { ok: true }
+  return undefined
 }
 
 /**
@@ -2883,6 +2808,189 @@ function validateGenericUrl (value: string): {
     return { info: 'Invalid URL format', ok: false, reason: ReasonCodeEnumType.InvalidURL }
   }
   return { ok: true }
+}
+
+/**
+ * Validate integer textual format (digits, decimals and zero policy).
+ * @param rawValue - Raw value string to validate.
+ * @param variableMetadata - Variable metadata entry.
+ * @returns Failure result, or `undefined` when valid.
+ */
+function validateIntegerFormat (
+  rawValue: string,
+  variableMetadata: VariableMetadata
+): undefined | VariableValidationResult {
+  if (
+    variableMetadata.allowZero &&
+    !variableMetadata.positive &&
+    DECIMAL_ONLY_PATTERN.test(rawValue)
+  ) {
+    return invalidValueResult('Integer >= 0 required', ReasonCodeEnumType.ValueZeroNotAllowed)
+  }
+  if (!SIGNED_INTEGER_PATTERN.test(rawValue)) {
+    if (DECIMAL_ONLY_PATTERN.test(rawValue)) {
+      return {
+        info: variableMetadata.positive
+          ? 'Positive integer > 0 required (no decimals)'
+          : 'Integer must not be decimal',
+        ok: false,
+        reason:
+          variableMetadata.allowZero && !variableMetadata.positive
+            ? ReasonCodeEnumType.ValueZeroNotAllowed
+            : ReasonCodeEnumType.InvalidValue,
+      }
+    }
+    return invalidValueResult(
+      'Non-empty digits only string required',
+      ReasonCodeEnumType.InvalidValue
+    )
+  }
+  return undefined
+}
+
+/**
+ * Validate integer numeric bounds (sign policy and min/max).
+ * @param num - Converted integer value.
+ * @param variableMetadata - Variable metadata entry.
+ * @returns Failure result, or `undefined` when valid.
+ */
+function validateIntegerRange (
+  num: number,
+  variableMetadata: VariableMetadata
+): undefined | VariableValidationResult {
+  if (variableMetadata.allowZero && !variableMetadata.positive && num < 0) {
+    return invalidValueResult('Integer >= 0 required', ReasonCodeEnumType.ValueZeroNotAllowed)
+  }
+  if (variableMetadata.positive && num <= 0) {
+    return invalidValueResult('Positive integer > 0 required', ReasonCodeEnumType.ValuePositiveOnly)
+  }
+  const boundsResult = validateNumericBounds(num, variableMetadata, 'Integer')
+  if (boundsResult) {
+    return boundsResult
+  }
+  if (!variableMetadata.positive && !variableMetadata.allowZero && num === 0) {
+    return invalidValueResult('Zero value not allowed', ReasonCodeEnumType.ValueZeroNotAllowed)
+  }
+  return undefined
+}
+
+/**
+ * Validate an integer value: format then numeric bounds.
+ * @param rawValue - Raw value string to validate.
+ * @param variableMetadata - Variable metadata entry.
+ * @returns Failure result, or `undefined` when valid.
+ */
+function validateIntegerValue (
+  rawValue: string,
+  variableMetadata: VariableMetadata
+): undefined | VariableValidationResult {
+  const formatResult = validateIntegerFormat(rawValue, variableMetadata)
+  if (formatResult) {
+    return formatResult
+  }
+  return validateIntegerRange(convertToInt(rawValue), variableMetadata)
+}
+
+/**
+ * Validate list members against the enumeration.
+ * @param tokens - Trimmed list member tokens.
+ * @param enumeration - Allowed enumeration values.
+ * @returns Failure result, or `undefined` when valid.
+ */
+function validateListEnumeration (
+  tokens: string[],
+  enumeration: string[]
+): undefined | VariableValidationResult {
+  for (const t of tokens) {
+    if (!enumeration.includes(t)) {
+      return invalidValueResult('Member not in enumeration', ReasonCodeEnumType.InvalidValue)
+    }
+  }
+  return undefined
+}
+
+/**
+ * Validate a list value: non-empty, comma placement, members and enumeration.
+ * @param rawValue - Raw value string to validate.
+ * @param variableMetadata - Variable metadata entry.
+ * @returns Failure result, or `undefined` when valid.
+ */
+function validateListValue (
+  rawValue: string,
+  variableMetadata: VariableMetadata
+): undefined | VariableValidationResult {
+  if (isEmpty(rawValue)) {
+    return invalidValueResult('List cannot be empty', ReasonCodeEnumType.InvalidValue)
+  }
+  if (rawValue.startsWith(',') || rawValue.endsWith(',')) {
+    return invalidValueResult('No leading/trailing comma', ReasonCodeEnumType.InvalidValue)
+  }
+  const tokens = rawValue.split(',').map(t => t.trim())
+  if (tokens.some(t => isEmpty(t))) {
+    return invalidValueResult('Empty list member', ReasonCodeEnumType.InvalidValue)
+  }
+  const seen = new Set<string>()
+  for (const t of tokens) {
+    if (seen.has(t)) {
+      return invalidValueResult('Duplicate list member', ReasonCodeEnumType.InvalidValue)
+    }
+    seen.add(t)
+  }
+  if (variableMetadata.enumeration?.length) {
+    return validateListEnumeration(tokens, variableMetadata.enumeration)
+  }
+  return undefined
+}
+
+/**
+ * Validate numeric min/max bounds.
+ * @param num - Converted numeric value.
+ * @param variableMetadata - Variable metadata entry.
+ * @param label - Datatype label used in failure messages.
+ * @returns Failure result, or `undefined` when valid.
+ */
+function validateNumericBounds (
+  num: number,
+  variableMetadata: VariableMetadata,
+  label: string
+): undefined | VariableValidationResult {
+  if (variableMetadata.min != null && num < variableMetadata.min) {
+    return invalidValueResult(
+      `${label} value below minimum (${variableMetadata.min.toString()})`,
+      ReasonCodeEnumType.ValueTooLow
+    )
+  }
+  if (variableMetadata.max != null && num > variableMetadata.max) {
+    return invalidValueResult(
+      `${label} value above maximum (${variableMetadata.max.toString()})`,
+      ReasonCodeEnumType.ValueTooHigh
+    )
+  }
+  return undefined
+}
+
+/**
+ * Validate a string value: URL scheme constraints when configured.
+ * @param rawValue - Raw value string to validate.
+ * @param variableMetadata - Variable metadata entry.
+ * @returns Failure result, or `undefined` when valid.
+ */
+function validateStringValue (
+  rawValue: string,
+  variableMetadata: VariableMetadata
+): undefined | VariableValidationResult {
+  if (variableMetadata.urlSchemes?.length) {
+    const schemeValidation = validateUrlScheme(rawValue, variableMetadata.urlSchemes)
+    if (!schemeValidation.ok) {
+      return schemeValidation
+    }
+  } else if (variableMetadata.isUrl) {
+    const generic = validateGenericUrl(rawValue)
+    if (!generic.ok) {
+      return generic
+    }
+  }
+  return undefined
 }
 
 /**
