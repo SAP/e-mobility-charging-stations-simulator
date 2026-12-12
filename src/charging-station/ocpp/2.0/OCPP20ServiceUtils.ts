@@ -1174,6 +1174,33 @@ const refreshCollectedEndedMeterValuesAccounting = (
   return accounting
 }
 
+const updateRetentionForSample = (
+  retention: CollectedEndedMeterValueRetention,
+  meterValueIndex: number,
+  sampledValue: OCPP20SampledValue
+): void => {
+  if (sampledValue.signedMeterValue != null) {
+    retention.firstSignedIndex ??= meterValueIndex
+    retention.latestSignedIndex = meterValueIndex
+    if (
+      retention.publicKeyIndex == null &&
+      isNotEmptyString(getRawSignedMeterValuePublicKey(sampledValue))
+    ) {
+      retention.publicKeyIndex = meterValueIndex
+    }
+  }
+  if (!isClockAlignedIntervalSample(sampledValue) || !Number.isFinite(sampledValue.value)) {
+    return
+  }
+  const identity = clockAlignedSampleIdentity({ ...sampledValue, signedMeterValue: undefined })
+  const total = retention.intervalTotals.get(identity)
+  if (total == null) {
+    retention.intervalTotals.set(identity, { sample: sampledValue, total: sampledValue.value })
+  } else {
+    total.total += sampledValue.value
+  }
+}
+
 const collectEndedMeterValueRetention = (
   meterValues: OCPP20MeterValue[]
 ): CollectedEndedMeterValueRetention => {
@@ -1182,26 +1209,7 @@ const collectEndedMeterValueRetention = (
   }
   for (const [meterValueIndex, collectedMeterValue] of meterValues.entries()) {
     for (const sampledValue of collectedMeterValue.sampledValue) {
-      if (sampledValue.signedMeterValue != null) {
-        retention.firstSignedIndex ??= meterValueIndex
-        retention.latestSignedIndex = meterValueIndex
-        if (
-          retention.publicKeyIndex == null &&
-          isNotEmptyString(getRawSignedMeterValuePublicKey(sampledValue))
-        ) {
-          retention.publicKeyIndex = meterValueIndex
-        }
-      }
-      if (!isClockAlignedIntervalSample(sampledValue) || !Number.isFinite(sampledValue.value)) {
-        continue
-      }
-      const identity = clockAlignedSampleIdentity({ ...sampledValue, signedMeterValue: undefined })
-      const total = retention.intervalTotals.get(identity)
-      if (total == null) {
-        retention.intervalTotals.set(identity, { sample: sampledValue, total: sampledValue.value })
-      } else {
-        total.total += sampledValue.value
-      }
+      updateRetentionForSample(retention, meterValueIndex, sampledValue)
     }
   }
   return retention
