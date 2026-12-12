@@ -198,6 +198,43 @@ const parseStopTransactionTimestamp = (timestamp: string): Date | undefined => {
   return hasOcppTimestampYear(normalizedTimestamp) ? normalizedTimestamp : undefined
 }
 
+type ClearTransactionEndingHandler = (restorePeriodicMeterValues?: boolean) => void
+
+interface RequestDeliveryState {
+  buffered: boolean
+  callError: boolean
+  responseReceived: boolean
+  sent: boolean
+  transportErrorAmbiguous: boolean
+}
+
+interface StopTransactionDeliveryContext {
+  bufferStopTransactionWithoutSending: boolean
+  chargingStation: ChargingStation
+  connectorId: number
+  connectorStatus: ConnectorStatus
+  deferredPredecessorRejection: boolean
+  lifecycleAbortSignal: AbortSignal
+  publicKeyDeliveryToken: PublicKeyDeliveryToken | undefined
+  rawTransactionId: number | string
+  requestOverrides: Partial<StopTransactionRequest>
+  requestParams: RequestParams | undefined
+  stopDeliveryState: RequestDeliveryState
+  stopRequestStarted: boolean
+  stopTransactionFallbackSnapshot: Readonly<StopTransactionRequest> | undefined
+  stopTransactionHasPublicKey: boolean
+  stopTransactionIntervalRestored: boolean
+  stopTransactionIntervalState: TransactionIntervalState | undefined
+  stopTransactionRequestSettled: boolean
+  stopTransactionSnapshot: Readonly<StopTransactionRequest> | undefined
+  strictEndMeterValueIsSolePublicKeyCarrier: boolean
+  terminalMeterValuesDeliveryStarted: boolean
+  terminalMeterValuesHasPublicKey: boolean
+  terminalMeterValuesRequest: MeterValuesRequest | undefined
+  terminalRejectionTransferred: boolean
+  validatedStopReason: OCPP16StopTransactionReason | undefined
+}
+
 interface StopTransactionEndMeterValueContext {
   chargingStation: ChargingStation
   connectorId: number
@@ -242,6 +279,17 @@ interface StopTransactionTransactionDataContext {
 interface StopTransactionTransactionDataResult {
   intervalState?: TransactionIntervalState
   transactionData: OCPP16MeterValue[] | undefined
+}
+
+interface TerminalMeterValuesDelivery {
+  deliveryState: RequestDeliveryState
+  lifecycleAbortPromise: Promise<'aborted'>
+  replayState: TerminalMeterValuesReplayState
+}
+
+interface TerminalMeterValuesReplayState {
+  error: OCPPError | undefined
+  promise: Promise<undefined>
 }
 
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class
@@ -1389,22 +1437,38 @@ export class OCPP16ServiceUtils {
     connectorStatus.transactionEnding = true
     OCPP16ServiceUtils.stopUpdatedMeterValues(chargingStation, connectorId)
 
-    let publicKeyDeliveryToken: PublicKeyDeliveryToken | undefined
-    let terminalMeterValuesHasPublicKey = false
-    let terminalMeterValuesRequest: MeterValuesRequest | undefined
-    let terminalMeterValuesDeliveryStarted = false
-    let stopTransactionHasPublicKey = false
-    let stopTransactionSnapshot: Readonly<StopTransactionRequest> | undefined
-    let stopTransactionFallbackSnapshot: Readonly<StopTransactionRequest> | undefined
-    let bufferStopTransactionWithoutSending = false
-    const stopDeliveryState = {
-      buffered: false,
-      callError: false,
-      responseReceived: false,
-      sent: false,
-      transportErrorAmbiguous: false,
+    const context: StopTransactionDeliveryContext = {
+      bufferStopTransactionWithoutSending: false,
+      chargingStation,
+      connectorId,
+      connectorStatus,
+      deferredPredecessorRejection: false,
+      lifecycleAbortSignal,
+      publicKeyDeliveryToken: undefined,
+      rawTransactionId,
+      requestOverrides,
+      requestParams,
+      stopDeliveryState: {
+        buffered: false,
+        callError: false,
+        responseReceived: false,
+        sent: false,
+        transportErrorAmbiguous: false,
+      },
+      stopRequestStarted: false,
+      stopTransactionFallbackSnapshot: undefined,
+      stopTransactionHasPublicKey: false,
+      stopTransactionIntervalRestored: false,
+      stopTransactionIntervalState: undefined,
+      stopTransactionRequestSettled: false,
+      stopTransactionSnapshot: undefined,
+      strictEndMeterValueIsSolePublicKeyCarrier: false,
+      terminalMeterValuesDeliveryStarted: false,
+      terminalMeterValuesHasPublicKey: false,
+      terminalMeterValuesRequest: undefined,
+      terminalRejectionTransferred: false,
+      validatedStopReason,
     }
-    let stopTransactionRequestSettled = false
     const clearTransactionEnding = (restorePeriodicMeterValues = false): void => {
       if (!transactionEndingOwned) return
       if (connectorStatus.transactionId === rawTransactionId) {
@@ -1426,251 +1490,21 @@ export class OCPP16ServiceUtils {
       transactionEndingOwned = false
     }
 
-    const stopTransactionCarriesPublicKey = (): boolean => stopTransactionHasPublicKey
     const stopTransactionPromise = (async (): Promise<StopTransactionResponse> => {
-      let stopTransactionIntervalState:
-        ReturnType<typeof captureTransactionIntervalState> | undefined
-      let stopTransactionIntervalRestored = false
-      const restoreStopTransactionInterval = (): void => {
-        if (stopTransactionIntervalRestored || stopTransactionIntervalState == null) return
-        stopTransactionIntervalRestored = true
-        restoreTransactionIntervalState(stopTransactionIntervalState, connectorStatus, 'default')
-      }
       try {
         const meterValueDependencies = await TransactionMeterValueDeliveryBarrier.wait(
           connectorStatus,
           rawTransactionId
         )
-        bufferStopTransactionWithoutSending = isNotEmptyArray(meterValueDependencies)
+        context.bufferStopTransactionWithoutSending = isNotEmptyArray(meterValueDependencies)
         const timestamp = new Date(normalizedTimestamp ?? new Date())
-        const transactionId = convertToInt(rawTransactionId)
-        let strictEndMeterValueIsSolePublicKeyCarrier = false
-        const materializeStopTransaction = (): void => {
-          stopTransactionIntervalState = undefined
-          stopTransactionIntervalRestored = false
-          const finalEnergy =
-            chargingStation.getEnergyActiveImportRegisterByTransactionId(rawTransactionId)
-          const meterStop = Math.round(finalEnergy)
-          const idTag = requestOverrides.idTag ?? connectorStatus.transactionIdTag
-          const transactionDataEnabled =
-            chargingStation.stationInfo?.transactionDataMeterValues === true
-          const signingForcesTransactionData = OCPP16ServiceUtils.isSigningEnabled(chargingStation)
-          const strictEndMeterValueEnabled =
-            chargingStation.stationInfo?.beginEndMeterValues === true &&
-            chargingStation.stationInfo.ocppStrictCompliance === true &&
-            chargingStation.stationInfo.outOfOrderEndMeterValues === false
-          const hasTransactionDataOverride = Object.hasOwn(requestOverrides, 'transactionData')
-          const snapshotOverrides = clone(requestOverrides)
-          let transactionData = snapshotOverrides.transactionData
-          const transactionEndMeterValue = OCPP16ServiceUtils.buildStopTransactionEndMeterValue({
-            chargingStation,
-            connectorId,
-            hasTransactionDataOverride,
-            meterStop,
-            signingForcesTransactionData,
-            strictEndMeterValueEnabled,
-            timestamp,
-            transactionDataEnabled,
-          })
-          const stopTransactionTransactionData =
-            OCPP16ServiceUtils.buildStopTransactionTransactionData({
-              chargingStation,
-              connectorId,
-              connectorStatus,
-              hasTransactionDataOverride,
-              meterStop,
-              rawTransactionId,
-              signingForcesTransactionData,
-              transactionData,
-              transactionDataEnabled,
-              transactionEndMeterValue,
-            })
-          transactionData = stopTransactionTransactionData.transactionData
-          stopTransactionIntervalState = stopTransactionTransactionData.intervalState
-          const publicKeyState = OCPP16ServiceUtils.resolveStopTransactionPublicKeyState({
-            chargingStation,
-            hasTransactionDataOverride,
-            strictEndMeterValueEnabled,
-            transactionData,
-            transactionEndMeterValue,
-          })
-          const { oncePerTransactionPublicKey, transactionDataWithPublicKey } = publicKeyState
-          transactionData = publicKeyState.transactionData
-          terminalMeterValuesHasPublicKey = publicKeyState.terminalMeterValuesHasPublicKey
-          stopTransactionHasPublicKey = publicKeyState.stopTransactionHasPublicKey
-          strictEndMeterValueIsSolePublicKeyCarrier =
-            publicKeyState.strictEndMeterValueIsSolePublicKeyCarrier
-
-          stopTransactionSnapshot = Object.freeze({
-            ...snapshotOverrides,
-            idTag,
-            meterStop,
-            timestamp,
-            transactionData,
-            transactionId,
-            ...(validatedStopReason != null && { reason: validatedStopReason }),
-          })
-          if (
-            strictEndMeterValueIsSolePublicKeyCarrier &&
-            Array.isArray(transactionDataWithPublicKey) &&
-            transactionDataWithPublicKey.some(meterValue =>
-              OCPP16ServiceUtils.meterValueHasPublicKey(meterValue)
-            )
-          ) {
-            stopTransactionFallbackSnapshot = Object.freeze({
-              ...stopTransactionSnapshot,
-              transactionData: transactionDataWithPublicKey,
-            })
-          }
-          if (!strictEndMeterValueIsSolePublicKeyCarrier) {
-            publicKeyDeliveryToken = claimPublicKeyDelivery(
-              connectorStatus,
-              rawTransactionId,
-              stopTransactionSnapshot,
-              oncePerTransactionPublicKey && stopTransactionHasPublicKey
-            )
-          }
-          if (strictEndMeterValueEnabled && transactionEndMeterValue != null) {
-            terminalMeterValuesRequest = {
-              connectorId,
-              meterValue: [transactionEndMeterValue],
-              transactionId,
-            }
-            if (oncePerTransactionPublicKey && terminalMeterValuesHasPublicKey) {
-              publicKeyDeliveryToken = claimPublicKeyDelivery(
-                connectorStatus,
-                rawTransactionId,
-                terminalMeterValuesRequest,
-                true
-              )
-            }
-          }
-          if (chargingStation.stationInfo?.ocppStrictCompliance !== false) {
-            chargingStation.ocppRequestService.validateRequestPayload(
-              chargingStation,
-              RequestCommand.STOP_TRANSACTION,
-              stopTransactionSnapshot
-            )
-          }
-        }
-        materializeStopTransaction()
-        let stopRequestStarted = false
-        let deferredPredecessorRejection = false
-        const reconcileStopTransaction = (): boolean => {
-          const previousSnapshot = stopTransactionSnapshot
-          const previousPublicKeyDeliveryToken = publicKeyDeliveryToken
-          const previousPublicKeySentInTransaction =
-            connectorStatus.publicKeySentInTransaction === true
-          const previousTerminalMeterValuesRequest = terminalMeterValuesRequest
-          const previousFallbackSnapshot = stopTransactionFallbackSnapshot
-          const previousStopTransactionHasPublicKey = stopTransactionHasPublicKey
-          const previousTerminalMeterValuesHasPublicKey = terminalMeterValuesHasPublicKey
-          const previousStrictEndMeterValueIsSolePublicKeyCarrier =
-            strictEndMeterValueIsSolePublicKeyCarrier
-          const previousStopTransactionIntervalState = stopTransactionIntervalState
-          const previousStopTransactionIntervalRestored = stopTransactionIntervalRestored
-          const previousIntervalBaselines =
-            connectorStatus.transactionEnergyActiveImportIntervalBaselines == null
-              ? undefined
-              : { ...connectorStatus.transactionEnergyActiveImportIntervalBaselines }
-          const previousIntervalCarry =
-            connectorStatus.transactionEnergyActiveImportIntervalCarry == null
-              ? undefined
-              : { ...connectorStatus.transactionEnergyActiveImportIntervalCarry }
-          restoreStopTransactionInterval()
-          releasePublicKeyDelivery(publicKeyDeliveryToken)
-          publicKeyDeliveryToken = undefined
-          terminalMeterValuesRequest = undefined
-          stopTransactionFallbackSnapshot = undefined
-          materializeStopTransaction()
-          if (
-            stopDeliveryState.buffered &&
-            previousSnapshot != null &&
-            stopTransactionSnapshot != null &&
-            !chargingStation.replaceBufferedRequestPayload(
-              RequestCommand.STOP_TRANSACTION,
-              previousSnapshot,
-              stopTransactionSnapshot
-            )
-          ) {
-            // Replay already owns the previous frame; keep local delivery state aligned with it.
-            releasePublicKeyDelivery(publicKeyDeliveryToken)
-            publicKeyDeliveryToken = previousPublicKeyDeliveryToken
-            connectorStatus.publicKeySentInTransaction = previousPublicKeySentInTransaction
-            terminalMeterValuesRequest = previousTerminalMeterValuesRequest
-            stopTransactionFallbackSnapshot = previousFallbackSnapshot
-            stopTransactionHasPublicKey = previousStopTransactionHasPublicKey
-            terminalMeterValuesHasPublicKey = previousTerminalMeterValuesHasPublicKey
-            strictEndMeterValueIsSolePublicKeyCarrier =
-              previousStrictEndMeterValueIsSolePublicKeyCarrier
-            stopTransactionIntervalState = previousStopTransactionIntervalState
-            stopTransactionIntervalRestored = previousStopTransactionIntervalRestored
-            if (previousIntervalBaselines == null) {
-              delete connectorStatus.transactionEnergyActiveImportIntervalBaselines
-            } else {
-              connectorStatus.transactionEnergyActiveImportIntervalBaselines =
-                previousIntervalBaselines
-            }
-            if (previousIntervalCarry == null) {
-              delete connectorStatus.transactionEnergyActiveImportIntervalCarry
-            } else {
-              connectorStatus.transactionEnergyActiveImportIntervalCarry = previousIntervalCarry
-            }
-            stopTransactionSnapshot = previousSnapshot
-            return false
-          }
-          deferredPredecessorRejection = false
-          return true
-        }
-        let terminalRejectionTransferred = false
-        const transferRejectedTerminalMeterValues = (): boolean => {
-          if (terminalRejectionTransferred) return true
-          if (
-            stopTransactionFallbackSnapshot == null ||
-            terminalMeterValuesRequest == null ||
-            connectorStatus.transactionId !== rawTransactionId
-          ) {
-            return false
-          }
-          const previousStopTransactionSnapshot = stopTransactionSnapshot
-          const previousToken = publicKeyDeliveryToken
-          const replacementToken =
-            transferPublicKeyDelivery(publicKeyDeliveryToken, stopTransactionFallbackSnapshot) ??
-            claimPublicKeyDelivery(
-              connectorStatus,
-              rawTransactionId,
-              stopTransactionFallbackSnapshot,
-              true
-            )
-          if (replacementToken == null) return false
-          publicKeyDeliveryToken = replacementToken
-          stopTransactionSnapshot = stopTransactionFallbackSnapshot
-          stopTransactionHasPublicKey = true
-          if (
-            stopDeliveryState.buffered &&
-            previousStopTransactionSnapshot != null &&
-            !chargingStation.replaceBufferedRequestPayload(
-              RequestCommand.STOP_TRANSACTION,
-              previousStopTransactionSnapshot,
-              stopTransactionSnapshot
-            )
-          ) {
-            publicKeyDeliveryToken =
-              transferPublicKeyDelivery(replacementToken, terminalMeterValuesRequest) ??
-              previousToken
-            stopTransactionSnapshot = previousStopTransactionSnapshot
-            stopTransactionHasPublicKey = false
-            return false
-          }
-          terminalRejectionTransferred = true
-          return true
-        }
+        OCPP16ServiceUtils.materializeStopTransaction(context, timestamp)
         for (const dependency of meterValueDependencies) {
           dependency.onDefinitiveRejection(() => {
-            if (!stopRequestStarted || stopDeliveryState.buffered) {
-              reconcileStopTransaction()
+            if (!context.stopRequestStarted || context.stopDeliveryState.buffered) {
+              OCPP16ServiceUtils.reconcileStopTransaction(context, timestamp)
             } else {
-              deferredPredecessorRejection = true
+              context.deferredPredecessorRejection = true
             }
           })
         }
@@ -1685,235 +1519,23 @@ export class OCPP16ServiceUtils {
             { expectedTransactionId: rawTransactionId, send: true }
           )
         }
-        if (terminalMeterValuesRequest != null) {
-          terminalMeterValuesDeliveryStarted = true
-          const meterValuesDeliveryState = {
-            buffered: false,
-            callError: false,
-            responseReceived: false,
-            sent: false,
-            transportErrorAmbiguous: false,
-          }
-          const meterValuesReplay = Promise.withResolvers<undefined>()
-          let meterValuesReplayError: OCPPError | undefined
-          let meterValuesReplaySettled = false
-          const markMeterValuesSettled = (): void => {
-            if (meterValuesReplaySettled) return
-            meterValuesReplaySettled = true
-            meterValuesReplay.resolve(undefined)
-          }
-          const lifecycleAbort = Promise.withResolvers<'aborted'>()
-          const onLifecycleAbort = (): void => {
-            lifecycleAbort.resolve('aborted')
-          }
-          if (lifecycleAbortSignal.aborted) {
-            onLifecycleAbort()
-          } else {
-            lifecycleAbortSignal.addEventListener('abort', onLifecycleAbort, { once: true })
-          }
-          try {
-            const meterValuesRequest = Promise.resolve(
-              chargingStation.ocppRequestService.requestHandler<
-                MeterValuesRequest,
-                MeterValuesResponse
-              >(chargingStation, RequestCommand.METER_VALUES, terminalMeterValuesRequest, {
-                bufferOnErrorDuringStationStop: true,
-                materializeOnCancellationBeforeSend: true,
-                onError: (error, isCallError) => {
-                  meterValuesDeliveryState.callError ||= isCallError
-                  if (isCallError) {
-                    if (meterValuesDeliveryState.transportErrorAmbiguous) {
-                      retainPublicKeyDelivery(publicKeyDeliveryToken)
-                    } else {
-                      transferRejectedTerminalMeterValues()
-                    }
-                    markMeterValuesSettled()
-                  } else if (!meterValuesReplaySettled) {
-                    meterValuesReplayError = error
-                    markMeterValuesSettled()
-                  }
-                },
-                onMessageSent: () => {
-                  meterValuesDeliveryState.sent = true
-                  markMeterValuesSettled()
-                },
-                onRequestBuffered: () => {
-                  meterValuesDeliveryState.buffered = true
-                  retainPublicKeyDelivery(publicKeyDeliveryToken)
-                },
-                onResponseReceived: () => {
-                  meterValuesDeliveryState.responseReceived = true
-                  retainPublicKeyDelivery(publicKeyDeliveryToken)
-                  markMeterValuesSettled()
-                },
-                onTransportError: (_error, deliveryAmbiguous) => {
-                  meterValuesDeliveryState.transportErrorAmbiguous ||= deliveryAmbiguous
-                  if (deliveryAmbiguous) retainPublicKeyDelivery(publicKeyDeliveryToken)
-                },
-                skipBufferingOnError: false,
-                throwError: strictEndMeterValueIsSolePublicKeyCarrier,
-              })
-            )
-            try {
-              const requestOutcome = await Promise.race([
-                meterValuesRequest.then(() => 'settled' as const),
-                lifecycleAbort.promise,
-              ])
-              if (requestOutcome === 'aborted') {
-                bufferStopTransactionWithoutSending = OCPP16ServiceUtils.bufferCachedRequestPayload(
-                  chargingStation,
-                  RequestCommand.METER_VALUES,
-                  terminalMeterValuesRequest,
-                  new OCPPError(
-                    ErrorType.GENERIC_ERROR,
-                    'Charging station stopped while awaiting terminal MeterValues response',
-                    RequestCommand.METER_VALUES
-                  )
-                )
-                if (bufferStopTransactionWithoutSending) {
-                  meterValuesDeliveryState.buffered = true
-                  retainPublicKeyDelivery(publicKeyDeliveryToken)
-                } else {
-                  await meterValuesRequest
-                  retainPublicKeyDelivery(publicKeyDeliveryToken)
-                }
-              } else {
-                retainPublicKeyDelivery(publicKeyDeliveryToken)
-              }
-            } catch (error) {
-              const terminalMeterValuesCached = OCPP16ServiceUtils.hasCachedRequestPayload(
-                chargingStation,
-                RequestCommand.METER_VALUES,
-                terminalMeterValuesRequest
-              )
-              if (terminalMeterValuesCached) {
-                meterValuesDeliveryState.buffered = true
-                retainPublicKeyDelivery(publicKeyDeliveryToken)
-                await Promise.race([meterValuesReplay.promise, lifecycleAbort.promise])
-                bufferStopTransactionWithoutSending =
-                  (lifecycleAbortSignal.aborted || chargingStation.isStopping()) &&
-                  OCPP16ServiceUtils.hasCachedRequestPayload(
-                    chargingStation,
-                    RequestCommand.METER_VALUES,
-                    terminalMeterValuesRequest
-                  )
-                if (!bufferStopTransactionWithoutSending && meterValuesReplayError != null) {
-                  throw meterValuesReplayError
-                }
-              } else {
-                const definitelyRejected =
-                  !meterValuesDeliveryState.transportErrorAmbiguous &&
-                  (meterValuesDeliveryState.callError ||
-                    (!meterValuesDeliveryState.responseReceived && !meterValuesDeliveryState.sent))
-                if (definitelyRejected && transferRejectedTerminalMeterValues()) {
-                  // The StopTransaction fallback now owns the rejected terminal public key.
-                } else if (definitelyRejected) {
-                  releasePublicKeyDelivery(publicKeyDeliveryToken)
-                  throw error
-                } else {
-                  retainPublicKeyDelivery(publicKeyDeliveryToken)
-                }
-              }
-            }
-          } finally {
-            lifecycleAbortSignal.removeEventListener('abort', onLifecycleAbort)
-          }
+        if (context.terminalMeterValuesRequest != null) {
+          await OCPP16ServiceUtils.deliverTerminalMeterValues(context)
         }
-        stopRequestStarted = true
-        const stopTransactionResponse = await chargingStation.ocppRequestService.requestHandler<
-          StopTransactionRequest,
-          StopTransactionResponse
-        >(chargingStation, RequestCommand.STOP_TRANSACTION, stopTransactionSnapshot, {
-          ...requestParams,
-          bufferOnErrorDuringStationStop: true,
-          materializeOnCancellationBeforeSend: true,
-          ...(bufferStopTransactionWithoutSending && { bufferWithoutSending: true }),
-          onError: (error, isCallError) => {
-            stopDeliveryState.callError ||= isCallError
-            if (isCallError) {
-              restoreStopTransactionInterval()
-              if (stopTransactionHasPublicKey) releasePublicKeyDelivery(publicKeyDeliveryToken)
-            }
-            if (stopTransactionRequestSettled && isCallError) {
-              clearTransactionEnding(true)
-            }
-            requestParams?.onError?.(error, isCallError)
-          },
-          onMessageSent: () => {
-            stopDeliveryState.sent = true
-            requestParams?.onMessageSent?.()
-          },
-          onRequestBuffered: () => {
-            stopDeliveryState.buffered = true
-            if (deferredPredecessorRejection) reconcileStopTransaction()
-            if (stopTransactionHasPublicKey) retainPublicKeyDelivery(publicKeyDeliveryToken)
-            requestParams?.onRequestBuffered?.()
-          },
-          onResponseReceived: () => {
-            stopDeliveryState.responseReceived = true
-            if (stopTransactionHasPublicKey) retainPublicKeyDelivery(publicKeyDeliveryToken)
-            requestParams?.onResponseReceived?.()
-          },
-          onTransportError: (error, deliveryAmbiguous) => {
-            stopDeliveryState.transportErrorAmbiguous ||= deliveryAmbiguous
-            if (deliveryAmbiguous && stopTransactionHasPublicKey) {
-              retainPublicKeyDelivery(publicKeyDeliveryToken)
-            }
-            requestParams?.onTransportError?.(error, deliveryAmbiguous)
-          },
-          rawPayload: true,
-          skipBufferingOnError: false,
-          throwError: true,
-        })
-        stopTransactionRequestSettled = true
-        if (stopTransactionCarriesPublicKey()) {
-          retainPublicKeyDelivery(publicKeyDeliveryToken)
+        context.stopRequestStarted = true
+        const stopTransactionResponse = await OCPP16ServiceUtils.dispatchStopTransactionRequest(
+          context,
+          timestamp,
+          clearTransactionEnding
+        )
+        context.stopTransactionRequestSettled = true
+        if (context.stopTransactionHasPublicKey) {
+          retainPublicKeyDelivery(context.publicKeyDeliveryToken)
         }
         clearTransactionEnding()
         return stopTransactionResponse
       } catch (error) {
-        stopTransactionRequestSettled = true
-        if (
-          terminalMeterValuesRequest != null &&
-          !terminalMeterValuesDeliveryStarted &&
-          !stopTransactionCarriesPublicKey()
-        ) {
-          releasePublicKeyDelivery(publicKeyDeliveryToken)
-        }
-        const terminalMeterValuesCached =
-          terminalMeterValuesRequest != null &&
-          OCPP16ServiceUtils.hasCachedRequestPayload(
-            chargingStation,
-            RequestCommand.METER_VALUES,
-            terminalMeterValuesRequest
-          )
-        const stopTransactionCached =
-          stopTransactionSnapshot != null &&
-          OCPP16ServiceUtils.hasCachedRequestPayload(
-            chargingStation,
-            RequestCommand.STOP_TRANSACTION,
-            stopTransactionSnapshot
-          )
-        const definitelyRejected =
-          stopDeliveryState.callError ||
-          (!stopDeliveryState.buffered &&
-            !stopDeliveryState.responseReceived &&
-            !stopDeliveryState.sent &&
-            !stopDeliveryState.transportErrorAmbiguous)
-        if (stopTransactionCarriesPublicKey()) {
-          if (stopTransactionCached || !definitelyRejected) {
-            retainPublicKeyDelivery(publicKeyDeliveryToken)
-          } else {
-            releasePublicKeyDelivery(publicKeyDeliveryToken)
-          }
-        }
-        if (!stopTransactionCached && definitelyRejected) restoreStopTransactionInterval()
-        if (
-          connectorStatus.transactionId !== rawTransactionId ||
-          (!terminalMeterValuesCached && !stopTransactionCached)
-        ) {
-          clearTransactionEnding(true)
-        }
+        OCPP16ServiceUtils.handleStopTransactionFailure(context, clearTransactionEnding)
         throw error
       }
     })()
@@ -2247,6 +1869,289 @@ export class OCPP16ServiceUtils {
     }
   }
 
+  /**
+   * Delivers the terminal MeterValues request with its lifecycle-abort and replay handling.
+   * @param context - Stop transaction delivery context
+   */
+  private static async deliverTerminalMeterValues (
+    context: StopTransactionDeliveryContext
+  ): Promise<void> {
+    context.terminalMeterValuesDeliveryStarted = true
+    const lifecycleAbort = Promise.withResolvers<'aborted'>()
+    const meterValuesReplay = Promise.withResolvers<undefined>()
+    const terminalMeterValuesDelivery: TerminalMeterValuesDelivery = {
+      deliveryState: {
+        buffered: false,
+        callError: false,
+        responseReceived: false,
+        sent: false,
+        transportErrorAmbiguous: false,
+      },
+      lifecycleAbortPromise: lifecycleAbort.promise,
+      replayState: {
+        error: undefined,
+        promise: meterValuesReplay.promise,
+      },
+    }
+    let meterValuesReplaySettled = false
+    const markMeterValuesSettled = (): void => {
+      if (meterValuesReplaySettled) return
+      meterValuesReplaySettled = true
+      meterValuesReplay.resolve(undefined)
+    }
+    const onLifecycleAbort = (): void => {
+      lifecycleAbort.resolve('aborted')
+    }
+    if (context.lifecycleAbortSignal.aborted) {
+      onLifecycleAbort()
+    } else {
+      context.lifecycleAbortSignal.addEventListener('abort', onLifecycleAbort, { once: true })
+    }
+    try {
+      const meterValuesRequest = Promise.resolve(
+        context.chargingStation.ocppRequestService.requestHandler<
+          MeterValuesRequest,
+          MeterValuesResponse
+        >(
+          context.chargingStation,
+          RequestCommand.METER_VALUES,
+          context.terminalMeterValuesRequest,
+          {
+            bufferOnErrorDuringStationStop: true,
+            materializeOnCancellationBeforeSend: true,
+            onError: (error, isCallError) => {
+              terminalMeterValuesDelivery.deliveryState.callError ||= isCallError
+              if (isCallError) {
+                if (terminalMeterValuesDelivery.deliveryState.transportErrorAmbiguous) {
+                  retainPublicKeyDelivery(context.publicKeyDeliveryToken)
+                } else {
+                  OCPP16ServiceUtils.transferRejectedTerminalMeterValues(context)
+                }
+                markMeterValuesSettled()
+              } else if (!meterValuesReplaySettled) {
+                terminalMeterValuesDelivery.replayState.error = error
+                markMeterValuesSettled()
+              }
+            },
+            onMessageSent: () => {
+              terminalMeterValuesDelivery.deliveryState.sent = true
+              markMeterValuesSettled()
+            },
+            onRequestBuffered: () => {
+              terminalMeterValuesDelivery.deliveryState.buffered = true
+              retainPublicKeyDelivery(context.publicKeyDeliveryToken)
+            },
+            onResponseReceived: () => {
+              terminalMeterValuesDelivery.deliveryState.responseReceived = true
+              retainPublicKeyDelivery(context.publicKeyDeliveryToken)
+              markMeterValuesSettled()
+            },
+            onTransportError: (_error, deliveryAmbiguous) => {
+              terminalMeterValuesDelivery.deliveryState.transportErrorAmbiguous ||=
+                deliveryAmbiguous
+              if (deliveryAmbiguous) retainPublicKeyDelivery(context.publicKeyDeliveryToken)
+            },
+            skipBufferingOnError: false,
+            throwError: context.strictEndMeterValueIsSolePublicKeyCarrier,
+          }
+        )
+      )
+      try {
+        await OCPP16ServiceUtils.settleTerminalMeterValuesRequest(
+          context,
+          meterValuesRequest,
+          terminalMeterValuesDelivery
+        )
+      } catch (error) {
+        await OCPP16ServiceUtils.handleTerminalMeterValuesRejection(
+          context,
+          error,
+          terminalMeterValuesDelivery
+        )
+      }
+    } finally {
+      context.lifecycleAbortSignal.removeEventListener('abort', onLifecycleAbort)
+    }
+  }
+
+  /**
+   * Sends the StopTransaction request with its delivery callbacks.
+   * @param context - Stop transaction delivery context
+   * @param timestamp - Normalized StopTransaction timestamp
+   * @param clearTransactionEnding - Clears the transaction-ending ownership state
+   * @returns The StopTransaction response
+   */
+  private static dispatchStopTransactionRequest (
+    context: StopTransactionDeliveryContext,
+    timestamp: Date,
+    clearTransactionEnding: ClearTransactionEndingHandler
+  ): Promise<StopTransactionResponse> {
+    return context.chargingStation.ocppRequestService.requestHandler<
+      StopTransactionRequest,
+      StopTransactionResponse
+    >(context.chargingStation, RequestCommand.STOP_TRANSACTION, context.stopTransactionSnapshot, {
+      ...context.requestParams,
+      bufferOnErrorDuringStationStop: true,
+      materializeOnCancellationBeforeSend: true,
+      ...(context.bufferStopTransactionWithoutSending && { bufferWithoutSending: true }),
+      onError: (error, isCallError) => {
+        context.stopDeliveryState.callError ||= isCallError
+        if (isCallError) {
+          OCPP16ServiceUtils.restoreStopTransactionInterval(context)
+          if (context.stopTransactionHasPublicKey) {
+            releasePublicKeyDelivery(context.publicKeyDeliveryToken)
+          }
+        }
+        if (context.stopTransactionRequestSettled && isCallError) {
+          clearTransactionEnding(true)
+        }
+        context.requestParams?.onError?.(error, isCallError)
+      },
+      onMessageSent: () => {
+        context.stopDeliveryState.sent = true
+        context.requestParams?.onMessageSent?.()
+      },
+      onRequestBuffered: () => {
+        context.stopDeliveryState.buffered = true
+        if (context.deferredPredecessorRejection) {
+          OCPP16ServiceUtils.reconcileStopTransaction(context, timestamp)
+        }
+        if (context.stopTransactionHasPublicKey) {
+          retainPublicKeyDelivery(context.publicKeyDeliveryToken)
+        }
+        context.requestParams?.onRequestBuffered?.()
+      },
+      onResponseReceived: () => {
+        context.stopDeliveryState.responseReceived = true
+        if (context.stopTransactionHasPublicKey) {
+          retainPublicKeyDelivery(context.publicKeyDeliveryToken)
+        }
+        context.requestParams?.onResponseReceived?.()
+      },
+      onTransportError: (error, deliveryAmbiguous) => {
+        context.stopDeliveryState.transportErrorAmbiguous ||= deliveryAmbiguous
+        if (deliveryAmbiguous && context.stopTransactionHasPublicKey) {
+          retainPublicKeyDelivery(context.publicKeyDeliveryToken)
+        }
+        context.requestParams?.onTransportError?.(error, deliveryAmbiguous)
+      },
+      rawPayload: true,
+      skipBufferingOnError: false,
+      throwError: true,
+    })
+  }
+
+  /**
+   * Handles a failed StopTransaction delivery by settling the public-key delivery, the
+   * transaction interval state and the transaction-ending ownership.
+   * @param context - Stop transaction delivery context
+   * @param clearTransactionEnding - Clears the transaction-ending ownership state
+   */
+  private static handleStopTransactionFailure (
+    context: StopTransactionDeliveryContext,
+    clearTransactionEnding: ClearTransactionEndingHandler
+  ): void {
+    context.stopTransactionRequestSettled = true
+    if (
+      context.terminalMeterValuesRequest != null &&
+      !context.terminalMeterValuesDeliveryStarted &&
+      !context.stopTransactionHasPublicKey
+    ) {
+      releasePublicKeyDelivery(context.publicKeyDeliveryToken)
+    }
+    const terminalMeterValuesCached =
+      context.terminalMeterValuesRequest != null &&
+      OCPP16ServiceUtils.hasCachedRequestPayload(
+        context.chargingStation,
+        RequestCommand.METER_VALUES,
+        context.terminalMeterValuesRequest
+      )
+    const stopTransactionCached =
+      context.stopTransactionSnapshot != null &&
+      OCPP16ServiceUtils.hasCachedRequestPayload(
+        context.chargingStation,
+        RequestCommand.STOP_TRANSACTION,
+        context.stopTransactionSnapshot
+      )
+    const definitelyRejected =
+      context.stopDeliveryState.callError ||
+      (!context.stopDeliveryState.buffered &&
+        !context.stopDeliveryState.responseReceived &&
+        !context.stopDeliveryState.sent &&
+        !context.stopDeliveryState.transportErrorAmbiguous)
+    if (context.stopTransactionHasPublicKey) {
+      if (stopTransactionCached || !definitelyRejected) {
+        retainPublicKeyDelivery(context.publicKeyDeliveryToken)
+      } else {
+        releasePublicKeyDelivery(context.publicKeyDeliveryToken)
+      }
+    }
+    if (!stopTransactionCached && definitelyRejected) {
+      OCPP16ServiceUtils.restoreStopTransactionInterval(context)
+    }
+    if (
+      context.connectorStatus.transactionId !== context.rawTransactionId ||
+      (!terminalMeterValuesCached && !stopTransactionCached)
+    ) {
+      clearTransactionEnding(true)
+    }
+  }
+
+  /**
+   * Handles a rejected terminal MeterValues request by retaining its cached payload,
+   * transferring its public key to the StopTransaction fallback, or releasing the rejected
+   * public-key delivery.
+   * @param context - Stop transaction delivery context
+   * @param error - Terminal MeterValues rejection error
+   * @param terminalMeterValuesDelivery - Terminal MeterValues delivery state
+   */
+  private static async handleTerminalMeterValuesRejection (
+    context: StopTransactionDeliveryContext,
+    error: unknown,
+    terminalMeterValuesDelivery: TerminalMeterValuesDelivery
+  ): Promise<void> {
+    const terminalMeterValuesCached = OCPP16ServiceUtils.hasCachedRequestPayload(
+      context.chargingStation,
+      RequestCommand.METER_VALUES,
+      context.terminalMeterValuesRequest
+    )
+    if (terminalMeterValuesCached) {
+      terminalMeterValuesDelivery.deliveryState.buffered = true
+      retainPublicKeyDelivery(context.publicKeyDeliveryToken)
+      await Promise.race([
+        terminalMeterValuesDelivery.replayState.promise,
+        terminalMeterValuesDelivery.lifecycleAbortPromise,
+      ])
+      context.bufferStopTransactionWithoutSending =
+        (context.lifecycleAbortSignal.aborted || context.chargingStation.isStopping()) &&
+        OCPP16ServiceUtils.hasCachedRequestPayload(
+          context.chargingStation,
+          RequestCommand.METER_VALUES,
+          context.terminalMeterValuesRequest
+        )
+      if (
+        !context.bufferStopTransactionWithoutSending &&
+        terminalMeterValuesDelivery.replayState.error != null
+      ) {
+        throw terminalMeterValuesDelivery.replayState.error
+      }
+    } else {
+      const definitelyRejected =
+        !terminalMeterValuesDelivery.deliveryState.transportErrorAmbiguous &&
+        (terminalMeterValuesDelivery.deliveryState.callError ||
+          (!terminalMeterValuesDelivery.deliveryState.responseReceived &&
+            !terminalMeterValuesDelivery.deliveryState.sent))
+      if (definitelyRejected && OCPP16ServiceUtils.transferRejectedTerminalMeterValues(context)) {
+        // The StopTransaction fallback now owns the rejected terminal public key.
+      } else if (definitelyRejected) {
+        releasePublicKeyDelivery(context.publicKeyDeliveryToken)
+        throw error
+      } else {
+        retainPublicKeyDelivery(context.publicKeyDeliveryToken)
+      }
+    }
+  }
+
   private static hasCachedRequestPayload (
     chargingStation: ChargingStation,
     commandName: RequestCommand,
@@ -2256,6 +2161,127 @@ export class OCPP16ServiceUtils {
       if (cachedCommandName === commandName && cachedPayload === payload) return true
     }
     return false
+  }
+
+  /**
+   * Materializes the StopTransaction snapshot, the terminal MeterValues request and the
+   * public-key delivery state for the stopping transaction.
+   * @param context - Stop transaction delivery context
+   * @param timestamp - Normalized StopTransaction timestamp
+   */
+  private static materializeStopTransaction (
+    context: StopTransactionDeliveryContext,
+    timestamp: Date
+  ): void {
+    context.stopTransactionIntervalState = undefined
+    context.stopTransactionIntervalRestored = false
+    const transactionId = convertToInt(context.rawTransactionId)
+    const finalEnergy = context.chargingStation.getEnergyActiveImportRegisterByTransactionId(
+      context.rawTransactionId
+    )
+    const meterStop = Math.round(finalEnergy)
+    const idTag = context.requestOverrides.idTag ?? context.connectorStatus.transactionIdTag
+    const transactionDataEnabled =
+      context.chargingStation.stationInfo?.transactionDataMeterValues === true
+    const signingForcesTransactionData = OCPP16ServiceUtils.isSigningEnabled(
+      context.chargingStation
+    )
+    const strictEndMeterValueEnabled =
+      context.chargingStation.stationInfo?.beginEndMeterValues === true &&
+      context.chargingStation.stationInfo.ocppStrictCompliance === true &&
+      context.chargingStation.stationInfo.outOfOrderEndMeterValues === false
+    const hasTransactionDataOverride = Object.hasOwn(context.requestOverrides, 'transactionData')
+    const snapshotOverrides = clone(context.requestOverrides)
+    let transactionData = snapshotOverrides.transactionData
+    const transactionEndMeterValue = OCPP16ServiceUtils.buildStopTransactionEndMeterValue({
+      chargingStation: context.chargingStation,
+      connectorId: context.connectorId,
+      hasTransactionDataOverride,
+      meterStop,
+      signingForcesTransactionData,
+      strictEndMeterValueEnabled,
+      timestamp,
+      transactionDataEnabled,
+    })
+    const stopTransactionTransactionData = OCPP16ServiceUtils.buildStopTransactionTransactionData({
+      chargingStation: context.chargingStation,
+      connectorId: context.connectorId,
+      connectorStatus: context.connectorStatus,
+      hasTransactionDataOverride,
+      meterStop,
+      rawTransactionId: context.rawTransactionId,
+      signingForcesTransactionData,
+      transactionData,
+      transactionDataEnabled,
+      transactionEndMeterValue,
+    })
+    transactionData = stopTransactionTransactionData.transactionData
+    context.stopTransactionIntervalState = stopTransactionTransactionData.intervalState
+    const publicKeyState = OCPP16ServiceUtils.resolveStopTransactionPublicKeyState({
+      chargingStation: context.chargingStation,
+      hasTransactionDataOverride,
+      strictEndMeterValueEnabled,
+      transactionData,
+      transactionEndMeterValue,
+    })
+    const { oncePerTransactionPublicKey, transactionDataWithPublicKey } = publicKeyState
+    transactionData = publicKeyState.transactionData
+    context.terminalMeterValuesHasPublicKey = publicKeyState.terminalMeterValuesHasPublicKey
+    context.stopTransactionHasPublicKey = publicKeyState.stopTransactionHasPublicKey
+    context.strictEndMeterValueIsSolePublicKeyCarrier =
+      publicKeyState.strictEndMeterValueIsSolePublicKeyCarrier
+
+    context.stopTransactionSnapshot = Object.freeze({
+      ...snapshotOverrides,
+      idTag,
+      meterStop,
+      timestamp,
+      transactionData,
+      transactionId,
+      ...(context.validatedStopReason != null && { reason: context.validatedStopReason }),
+    })
+    if (
+      context.strictEndMeterValueIsSolePublicKeyCarrier &&
+      Array.isArray(transactionDataWithPublicKey) &&
+      transactionDataWithPublicKey.some(meterValue =>
+        OCPP16ServiceUtils.meterValueHasPublicKey(meterValue)
+      )
+    ) {
+      context.stopTransactionFallbackSnapshot = Object.freeze({
+        ...context.stopTransactionSnapshot,
+        transactionData: transactionDataWithPublicKey,
+      })
+    }
+    if (!context.strictEndMeterValueIsSolePublicKeyCarrier) {
+      context.publicKeyDeliveryToken = claimPublicKeyDelivery(
+        context.connectorStatus,
+        context.rawTransactionId,
+        context.stopTransactionSnapshot,
+        oncePerTransactionPublicKey && context.stopTransactionHasPublicKey
+      )
+    }
+    if (strictEndMeterValueEnabled && transactionEndMeterValue != null) {
+      context.terminalMeterValuesRequest = {
+        connectorId: context.connectorId,
+        meterValue: [transactionEndMeterValue],
+        transactionId,
+      }
+      if (oncePerTransactionPublicKey && context.terminalMeterValuesHasPublicKey) {
+        context.publicKeyDeliveryToken = claimPublicKeyDelivery(
+          context.connectorStatus,
+          context.rawTransactionId,
+          context.terminalMeterValuesRequest,
+          true
+        )
+      }
+    }
+    if (context.chargingStation.stationInfo?.ocppStrictCompliance !== false) {
+      context.chargingStation.ocppRequestService.validateRequestPayload(
+        context.chargingStation,
+        RequestCommand.STOP_TRANSACTION,
+        context.stopTransactionSnapshot
+      )
+    }
   }
 
   private static meterValueHasPublicKey (meterValue: unknown): boolean {
@@ -2336,6 +2362,82 @@ export class OCPP16ServiceUtils {
       ),
       signingMethod: prerequisiteResult.signingMethod,
     }
+  }
+
+  /**
+   * Reconciles the StopTransaction delivery state after a predecessor MeterValues rejection.
+   * @param context - Stop transaction delivery context
+   * @param timestamp - Normalized StopTransaction timestamp
+   * @returns `true` when the re-materialized StopTransaction payload is retained
+   */
+  private static reconcileStopTransaction (
+    context: StopTransactionDeliveryContext,
+    timestamp: Date
+  ): boolean {
+    const previousSnapshot = context.stopTransactionSnapshot
+    const previousPublicKeyDeliveryToken = context.publicKeyDeliveryToken
+    const previousPublicKeySentInTransaction =
+      context.connectorStatus.publicKeySentInTransaction === true
+    const previousTerminalMeterValuesRequest = context.terminalMeterValuesRequest
+    const previousFallbackSnapshot = context.stopTransactionFallbackSnapshot
+    const previousStopTransactionHasPublicKey = context.stopTransactionHasPublicKey
+    const previousTerminalMeterValuesHasPublicKey = context.terminalMeterValuesHasPublicKey
+    const previousStrictEndMeterValueIsSolePublicKeyCarrier =
+      context.strictEndMeterValueIsSolePublicKeyCarrier
+    const previousStopTransactionIntervalState = context.stopTransactionIntervalState
+    const previousStopTransactionIntervalRestored = context.stopTransactionIntervalRestored
+    const previousIntervalBaselines =
+      context.connectorStatus.transactionEnergyActiveImportIntervalBaselines == null
+        ? undefined
+        : { ...context.connectorStatus.transactionEnergyActiveImportIntervalBaselines }
+    const previousIntervalCarry =
+      context.connectorStatus.transactionEnergyActiveImportIntervalCarry == null
+        ? undefined
+        : { ...context.connectorStatus.transactionEnergyActiveImportIntervalCarry }
+    OCPP16ServiceUtils.restoreStopTransactionInterval(context)
+    releasePublicKeyDelivery(context.publicKeyDeliveryToken)
+    context.publicKeyDeliveryToken = undefined
+    context.terminalMeterValuesRequest = undefined
+    context.stopTransactionFallbackSnapshot = undefined
+    OCPP16ServiceUtils.materializeStopTransaction(context, timestamp)
+    if (
+      context.stopDeliveryState.buffered &&
+      previousSnapshot != null &&
+      context.stopTransactionSnapshot != null &&
+      !context.chargingStation.replaceBufferedRequestPayload(
+        RequestCommand.STOP_TRANSACTION,
+        previousSnapshot,
+        context.stopTransactionSnapshot
+      )
+    ) {
+      // Replay already owns the previous frame; keep local delivery state aligned with it.
+      releasePublicKeyDelivery(context.publicKeyDeliveryToken)
+      context.publicKeyDeliveryToken = previousPublicKeyDeliveryToken
+      context.connectorStatus.publicKeySentInTransaction = previousPublicKeySentInTransaction
+      context.terminalMeterValuesRequest = previousTerminalMeterValuesRequest
+      context.stopTransactionFallbackSnapshot = previousFallbackSnapshot
+      context.stopTransactionHasPublicKey = previousStopTransactionHasPublicKey
+      context.terminalMeterValuesHasPublicKey = previousTerminalMeterValuesHasPublicKey
+      context.strictEndMeterValueIsSolePublicKeyCarrier =
+        previousStrictEndMeterValueIsSolePublicKeyCarrier
+      context.stopTransactionIntervalState = previousStopTransactionIntervalState
+      context.stopTransactionIntervalRestored = previousStopTransactionIntervalRestored
+      if (previousIntervalBaselines == null) {
+        delete context.connectorStatus.transactionEnergyActiveImportIntervalBaselines
+      } else {
+        context.connectorStatus.transactionEnergyActiveImportIntervalBaselines =
+          previousIntervalBaselines
+      }
+      if (previousIntervalCarry == null) {
+        delete context.connectorStatus.transactionEnergyActiveImportIntervalCarry
+      } else {
+        context.connectorStatus.transactionEnergyActiveImportIntervalCarry = previousIntervalCarry
+      }
+      context.stopTransactionSnapshot = previousSnapshot
+      return false
+    }
+    context.deferredPredecessorRejection = false
+    return true
   }
 
   private static removePublicKeys (
@@ -2440,5 +2542,114 @@ export class OCPP16ServiceUtils {
       transactionData,
       transactionDataWithPublicKey,
     }
+  }
+
+  /**
+   * Restores the captured transaction interval state once for the stopping transaction.
+   * @param context - Stop transaction delivery context
+   */
+  private static restoreStopTransactionInterval (context: StopTransactionDeliveryContext): void {
+    if (context.stopTransactionIntervalRestored || context.stopTransactionIntervalState == null) {
+      return
+    }
+    context.stopTransactionIntervalRestored = true
+    restoreTransactionIntervalState(
+      context.stopTransactionIntervalState,
+      context.connectorStatus,
+      'default'
+    )
+  }
+
+  /**
+   * Awaits the terminal MeterValues request outcome and, when the lifecycle aborts before
+   * settlement, buffers the terminal MeterValues and flags the StopTransaction for buffering.
+   * @param context - Stop transaction delivery context
+   * @param meterValuesRequest - Terminal MeterValues request promise
+   * @param terminalMeterValuesDelivery - Terminal MeterValues delivery state
+   */
+  private static async settleTerminalMeterValuesRequest (
+    context: StopTransactionDeliveryContext,
+    meterValuesRequest: Promise<MeterValuesResponse>,
+    terminalMeterValuesDelivery: TerminalMeterValuesDelivery
+  ): Promise<void> {
+    const requestOutcome = await Promise.race([
+      meterValuesRequest.then(() => 'settled' as const),
+      terminalMeterValuesDelivery.lifecycleAbortPromise,
+    ])
+    if (requestOutcome === 'aborted') {
+      context.bufferStopTransactionWithoutSending = OCPP16ServiceUtils.bufferCachedRequestPayload(
+        context.chargingStation,
+        RequestCommand.METER_VALUES,
+        context.terminalMeterValuesRequest,
+        new OCPPError(
+          ErrorType.GENERIC_ERROR,
+          'Charging station stopped while awaiting terminal MeterValues response',
+          RequestCommand.METER_VALUES
+        )
+      )
+      if (context.bufferStopTransactionWithoutSending) {
+        terminalMeterValuesDelivery.deliveryState.buffered = true
+        retainPublicKeyDelivery(context.publicKeyDeliveryToken)
+      } else {
+        await meterValuesRequest
+        retainPublicKeyDelivery(context.publicKeyDeliveryToken)
+      }
+    } else {
+      retainPublicKeyDelivery(context.publicKeyDeliveryToken)
+    }
+  }
+
+  /**
+   * Transfers the rejected terminal MeterValues public-key delivery to the StopTransaction
+   * fallback snapshot.
+   * @param context - Stop transaction delivery context
+   * @returns `true` when the fallback snapshot owns the terminal public-key delivery
+   */
+  private static transferRejectedTerminalMeterValues (
+    context: StopTransactionDeliveryContext
+  ): boolean {
+    if (context.terminalRejectionTransferred) return true
+    if (
+      context.stopTransactionFallbackSnapshot == null ||
+      context.terminalMeterValuesRequest == null ||
+      context.connectorStatus.transactionId !== context.rawTransactionId
+    ) {
+      return false
+    }
+    const previousStopTransactionSnapshot = context.stopTransactionSnapshot
+    const previousToken = context.publicKeyDeliveryToken
+    const replacementToken =
+      transferPublicKeyDelivery(
+        context.publicKeyDeliveryToken,
+        context.stopTransactionFallbackSnapshot
+      ) ??
+      claimPublicKeyDelivery(
+        context.connectorStatus,
+        context.rawTransactionId,
+        context.stopTransactionFallbackSnapshot,
+        true
+      )
+    if (replacementToken == null) return false
+    context.publicKeyDeliveryToken = replacementToken
+    context.stopTransactionSnapshot = context.stopTransactionFallbackSnapshot
+    context.stopTransactionHasPublicKey = true
+    if (
+      context.stopDeliveryState.buffered &&
+      previousStopTransactionSnapshot != null &&
+      !context.chargingStation.replaceBufferedRequestPayload(
+        RequestCommand.STOP_TRANSACTION,
+        previousStopTransactionSnapshot,
+        context.stopTransactionSnapshot
+      )
+    ) {
+      context.publicKeyDeliveryToken =
+        transferPublicKeyDelivery(replacementToken, context.terminalMeterValuesRequest) ??
+        previousToken
+      context.stopTransactionSnapshot = previousStopTransactionSnapshot
+      context.stopTransactionHasPublicKey = false
+      return false
+    }
+    context.terminalRejectionTransferred = true
+    return true
   }
 }
