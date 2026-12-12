@@ -21,6 +21,7 @@ import {
   OCPP20ComponentName,
   OCPP20ReadingContextEnumType,
   OCPP20RequiredVariableName,
+  type OCPP20SampledValue,
   OCPP20TransactionEventEnumType,
   type OCPP20TransactionEventRequest,
   type QueuedTransactionEvent,
@@ -285,6 +286,14 @@ const getPersistedCandidateRawPublicKey = (candidate: unknown): string | undefin
   }
   return undefined
 }
+
+const getPersistedCandidateTransactionId = (candidate: unknown): string | undefined =>
+  isJsonObject(candidate) &&
+  isJsonObject(candidate.request) &&
+  isJsonObject(candidate.request.transactionInfo) &&
+  typeof candidate.request.transactionInfo.transactionId === 'string'
+    ? candidate.request.transactionInfo.transactionId
+    : undefined
 
 export type PersistedTransactionEventRequestValidator = (
   request: OCPP20TransactionEventRequest
@@ -591,6 +600,505 @@ export const toIndexedStatusEntries = <T>(
     : (statuses as T[]).map((status, index): [number, T] => [index, status])
 }
 
+const classifyPersistedQueueCandidate = (
+  candidate: unknown,
+  ownerEvseId: number,
+  ownerConnectorId: number,
+  validateRequest: PersistedTransactionEventRequestValidator,
+  ownerCohorts: {
+    invalidOwnerCohorts: Set<string>
+    legacyOwnerAttestations: Set<string>
+    legacyOwnerCohorts: Set<string>
+  }
+): void => {
+  if (
+    !isJsonObject(candidate) ||
+    !isJsonObject(candidate.request) ||
+    !isJsonObject(candidate.request.transactionInfo) ||
+    typeof candidate.request.transactionInfo.transactionId !== 'string'
+  ) {
+    return
+  }
+  const candidateTransactionId = candidate.request.transactionInfo.transactionId
+  const hasOwnerEvseId = Object.hasOwn(candidate, 'ownerEvseId')
+  const hasOwnerConnectorId = Object.hasOwn(candidate, 'ownerConnectorId')
+  if (!hasOwnerEvseId && !hasOwnerConnectorId) {
+    ownerCohorts.legacyOwnerCohorts.add(candidateTransactionId)
+  } else if (
+    !hasOwnerEvseId ||
+    !hasOwnerConnectorId ||
+    candidate.ownerEvseId !== ownerEvseId ||
+    candidate.ownerConnectorId !== ownerConnectorId
+  ) {
+    ownerCohorts.invalidOwnerCohorts.add(candidateTransactionId)
+  }
+  const requestEvse = candidate.request.evse
+  if (
+    isJsonObject(requestEvse) &&
+    (requestEvse.id !== ownerEvseId ||
+      (requestEvse.connectorId != null && requestEvse.connectorId !== ownerConnectorId))
+  ) {
+    ownerCohorts.invalidOwnerCohorts.add(candidateTransactionId)
+  }
+  if (
+    candidate.request.eventType === OCPP20TransactionEventEnumType.Started &&
+    validateRequest(candidate.request as unknown as OCPP20TransactionEventRequest) &&
+    isJsonObject(requestEvse) &&
+    requestEvse.id === ownerEvseId &&
+    (requestEvse.connectorId == null || requestEvse.connectorId === ownerConnectorId)
+  ) {
+    ownerCohorts.legacyOwnerAttestations.add(candidateTransactionId)
+  }
+}
+
+const classifyPersistedQueueOwners = (
+  persistedQueue: unknown[],
+  validateRequest: PersistedTransactionEventRequestValidator,
+  ownerEvseId: number,
+  ownerConnectorId: number
+): { invalidOwnerCohorts: Set<string>; legacyOwnerCohorts: Set<string> } => {
+  const ownerCohorts = {
+    invalidOwnerCohorts: new Set<string>(),
+    legacyOwnerAttestations: new Set<string>(),
+    legacyOwnerCohorts: new Set<string>(),
+  }
+  for (const candidate of persistedQueue) {
+    classifyPersistedQueueCandidate(
+      candidate,
+      ownerEvseId,
+      ownerConnectorId,
+      validateRequest,
+      ownerCohorts
+    )
+  }
+  for (const legacyTransactionId of ownerCohorts.legacyOwnerCohorts) {
+    if (!ownerCohorts.legacyOwnerAttestations.has(legacyTransactionId)) {
+      ownerCohorts.invalidOwnerCohorts.add(legacyTransactionId)
+    }
+  }
+  return {
+    invalidOwnerCohorts: ownerCohorts.invalidOwnerCohorts,
+    legacyOwnerCohorts: ownerCohorts.legacyOwnerCohorts,
+  }
+}
+
+const applyUpdatedEventIntervalConsumption = (
+  queuedEvent: QueuedTransactionEvent,
+  transactionId: string | undefined,
+  numberOfPhases: number,
+  inletToOutputEfficiency: number
+): void => {
+  if (
+    queuedEvent.request.eventType !== OCPP20TransactionEventEnumType.Updated ||
+    queuedEvent.transactionEnergyActiveImportIntervalConsumption != null ||
+    queuedEvent.request.transactionInfo.transactionId !== transactionId ||
+    queuedEvent.request.meterValue == null
+  ) {
+    return
+  }
+  const intervalConsumption: Record<string, number> = {}
+  for (const sampleClock of [true, false]) {
+    const baselineKey = buildConfigKey(
+      sampleClock ? OCPP20ComponentName.AlignedDataCtrlr : OCPP20ComponentName.SampledDataCtrlr,
+      sampleClock
+        ? OCPP20RequiredVariableName.Measurands
+        : OCPP20RequiredVariableName.TxUpdatedMeasurands
+    )
+    for (const meterValue of queuedEvent.request.meterValue) {
+      const cadenceMeterValue = {
+        ...meterValue,
+        sampledValue: meterValue.sampledValue.filter(
+          sampledValue =>
+            (sampledValue.context === OCPP20ReadingContextEnumType.SAMPLE_CLOCK) === sampleClock
+        ),
+      }
+      if (isEmpty(cadenceMeterValue.sampledValue)) continue
+      const representedEnergyWh = getRepresentedTransactionIntervalEnergyWh(
+        cadenceMeterValue,
+        numberOfPhases,
+        inletToOutputEfficiency
+      )
+      if (representedEnergyWh > 0) {
+        intervalConsumption[baselineKey] =
+          (intervalConsumption[baselineKey] ?? 0) + representedEnergyWh
+      }
+    }
+  }
+  if (!isEmpty(intervalConsumption)) {
+    queuedEvent.transactionEnergyActiveImportIntervalConsumption = intervalConsumption
+  }
+}
+
+const isRemovedActiveCarrierCandidate = (
+  candidate: unknown,
+  candidateTransactionId: string | undefined,
+  candidatePublicKey: string | undefined,
+  transactionId: string | undefined,
+  invalidOwnerCohorts: Set<string>
+): boolean =>
+  transactionId != null &&
+  candidateTransactionId === transactionId &&
+  (!isJsonObject(candidate) || candidate.deliveryAttempted !== true) &&
+  (candidatePublicKey != null || invalidOwnerCohorts.has(candidateTransactionId))
+
+const resolveDuplicatePreparedEvent = (
+  preparedQueue: QueuedTransactionEvent[],
+  preparedEventIndexes: Map<string, number>,
+  queuedEvent: QueuedTransactionEvent,
+  transactionId: string | undefined,
+  duplicatePublicKeys: Map<string, string>
+):
+  | undefined
+  | {
+    carrierRemoved: boolean
+    replaceExisting: boolean
+    replacementIndex: number
+  } => {
+  const queuedTransactionId = queuedEvent.request.transactionInfo.transactionId
+  const eventKey = `${queuedTransactionId}\u0000${queuedEvent.seqNo.toString()}`
+  const existingIndex = preparedEventIndexes.get(eventKey)
+  if (existingIndex == null) {
+    preparedEventIndexes.set(eventKey, preparedQueue.length)
+    return undefined
+  }
+  const existingEvent = preparedQueue[existingIndex]
+  const replaceExisting =
+    queuedEvent.deliveryAttempted === true && existingEvent.deliveryAttempted !== true
+  const discardedEvent = replaceExisting ? existingEvent : queuedEvent
+  const discardedPublicKey = discardedEvent.request.meterValue
+    ?.flatMap(meterValue => meterValue.sampledValue)
+    .map(getRawSignedMeterValuePublicKey)
+    .find(publicKey => isNotEmptyString(publicKey))
+  const carrierRemoved =
+    queuedTransactionId === transactionId &&
+    discardedEvent.deliveryAttempted !== true &&
+    discardedPublicKey != null
+  const retainedEvent = replaceExisting ? queuedEvent : existingEvent
+  if (
+    retainedEvent.deliveryAttempted !== true &&
+    discardedEvent.deliveryAttempted !== true &&
+    discardedPublicKey != null &&
+    !duplicatePublicKeys.has(queuedTransactionId)
+  ) {
+    duplicatePublicKeys.set(queuedTransactionId, discardedPublicKey)
+  }
+  return { carrierRemoved, replaceExisting, replacementIndex: existingIndex }
+}
+
+const buildPreparedTransactionQueue = (
+  persistedQueue: unknown[],
+  transactionId: string | undefined,
+  invalidOwnerCohorts: Set<string>,
+  legacyOwnerCohorts: Set<string>,
+  validateRequest: PersistedTransactionEventRequestValidator,
+  ownerEvseId: number,
+  ownerConnectorId: number,
+  numberOfPhases: number,
+  inletToOutputEfficiency: number
+): {
+  duplicatePublicKeys: Map<string, string>
+  preparedQueue: QueuedTransactionEvent[]
+  removedActivePublicKeyCarrier: boolean
+} => {
+  let removedActivePublicKeyCarrier = false
+  const preparedQueue: QueuedTransactionEvent[] = []
+  const preparedEventIndexes = new Map<string, number>()
+  const duplicatePublicKeys = new Map<string, string>()
+  for (const candidate of persistedQueue) {
+    const candidateTransactionId = getPersistedCandidateTransactionId(candidate)
+    const queuedEvent =
+      candidateTransactionId == null || invalidOwnerCohorts.has(candidateTransactionId)
+        ? undefined
+        : prepareQueuedTransactionEvent(
+          candidate,
+          validateRequest,
+          ownerEvseId,
+          ownerConnectorId,
+          legacyOwnerCohorts.has(candidateTransactionId)
+        )
+    if (queuedEvent == null) {
+      if (
+        isRemovedActiveCarrierCandidate(
+          candidate,
+          candidateTransactionId,
+          getPersistedCandidateRawPublicKey(candidate),
+          transactionId,
+          invalidOwnerCohorts
+        )
+      ) {
+        removedActivePublicKeyCarrier = true
+      }
+      continue
+    }
+    const duplicateReplacement = resolveDuplicatePreparedEvent(
+      preparedQueue,
+      preparedEventIndexes,
+      queuedEvent,
+      transactionId,
+      duplicatePublicKeys
+    )
+    if (duplicateReplacement == null) {
+      applyUpdatedEventIntervalConsumption(
+        queuedEvent,
+        transactionId,
+        numberOfPhases,
+        inletToOutputEfficiency
+      )
+      preparedQueue.push(queuedEvent)
+      continue
+    }
+    if (duplicateReplacement.carrierRemoved) {
+      removedActivePublicKeyCarrier = true
+    }
+    if (!duplicateReplacement.replaceExisting) continue
+    applyUpdatedEventIntervalConsumption(
+      queuedEvent,
+      transactionId,
+      numberOfPhases,
+      inletToOutputEfficiency
+    )
+    preparedQueue[duplicateReplacement.replacementIndex] = queuedEvent
+  }
+  return { duplicatePublicKeys, preparedQueue, removedActivePublicKeyCarrier }
+}
+
+const trackSampledValuePublicKey = (
+  sampledValue: OCPP20SampledValue,
+  queuedTransactionId: string,
+  queuedEvent: QueuedTransactionEvent,
+  transactionsWithPublicKeys: Set<string>,
+  publicKeyReplacements: Map<string, ReturnType<typeof getMutableSignedMeterValue>>
+): void => {
+  const signedMeterValue = getMutableSignedMeterValue(sampledValue)
+  if (signedMeterValue == null) return
+  if (isNotEmptyString(signedMeterValue.publicKey)) {
+    transactionsWithPublicKeys.add(queuedTransactionId)
+  } else if (
+    queuedEvent.deliveryAttempted !== true &&
+    !publicKeyReplacements.has(queuedTransactionId)
+  ) {
+    publicKeyReplacements.set(queuedTransactionId, signedMeterValue)
+  }
+}
+
+const collectTransactionPublicKeys = (
+  preparedQueue: QueuedTransactionEvent[]
+): {
+  publicKeyReplacements: Map<string, ReturnType<typeof getMutableSignedMeterValue>>
+  transactionsWithPublicKeys: Set<string>
+} => {
+  const transactionsWithPublicKeys = new Set<string>()
+  const publicKeyReplacements = new Map<string, ReturnType<typeof getMutableSignedMeterValue>>()
+  for (const queuedEvent of preparedQueue) {
+    const queuedTransactionId = queuedEvent.request.transactionInfo.transactionId
+    for (const meterValue of queuedEvent.request.meterValue ?? []) {
+      for (const sampledValue of meterValue.sampledValue) {
+        trackSampledValuePublicKey(
+          sampledValue,
+          queuedTransactionId,
+          queuedEvent,
+          transactionsWithPublicKeys,
+          publicKeyReplacements
+        )
+      }
+    }
+  }
+  return { publicKeyReplacements, transactionsWithPublicKeys }
+}
+
+const applyPersistedQueuePublicKeyReplacements = (
+  preparedQueue: QueuedTransactionEvent[],
+  duplicatePublicKeys: Map<string, string>,
+  transactionId: string | undefined
+): boolean => {
+  const { publicKeyReplacements, transactionsWithPublicKeys } =
+    collectTransactionPublicKeys(preparedQueue)
+  let removedActivePublicKeyCarrier = false
+  for (const [duplicateTransactionId, publicKey] of duplicatePublicKeys) {
+    if (transactionsWithPublicKeys.has(duplicateTransactionId)) continue
+    const replacement = publicKeyReplacements.get(duplicateTransactionId)
+    if (replacement != null) {
+      replacement.publicKey = publicKey
+      transactionsWithPublicKeys.add(duplicateTransactionId)
+    } else if (duplicateTransactionId === transactionId) {
+      removedActivePublicKeyCarrier = true
+    }
+  }
+  return removedActivePublicKeyCarrier
+}
+
+const finalizePersistedTransactionEventQueue = (
+  connectorStatus: ConnectorStatus,
+  validateRequest: PersistedTransactionEventRequestValidator,
+  ownerEvseId: number,
+  ownerConnectorId: number,
+  numberOfPhases: number,
+  inletToOutputEfficiency: number
+): void => {
+  const transactionId = connectorStatus.transactionId?.toString()
+  const persistedQueue = connectorStatus.transactionEventQueue as unknown[]
+  const { invalidOwnerCohorts, legacyOwnerCohorts } = classifyPersistedQueueOwners(
+    persistedQueue,
+    validateRequest,
+    ownerEvseId,
+    ownerConnectorId
+  )
+  const {
+    duplicatePublicKeys,
+    preparedQueue,
+    removedActivePublicKeyCarrier: discardedCarrierRemoved,
+  } = buildPreparedTransactionQueue(
+    persistedQueue,
+    transactionId,
+    invalidOwnerCohorts,
+    legacyOwnerCohorts,
+    validateRequest,
+    ownerEvseId,
+    ownerConnectorId,
+    numberOfPhases,
+    inletToOutputEfficiency
+  )
+  let removedActivePublicKeyCarrier = discardedCarrierRemoved
+  if (applyPersistedQueuePublicKeyReplacements(preparedQueue, duplicatePublicKeys, transactionId)) {
+    removedActivePublicKeyCarrier = true
+  }
+  const activeTransactionMaxSeqNo =
+    transactionId != null
+      ? preparedQueue.reduce(
+        (maximumSeqNo, queuedEvent) =>
+          queuedEvent.request.transactionInfo.transactionId === transactionId
+            ? Math.max(maximumSeqNo, queuedEvent.seqNo)
+            : maximumSeqNo,
+        connectorStatus.transactionSeqNo ?? -1
+      )
+      : -1
+  connectorStatus.transactionEventQueue = preparedQueue
+  const bounded = boundTransactionEventQueue(connectorStatus)
+
+  if (
+    transactionId != null &&
+    bounded.removedEvents.some(
+      queuedEvent =>
+        queuedEvent.deliveryAttempted !== true &&
+        queuedEvent.request.transactionInfo.transactionId === transactionId &&
+        queuedEvent.request.meterValue?.some(meterValue =>
+          meterValue.sampledValue.some(sampledValue =>
+            isNotEmptyString(getRawSignedMeterValuePublicKey(sampledValue))
+          )
+        ) === true
+    )
+  ) {
+    removedActivePublicKeyCarrier = true
+  }
+  if (activeTransactionMaxSeqNo >= 0) {
+    connectorStatus.transactionSeqNo = activeTransactionMaxSeqNo
+  }
+  if (
+    removedActivePublicKeyCarrier &&
+    connectorStatus.publicKeySentInTransaction === true &&
+    transactionId != null &&
+    preparedQueue.every(
+      queuedEvent =>
+        queuedEvent.request.transactionInfo.transactionId !== transactionId ||
+        queuedEvent.request.meterValue?.every(meterValue =>
+          meterValue.sampledValue.every(
+            sampledValue => !isNotEmptyString(getRawSignedMeterValuePublicKey(sampledValue))
+          )
+        ) !== false
+    )
+  ) {
+    connectorStatus.publicKeySentInTransaction = false
+  }
+}
+
+const hasQueuedTransactionEventOfType = (
+  connectorStatus: ConnectorStatus,
+  transactionId: string | undefined,
+  eventType: OCPP20TransactionEventEnumType
+): boolean =>
+  transactionId != null &&
+  connectorStatus.transactionEventQueue?.some(
+    queuedEvent =>
+      queuedEvent.request.eventType === eventType &&
+      queuedEvent.request.transactionInfo.transactionId === transactionId
+  ) === true
+
+const throwIfMissingTerminalEventForMaxSeqNo = (
+  connectorStatus: ConnectorStatus,
+  transactionId: string
+): void => {
+  if (connectorStatus.transactionSeqNo !== Number.MAX_SAFE_INTEGER) return
+  const hasTerminalEvent =
+    connectorStatus.transactionEventQueue?.some(
+      queuedEvent =>
+        queuedEvent.request.transactionInfo.transactionId === transactionId &&
+        queuedEvent.request.eventType === OCPP20TransactionEventEnumType.Ended
+    ) === true
+  if (!hasTerminalEvent) {
+    throw new BaseError(
+      `Persisted active transaction ${transactionId} cannot allocate a safe sequence number after ${Number.MAX_SAFE_INTEGER.toString()}`
+    )
+  }
+}
+
+const finalizePersistedTransactionQueueLifecycle = (connectorStatus: ConnectorStatus): void => {
+  let transactionId = connectorStatus.transactionId?.toString()
+  if (transactionId != null) {
+    throwIfMissingTerminalEventForMaxSeqNo(connectorStatus, transactionId)
+  }
+  const hasQueuedTransactionEvent =
+    transactionId != null &&
+    connectorStatus.transactionEventQueue?.some(
+      queuedEvent => queuedEvent.request.transactionInfo.transactionId === transactionId
+    ) === true
+  if (
+    transactionId != null &&
+    connectorStatus.transactionStarted !== true &&
+    connectorStatus.transactionStartedExhaustedTransactionId === transactionId &&
+    !hasQueuedTransactionEvent
+  ) {
+    resetConnectorStatus(connectorStatus)
+    transactionId = undefined
+  }
+  const ownsExhaustedStartedTransaction =
+    transactionId != null &&
+    connectorStatus.transactionStartedExhaustedTransactionId === transactionId
+  if (
+    connectorStatus.transactionStartedExhaustedTransactionId != null &&
+    !ownsExhaustedStartedTransaction
+  ) {
+    delete connectorStatus.transactionStartedExhaustedTransactionId
+  }
+  const ownsQueuedStartedEvent =
+    connectorStatus.transactionStarted !== true &&
+    hasQueuedTransactionEventOfType(
+      connectorStatus,
+      transactionId,
+      OCPP20TransactionEventEnumType.Started
+    )
+  const ownsQueuedEndedEvent = hasQueuedTransactionEventOfType(
+    connectorStatus,
+    transactionId,
+    OCPP20TransactionEventEnumType.Ended
+  )
+  if (ownsQueuedEndedEvent) {
+    delete connectorStatus.transactionStarting
+    connectorStatus.transactionEnding = true
+  } else if (
+    connectorStatus.transactionStarted !== true &&
+    (ownsQueuedStartedEvent || ownsExhaustedStartedTransaction)
+  ) {
+    connectorStatus.transactionStarted = false
+    connectorStatus.transactionStarting = true
+  }
+  connectorStatus.transactionRestored =
+    transactionId != null &&
+    (connectorStatus.transactionStarted === true ||
+      ownsQueuedStartedEvent ||
+      ownsQueuedEndedEvent ||
+      ownsExhaustedStartedTransaction)
+}
+
 /**
  * Validates and rehydrates a persisted OCPP 2.0 TransactionEvent queue before
  * deriving sequence, signing, or lifecycle ownership from it.
@@ -625,311 +1133,16 @@ export const preparePersistedTransactionEventQueue = (
     delete connectorStatus.transactionEventQueue
     connectorStatus.publicKeySentInTransaction = false
   } else if (isNotEmptyArray(connectorStatus.transactionEventQueue)) {
-    const transactionId = connectorStatus.transactionId?.toString()
-    const persistedQueue = connectorStatus.transactionEventQueue as unknown[]
-    const invalidOwnerCohorts = new Set<string>()
-    const legacyOwnerCohorts = new Set<string>()
-    const legacyOwnerAttestations = new Set<string>()
-    for (const candidate of persistedQueue) {
-      if (
-        !isJsonObject(candidate) ||
-        !isJsonObject(candidate.request) ||
-        !isJsonObject(candidate.request.transactionInfo) ||
-        typeof candidate.request.transactionInfo.transactionId !== 'string'
-      ) {
-        continue
-      }
-      const candidateTransactionId = candidate.request.transactionInfo.transactionId
-      const hasOwnerEvseId = Object.hasOwn(candidate, 'ownerEvseId')
-      const hasOwnerConnectorId = Object.hasOwn(candidate, 'ownerConnectorId')
-      if (!hasOwnerEvseId && !hasOwnerConnectorId) {
-        legacyOwnerCohorts.add(candidateTransactionId)
-      } else if (
-        !hasOwnerEvseId ||
-        !hasOwnerConnectorId ||
-        candidate.ownerEvseId !== ownerEvseId ||
-        candidate.ownerConnectorId !== ownerConnectorId
-      ) {
-        invalidOwnerCohorts.add(candidateTransactionId)
-      }
-      const requestEvse = candidate.request.evse
-      if (
-        isJsonObject(requestEvse) &&
-        (requestEvse.id !== ownerEvseId ||
-          (requestEvse.connectorId != null && requestEvse.connectorId !== ownerConnectorId))
-      ) {
-        invalidOwnerCohorts.add(candidateTransactionId)
-      }
-      if (
-        candidate.request.eventType === OCPP20TransactionEventEnumType.Started &&
-        validateRequest(candidate.request as unknown as OCPP20TransactionEventRequest) &&
-        isJsonObject(requestEvse) &&
-        requestEvse.id === ownerEvseId &&
-        (requestEvse.connectorId == null || requestEvse.connectorId === ownerConnectorId)
-      ) {
-        legacyOwnerAttestations.add(candidateTransactionId)
-      }
-    }
-    for (const legacyTransactionId of legacyOwnerCohorts) {
-      if (!legacyOwnerAttestations.has(legacyTransactionId)) {
-        invalidOwnerCohorts.add(legacyTransactionId)
-      }
-    }
-    let removedActivePublicKeyCarrier = false
-    const preparedQueue: QueuedTransactionEvent[] = []
-    const preparedEventIndexes = new Map<string, number>()
-    const duplicatePublicKeys = new Map<string, string>()
-    for (const candidate of connectorStatus.transactionEventQueue as unknown[]) {
-      const candidateTransactionId =
-        isJsonObject(candidate) &&
-        isJsonObject(candidate.request) &&
-        isJsonObject(candidate.request.transactionInfo) &&
-        typeof candidate.request.transactionInfo.transactionId === 'string'
-          ? candidate.request.transactionInfo.transactionId
-          : undefined
-      const candidatePublicKey = getPersistedCandidateRawPublicKey(candidate)
-      const queuedEvent =
-        candidateTransactionId == null || invalidOwnerCohorts.has(candidateTransactionId)
-          ? undefined
-          : prepareQueuedTransactionEvent(
-            candidate,
-            validateRequest,
-            ownerEvseId,
-            ownerConnectorId,
-            legacyOwnerCohorts.has(candidateTransactionId)
-          )
-      let replacementIndex: number | undefined
-      if (queuedEvent != null) {
-        const queuedTransactionId = queuedEvent.request.transactionInfo.transactionId
-        const eventKey = `${queuedTransactionId}\u0000${queuedEvent.seqNo.toString()}`
-        const existingIndex = preparedEventIndexes.get(eventKey)
-        if (existingIndex != null) {
-          const existingEvent = preparedQueue[existingIndex]
-          const replaceExisting =
-            queuedEvent.deliveryAttempted === true && existingEvent.deliveryAttempted !== true
-          const discardedEvent = replaceExisting ? existingEvent : queuedEvent
-          const discardedPublicKey = discardedEvent.request.meterValue
-            ?.flatMap(meterValue => meterValue.sampledValue)
-            .map(getRawSignedMeterValuePublicKey)
-            .find(publicKey => isNotEmptyString(publicKey))
-          if (
-            queuedTransactionId === transactionId &&
-            discardedEvent.deliveryAttempted !== true &&
-            discardedPublicKey != null
-          ) {
-            removedActivePublicKeyCarrier = true
-          }
-          const retainedEvent = replaceExisting ? queuedEvent : existingEvent
-          if (
-            retainedEvent.deliveryAttempted !== true &&
-            discardedEvent.deliveryAttempted !== true &&
-            discardedPublicKey != null &&
-            !duplicatePublicKeys.has(queuedTransactionId)
-          ) {
-            duplicatePublicKeys.set(queuedTransactionId, discardedPublicKey)
-          }
-          if (!replaceExisting) continue
-          replacementIndex = existingIndex
-        } else {
-          preparedEventIndexes.set(eventKey, preparedQueue.length)
-        }
-        if (
-          queuedEvent.request.eventType === OCPP20TransactionEventEnumType.Updated &&
-          queuedEvent.transactionEnergyActiveImportIntervalConsumption == null &&
-          queuedEvent.request.transactionInfo.transactionId === transactionId &&
-          queuedEvent.request.meterValue != null
-        ) {
-          const intervalConsumption: Record<string, number> = {}
-          for (const sampleClock of [true, false]) {
-            const baselineKey = buildConfigKey(
-              sampleClock
-                ? OCPP20ComponentName.AlignedDataCtrlr
-                : OCPP20ComponentName.SampledDataCtrlr,
-              sampleClock
-                ? OCPP20RequiredVariableName.Measurands
-                : OCPP20RequiredVariableName.TxUpdatedMeasurands
-            )
-            for (const meterValue of queuedEvent.request.meterValue) {
-              const cadenceMeterValue = {
-                ...meterValue,
-                sampledValue: meterValue.sampledValue.filter(
-                  sampledValue =>
-                    (sampledValue.context === OCPP20ReadingContextEnumType.SAMPLE_CLOCK) ===
-                    sampleClock
-                ),
-              }
-              if (isEmpty(cadenceMeterValue.sampledValue)) continue
-              const representedEnergyWh = getRepresentedTransactionIntervalEnergyWh(
-                cadenceMeterValue,
-                numberOfPhases,
-                inletToOutputEfficiency
-              )
-              if (representedEnergyWh > 0) {
-                intervalConsumption[baselineKey] =
-                  (intervalConsumption[baselineKey] ?? 0) + representedEnergyWh
-              }
-            }
-          }
-          if (!isEmpty(intervalConsumption)) {
-            queuedEvent.transactionEnergyActiveImportIntervalConsumption = intervalConsumption
-          }
-        }
-        if (replacementIndex == null) preparedQueue.push(queuedEvent)
-        else preparedQueue[replacementIndex] = queuedEvent
-      } else if (
-        transactionId != null &&
-        candidateTransactionId === transactionId &&
-        (!isJsonObject(candidate) || candidate.deliveryAttempted !== true) &&
-        (candidatePublicKey != null || invalidOwnerCohorts.has(candidateTransactionId))
-      ) {
-        removedActivePublicKeyCarrier = true
-      }
-    }
-    const transactionsWithPublicKeys = new Set<string>()
-    const publicKeyReplacements = new Map<string, ReturnType<typeof getMutableSignedMeterValue>>()
-    for (const queuedEvent of preparedQueue) {
-      const queuedTransactionId = queuedEvent.request.transactionInfo.transactionId
-      for (const meterValue of queuedEvent.request.meterValue ?? []) {
-        for (const sampledValue of meterValue.sampledValue) {
-          const signedMeterValue = getMutableSignedMeterValue(sampledValue)
-          if (signedMeterValue == null) continue
-          if (isNotEmptyString(signedMeterValue.publicKey)) {
-            transactionsWithPublicKeys.add(queuedTransactionId)
-          } else if (
-            queuedEvent.deliveryAttempted !== true &&
-            !publicKeyReplacements.has(queuedTransactionId)
-          ) {
-            publicKeyReplacements.set(queuedTransactionId, signedMeterValue)
-          }
-        }
-      }
-    }
-    for (const [duplicateTransactionId, publicKey] of duplicatePublicKeys) {
-      if (transactionsWithPublicKeys.has(duplicateTransactionId)) continue
-      const replacement = publicKeyReplacements.get(duplicateTransactionId)
-      if (replacement != null) {
-        replacement.publicKey = publicKey
-        transactionsWithPublicKeys.add(duplicateTransactionId)
-      } else if (duplicateTransactionId === transactionId) {
-        removedActivePublicKeyCarrier = true
-      }
-    }
-    const activeTransactionMaxSeqNo =
-      transactionId != null
-        ? preparedQueue.reduce(
-          (maximumSeqNo, queuedEvent) =>
-            queuedEvent.request.transactionInfo.transactionId === transactionId
-              ? Math.max(maximumSeqNo, queuedEvent.seqNo)
-              : maximumSeqNo,
-          connectorStatus.transactionSeqNo ?? -1
-        )
-        : -1
-    connectorStatus.transactionEventQueue = preparedQueue
-    const bounded = boundTransactionEventQueue(connectorStatus)
-
-    if (
-      transactionId != null &&
-      bounded.removedEvents.some(
-        queuedEvent =>
-          queuedEvent.deliveryAttempted !== true &&
-          queuedEvent.request.transactionInfo.transactionId === transactionId &&
-          queuedEvent.request.meterValue?.some(meterValue =>
-            meterValue.sampledValue.some(sampledValue =>
-              isNotEmptyString(getRawSignedMeterValuePublicKey(sampledValue))
-            )
-          ) === true
-      )
-    ) {
-      removedActivePublicKeyCarrier = true
-    }
-    if (activeTransactionMaxSeqNo >= 0) {
-      connectorStatus.transactionSeqNo = activeTransactionMaxSeqNo
-    }
-    if (
-      removedActivePublicKeyCarrier &&
-      connectorStatus.publicKeySentInTransaction === true &&
-      transactionId != null &&
-      preparedQueue.every(
-        queuedEvent =>
-          queuedEvent.request.transactionInfo.transactionId !== transactionId ||
-          queuedEvent.request.meterValue?.every(meterValue =>
-            meterValue.sampledValue.every(
-              sampledValue => !isNotEmptyString(getRawSignedMeterValuePublicKey(sampledValue))
-            )
-          ) !== false
-      )
-    ) {
-      connectorStatus.publicKeySentInTransaction = false
-    }
+    finalizePersistedTransactionEventQueue(
+      connectorStatus,
+      validateRequest,
+      ownerEvseId,
+      ownerConnectorId,
+      numberOfPhases,
+      inletToOutputEfficiency
+    )
   }
-  let transactionId = connectorStatus.transactionId?.toString()
-  if (transactionId != null && connectorStatus.transactionSeqNo === Number.MAX_SAFE_INTEGER) {
-    const hasTerminalEvent =
-      connectorStatus.transactionEventQueue?.some(
-        queuedEvent =>
-          queuedEvent.request.transactionInfo.transactionId === transactionId &&
-          queuedEvent.request.eventType === OCPP20TransactionEventEnumType.Ended
-      ) === true
-    if (!hasTerminalEvent) {
-      throw new BaseError(
-        `Persisted active transaction ${transactionId} cannot allocate a safe sequence number after ${Number.MAX_SAFE_INTEGER.toString()}`
-      )
-    }
-  }
-  const hasQueuedTransactionEvent =
-    transactionId != null &&
-    connectorStatus.transactionEventQueue?.some(
-      queuedEvent => queuedEvent.request.transactionInfo.transactionId === transactionId
-    ) === true
-  if (
-    transactionId != null &&
-    connectorStatus.transactionStarted !== true &&
-    connectorStatus.transactionStartedExhaustedTransactionId === transactionId &&
-    !hasQueuedTransactionEvent
-  ) {
-    resetConnectorStatus(connectorStatus)
-    transactionId = undefined
-  }
-  const ownsExhaustedStartedTransaction =
-    transactionId != null &&
-    connectorStatus.transactionStartedExhaustedTransactionId === transactionId
-  if (
-    connectorStatus.transactionStartedExhaustedTransactionId != null &&
-    !ownsExhaustedStartedTransaction
-  ) {
-    delete connectorStatus.transactionStartedExhaustedTransactionId
-  }
-  const ownsQueuedStartedEvent =
-    connectorStatus.transactionStarted !== true &&
-    transactionId != null &&
-    connectorStatus.transactionEventQueue?.some(
-      queuedEvent =>
-        queuedEvent.request.eventType === OCPP20TransactionEventEnumType.Started &&
-        queuedEvent.request.transactionInfo.transactionId === transactionId
-    ) === true
-  const ownsQueuedEndedEvent =
-    transactionId != null &&
-    connectorStatus.transactionEventQueue?.some(
-      queuedEvent =>
-        queuedEvent.request.eventType === OCPP20TransactionEventEnumType.Ended &&
-        queuedEvent.request.transactionInfo.transactionId === transactionId
-    ) === true
-  if (ownsQueuedEndedEvent) {
-    delete connectorStatus.transactionStarting
-    connectorStatus.transactionEnding = true
-  } else if (
-    connectorStatus.transactionStarted !== true &&
-    (ownsQueuedStartedEvent || ownsExhaustedStartedTransaction)
-  ) {
-    connectorStatus.transactionStarted = false
-    connectorStatus.transactionStarting = true
-  }
-  connectorStatus.transactionRestored =
-    transactionId != null &&
-    (connectorStatus.transactionStarted === true ||
-      ownsQueuedStartedEvent ||
-      ownsQueuedEndedEvent ||
-      ownsExhaustedStartedTransaction)
+  finalizePersistedTransactionQueueLifecycle(connectorStatus)
   return connectorStatus
 }
 
