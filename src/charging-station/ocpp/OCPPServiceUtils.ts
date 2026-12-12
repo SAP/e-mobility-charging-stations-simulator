@@ -1132,6 +1132,16 @@ interface ResolvedMeterValueIdentity {
   transactionId?: number | string
 }
 
+/** Fields resolved by {@link resolveSampledValueFields} from a sampled-value template. */
+interface SampledValueFields {
+  context: MeterValueContext
+  location: MeterValueLocation | undefined
+  measurand: MeterValueMeasurand
+  phase: MeterValuePhase | undefined
+  unit: string | undefined
+  value: number
+}
+
 /**
  * Internal dispatch bag returned by {@link createVersionedSampledValueDispatcher}
  * and consumed by {@link buildIdentifiedMeterValue}. Not exported: kept out of the
@@ -1547,9 +1557,9 @@ export const projectSnapshotDcOutputValue = (
 const isLinePhase = (phase: MeterValuePhase | undefined): boolean =>
   resolveLinePhaseIndex(phase) != null
 
-const resolveSnapshotPhaseFamily = (
-  phase: MeterValuePhase | undefined
-): 'Aggregate' | 'Line' | 'LineToLine' | 'Neutral' | 'Unsupported' => {
+type SnapshotPhaseFamily = 'Aggregate' | 'Line' | 'LineToLine' | 'Neutral' | 'Unsupported'
+
+const resolveSnapshotPhaseFamily = (phase: MeterValuePhase | undefined): SnapshotPhaseFamily => {
   if (phase == null) return 'Aggregate'
   if (phase === MeterValuePhase.N) return 'Neutral'
   if (isLinePhase(phase)) return 'Line'
@@ -1692,7 +1702,7 @@ const applySnapshotRegisterValuesWithoutPhases = (
 const resolveSourceBaselineRawValue = (
   source: OCPP20SampledValue,
   measurand: MeterValueMeasurand,
-  phaseFamily: 'Aggregate' | 'Line' | 'LineToLine' | 'Neutral' | 'Unsupported',
+  phaseFamily: SnapshotPhaseFamily,
   numberOfPhases: number
 ): number => {
   const rawValue =
@@ -1711,6 +1721,485 @@ const resolveSourceBaselineRawValue = (
     return rawValue / numberOfPhases
   }
   return rawValue
+}
+
+interface SnapshotExpansionContext {
+  baseline: OCPP20SampledValue[]
+  buildVersionedSampledValue: BuildVersionedSampledValue
+  connectorId: number
+  context: MeterValueContext | undefined
+  enabledMeasurands: ReadonlySet<MeterValueMeasurand> | undefined
+  energyRegister: number
+  evseId: number | undefined
+  idle: boolean
+  intervalEnergy: number | undefined
+  numberOfPhases: number
+  preferBaseline: boolean
+}
+
+const resolveSnapshotIntervalEnergy = (
+  connectorStatus: ConnectorStatus | undefined,
+  transactional: boolean,
+  preferBaseline: boolean,
+  intervalBaselineKey: string
+): number | undefined =>
+  connectorStatus == null || !transactional || !preferBaseline
+    ? undefined
+    : Math.max(
+      0,
+      (connectorStatus.transactionEnergyActiveImportRegisterValue ?? 0) -
+          (connectorStatus.transactionEnergyActiveImportIntervalBaselines?.[intervalBaselineKey] ??
+            0)
+    ) + (connectorStatus.transactionEnergyActiveImportIntervalCarry?.[intervalBaselineKey] ?? 0)
+
+const dedupeSnapshotTemplatesByIdentity = (
+  chargingStation: ChargingStation,
+  templates: SampledValueTemplate[],
+  context: MeterValueContext | undefined
+): SampledValueTemplate[] => {
+  const templatesByIdentity = new Map<string, SampledValueTemplate>()
+  const isOcpp16 = chargingStation.stationInfo?.ocppVersion === OCPPVersion.VERSION_16
+  for (const template of templates) {
+    const identity = resolveSampledValueFields(template, 0, context, template.phase)
+    const key = JSON.stringify([
+      identity.phase,
+      buildSampledValueFamilyKey({
+        context: identity.context,
+        customData: isOcpp16 ? template.format : template.customData,
+        location: identity.location,
+        measurand: identity.measurand,
+        unit: isOcpp16 ? identity.unit : (template.unitOfMeasure?.unit ?? identity.unit),
+        unitCustomData: isOcpp16 ? undefined : template.unitOfMeasure?.customData,
+        unitMultiplier: isOcpp16 ? undefined : template.unitOfMeasure?.multiplier,
+      }),
+    ])
+    if (!templatesByIdentity.has(key)) templatesByIdentity.set(key, template)
+  }
+  return [...templatesByIdentity.values()]
+}
+
+const canUseLocationAgnosticStationSource = (
+  chargingStation: ChargingStation,
+  measurand: MeterValueMeasurand,
+  preferBaseline: boolean,
+  evseId: number | undefined
+): boolean =>
+  preferBaseline &&
+  evseId === 0 &&
+  (chargingStation.stationInfo?.currentOutType !== CurrentType.DC ||
+    DC_STATION_AGGREGATION_DIRECTION.has(measurand))
+
+const findSnapshotExactSource = (
+  baseline: OCPP20SampledValue[],
+  template: SampledValueTemplate,
+  measurand: MeterValueMeasurand,
+  resolvedIdentity: SampledValueFields,
+  resolvedLinePhaseIndex: number | undefined,
+  canUseLocationAgnostic: boolean,
+  preferBaseline: boolean
+): OCPP20SampledValue | undefined =>
+  baseline.find(
+    sample =>
+      (sample.measurand ?? MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER) === measurand &&
+      (sample.phase === template.phase ||
+        (resolvedLinePhaseIndex != null &&
+          resolveLinePhaseIndex(sample.phase) === resolvedLinePhaseIndex)) &&
+      canonicalizeCustomData(sample.customData) === canonicalizeCustomData(template.customData) &&
+      (sample.location === resolvedIdentity.location || canUseLocationAgnostic) &&
+      (!preferBaseline ||
+        areMeterValueUnitsCompatible(measurand, sample.unitOfMeasure?.unit, resolvedIdentity.unit))
+  )
+
+const findSnapshotAggregateSource = (
+  baseline: OCPP20SampledValue[],
+  template: SampledValueTemplate,
+  measurand: MeterValueMeasurand,
+  resolvedIdentity: SampledValueFields,
+  canUseLocationAgnostic: boolean,
+  preferBaseline: boolean
+): OCPP20SampledValue | undefined =>
+  baseline.find(
+    sample =>
+      (sample.measurand ?? MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER) === measurand &&
+      sample.phase == null &&
+      canonicalizeCustomData(sample.customData) === canonicalizeCustomData(template.customData) &&
+      (sample.location === resolvedIdentity.location || canUseLocationAgnostic) &&
+      (!preferBaseline ||
+        areMeterValueUnitsCompatible(measurand, sample.unitOfMeasure?.unit, resolvedIdentity.unit))
+  )
+
+const resolveSnapshotSource = (
+  exactSource: OCPP20SampledValue | undefined,
+  aggregateSource: OCPP20SampledValue | undefined,
+  phaseFamily: SnapshotPhaseFamily
+): OCPP20SampledValue | undefined =>
+  exactSource ??
+  (phaseFamily === 'Aggregate' || phaseFamily === 'Line' ? aggregateSource : undefined)
+
+const collectSnapshotPhasedPowerByLine = (
+  baseline: OCPP20SampledValue[],
+  template: SampledValueTemplate,
+  measurand: MeterValueMeasurand,
+  resolvedIdentity: SampledValueFields,
+  canUseLocationAgnostic: boolean,
+  source: OCPP20SampledValue | undefined,
+  phaseFamily: SnapshotPhaseFamily,
+  preferBaseline: boolean
+): Map<number, OCPP20SampledValue> => {
+  const phasedPowerByLine = new Map<number, OCPP20SampledValue>()
+  const shouldCollectPhasedPower =
+    source == null &&
+    preferBaseline &&
+    phaseFamily === 'Aggregate' &&
+    measurand === MeterValueMeasurand.POWER_ACTIVE_IMPORT
+  if (!shouldCollectPhasedPower) return phasedPowerByLine
+  for (const sample of baseline) {
+    const line = resolveLinePhaseIndex(sample.phase)
+    if (
+      line != null &&
+      !phasedPowerByLine.has(line) &&
+      canonicalizeCustomData(sample.customData) === canonicalizeCustomData(template.customData) &&
+      sample.measurand === measurand &&
+      (sample.location === resolvedIdentity.location || canUseLocationAgnostic) &&
+      areMeterValueUnitsCompatible(measurand, sample.unitOfMeasure?.unit, resolvedIdentity.unit)
+    ) {
+      phasedPowerByLine.set(line, sample)
+    }
+  }
+  return phasedPowerByLine
+}
+
+const isSnapshotPhaseAllowed = (
+  chargingStation: ChargingStation,
+  phaseFamily: SnapshotPhaseFamily,
+  templatePhase: MeterValuePhase | undefined,
+  numberOfPhases: number
+): boolean => {
+  if (phaseFamily === 'Line') {
+    const linePhaseIndex = resolveLinePhaseIndex(templatePhase)
+    return (
+      chargingStation.stationInfo?.currentOutType === CurrentType.AC &&
+      linePhaseIndex != null &&
+      linePhaseIndex <= numberOfPhases
+    )
+  }
+  if (phaseFamily === 'Neutral') {
+    return chargingStation.stationInfo?.currentOutType === CurrentType.AC
+  }
+  return true
+}
+
+const isSnapshotTemplateSkipped = (
+  chargingStation: ChargingStation,
+  measurand: MeterValueMeasurand,
+  phaseFamily: SnapshotPhaseFamily,
+  idle: boolean,
+  numberOfPhases: number
+): boolean =>
+  ((measurand === MeterValueMeasurand.CURRENT_IMPORT ||
+    measurand === MeterValueMeasurand.POWER_ACTIVE_IMPORT) &&
+    (phaseFamily === 'LineToLine' || phaseFamily === 'Neutral')) ||
+  (measurand === MeterValueMeasurand.VOLTAGE &&
+    phaseFamily === 'LineToLine' &&
+    (numberOfPhases !== 3 || chargingStation.stationInfo?.currentOutType !== CurrentType.AC)) ||
+  (measurand === MeterValueMeasurand.STATE_OF_CHARGE && (idle || phaseFamily !== 'Aggregate'))
+
+const isSnapshotRandomCurrentPowerTemplate = (
+  template: SampledValueTemplate,
+  measurand: MeterValueMeasurand,
+  source: OCPP20SampledValue | undefined,
+  phaseFamily: SnapshotPhaseFamily
+): boolean =>
+  (measurand === MeterValueMeasurand.CURRENT_IMPORT ||
+    measurand === MeterValueMeasurand.POWER_ACTIVE_IMPORT) &&
+  (isNotEmptyString(template.value) ||
+    (source == null && (phaseFamily === 'Aggregate' || phaseFamily === 'Line')))
+
+const resolveRandomCurrentPowerRawValue = (
+  chargingStation: ChargingStation,
+  expansion: SnapshotExpansionContext,
+  measurand: MeterValueMeasurand,
+  template: SampledValueTemplate,
+  phaseFamily: SnapshotPhaseFamily
+): number => {
+  const { connectorId, evseId, idle, numberOfPhases } = expansion
+  if (idle) return 0
+  const divider = resolveMeterValueUnitDivider(measurand, template.unit)
+  let maximumValue: number
+  if (measurand === MeterValueMeasurand.POWER_ACTIVE_IMPORT) {
+    const linePhaseFactor = phaseFamily === 'Line' ? numberOfPhases : 1
+    maximumValue =
+      chargingStation.getConnectorMaximumAvailablePower(connectorId, evseId) /
+      linePhaseFactor /
+      divider
+  } else if (chargingStation.stationInfo?.currentOutType === CurrentType.AC) {
+    maximumValue = ACElectricUtils.amperagePerPhaseFromPower(
+      numberOfPhases,
+      chargingStation.getConnectorMaximumAvailablePower(connectorId, evseId),
+      chargingStation.getVoltageOut()
+    )
+  } else {
+    maximumValue = DCElectricUtils.amperage(
+      chargingStation.getConnectorMaximumAvailablePower(connectorId, evseId),
+      chargingStation.getVoltageOut()
+    )
+  }
+  const minimumValue = template.minimumValue ?? 0
+  const value = isNotEmptyString(template.value)
+    ? getRandomFloatFluctuatedRounded(
+      getLimitFromSampledValueTemplateCustomValue(template.value, maximumValue, minimumValue, {
+        fallbackValue: minimumValue,
+        limitationEnabled: chargingStation.stationInfo?.customValueLimitationMeterValues,
+      }),
+      template.fluctuationPercent ?? Constants.DEFAULT_FLUCTUATION_PERCENT
+    )
+    : getRandomFloatRounded(minimumValue, maximumValue)
+  return value * divider
+}
+
+const resolveSnapshotRegisterRawValue = (
+  expansion: SnapshotExpansionContext,
+  measurand: MeterValueMeasurand,
+  source: OCPP20SampledValue | undefined,
+  phaseFamily: SnapshotPhaseFamily
+): number | undefined => {
+  const { energyRegister, evseId, numberOfPhases, preferBaseline } = expansion
+  if (evseId !== 0 && source != null && preferBaseline) {
+    return (
+      source.value *
+      resolveMeterValueUnitScale(
+        measurand,
+        source.unitOfMeasure?.unit,
+        source.unitOfMeasure?.multiplier
+      )
+    )
+  }
+  if (phaseFamily === 'Aggregate') return energyRegister
+  if (phaseFamily === 'Line') return energyRegister / numberOfPhases
+  return undefined
+}
+
+const resolveSnapshotTemplateValueRawValue = (
+  chargingStation: ChargingStation,
+  expansion: SnapshotExpansionContext,
+  measurand: MeterValueMeasurand,
+  template: SampledValueTemplate,
+  phaseFamily: SnapshotPhaseFamily,
+  source: OCPP20SampledValue | undefined
+): number | undefined => {
+  const { numberOfPhases } = expansion
+  if (measurand === MeterValueMeasurand.VOLTAGE && isNotEmptyString(template.value)) {
+    return getRandomFloatFluctuatedRounded(
+      convertToFloat(template.value),
+      template.fluctuationPercent ?? Constants.DEFAULT_FLUCTUATION_PERCENT
+    )
+  }
+  if (measurand === MeterValueMeasurand.STATE_OF_CHARGE && isNotEmptyString(template.value)) {
+    return getRandomFloatFluctuatedRounded(
+      convertToInt(template.value),
+      template.fluctuationPercent ?? Constants.DEFAULT_FLUCTUATION_PERCENT
+    )
+  }
+  if (isSnapshotRandomCurrentPowerTemplate(template, measurand, source, phaseFamily)) {
+    return resolveRandomCurrentPowerRawValue(
+      chargingStation,
+      expansion,
+      measurand,
+      template,
+      phaseFamily
+    )
+  }
+  if (
+    measurand === MeterValueMeasurand.STATE_OF_CHARGE &&
+    source == null &&
+    isValidRandomIntBounds(template.minimumValue ?? 0, Constants.SOC_MAXIMUM_PERCENT)
+  ) {
+    return randomInt(template.minimumValue ?? 0, Constants.SOC_MAXIMUM_PERCENT + 1)
+  }
+  if (source != null) {
+    return resolveSourceBaselineRawValue(source, measurand, phaseFamily, numberOfPhases)
+  }
+  if (isNotEmptyString(template.value)) {
+    return (
+      getRandomFloatFluctuatedRounded(
+        convertToFloat(template.value),
+        template.fluctuationPercent ?? Constants.DEFAULT_FLUCTUATION_PERCENT
+      ) * resolveMeterValueUnitDivider(measurand, template.unit)
+    )
+  }
+  if (measurand === MeterValueMeasurand.VOLTAGE) {
+    const nominal =
+      phaseFamily === 'LineToLine'
+        ? chargingStation.getVoltageOut() * Math.sqrt(3)
+        : chargingStation.getVoltageOut()
+    return getRandomFloatFluctuatedRounded(
+      nominal,
+      template.fluctuationPercent ?? Constants.DEFAULT_FLUCTUATION_PERCENT
+    )
+  }
+  return undefined
+}
+
+const resolveSnapshotRawValue = (
+  chargingStation: ChargingStation,
+  expansion: SnapshotExpansionContext,
+  measurand: MeterValueMeasurand,
+  template: SampledValueTemplate,
+  phaseFamily: SnapshotPhaseFamily,
+  source: OCPP20SampledValue | undefined,
+  phasedPower: number | undefined
+): number | undefined => {
+  const { idle, intervalEnergy, numberOfPhases, preferBaseline } = expansion
+  if (measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL) {
+    if (intervalEnergy != null) {
+      return phaseFamily === 'Line' ? intervalEnergy / numberOfPhases : intervalEnergy
+    }
+  } else if (measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER) {
+    return resolveSnapshotRegisterRawValue(expansion, measurand, source, phaseFamily)
+  } else if (
+    (measurand === MeterValueMeasurand.CURRENT_IMPORT ||
+      measurand === MeterValueMeasurand.VOLTAGE) &&
+    phaseFamily === 'Neutral'
+  ) {
+    return 0
+  }
+  if (isSnapshotTemplateSkipped(chargingStation, measurand, phaseFamily, idle, numberOfPhases)) {
+    return undefined
+  }
+  if (source != null && preferBaseline) {
+    return resolveSourceBaselineRawValue(source, measurand, phaseFamily, numberOfPhases)
+  }
+  if (phasedPower != null) return phasedPower
+  return resolveSnapshotTemplateValueRawValue(
+    chargingStation,
+    expansion,
+    measurand,
+    template,
+    phaseFamily,
+    source
+  )
+}
+
+const finalizeSnapshotSampledValue = (
+  chargingStation: ChargingStation,
+  expansion: SnapshotExpansionContext,
+  template: SampledValueTemplate,
+  measurand: MeterValueMeasurand,
+  location: MeterValueLocation | undefined,
+  rawValue: number
+): SampledValue => {
+  const {
+    buildVersionedSampledValue,
+    connectorId,
+    context: meterValueContext,
+    evseId,
+    preferBaseline,
+  } = expansion
+  const physicalValue = projectSnapshotDcOutputValue(
+    chargingStation,
+    connectorId,
+    evseId,
+    location,
+    measurand,
+    rawValue,
+    preferBaseline
+  )
+  const unitValue = physicalValue / resolveMeterValueUnitDivider(measurand, template.unit)
+  const value =
+    measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL
+      ? truncateTransactionIntervalValue(unitValue)
+      : roundTo(unitValue, 2)
+  return buildVersionedSampledValue(template, value, meterValueContext)
+}
+
+const buildSnapshotSampledValue = (
+  chargingStation: ChargingStation,
+  template: SampledValueTemplate,
+  expansion: SnapshotExpansionContext
+): SampledValue | undefined => {
+  const {
+    baseline,
+    context: meterValueContext,
+    enabledMeasurands,
+    evseId,
+    numberOfPhases,
+    preferBaseline,
+  } = expansion
+  const measurand = template.measurand ?? MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER
+  if (enabledMeasurands != null && !enabledMeasurands.has(measurand)) return undefined
+  const phaseFamily = resolveSnapshotPhaseFamily(template.phase)
+  if (phaseFamily === 'Unsupported') return undefined
+  if (!isSnapshotPhaseAllowed(chargingStation, phaseFamily, template.phase, numberOfPhases)) {
+    return undefined
+  }
+  const resolvedIdentity = resolveSampledValueFields(template, 0, meterValueContext, template.phase)
+  const canUseLocationAgnostic = canUseLocationAgnosticStationSource(
+    chargingStation,
+    measurand,
+    preferBaseline,
+    evseId
+  )
+  const resolvedLinePhaseIndex = resolveLinePhaseIndex(template.phase)
+  const exactSource = findSnapshotExactSource(
+    baseline,
+    template,
+    measurand,
+    resolvedIdentity,
+    resolvedLinePhaseIndex,
+    canUseLocationAgnostic,
+    preferBaseline
+  )
+  const aggregateSource = findSnapshotAggregateSource(
+    baseline,
+    template,
+    measurand,
+    resolvedIdentity,
+    canUseLocationAgnostic,
+    preferBaseline
+  )
+  const source = resolveSnapshotSource(exactSource, aggregateSource, phaseFamily)
+  const phasedPowerByLine = collectSnapshotPhasedPowerByLine(
+    baseline,
+    template,
+    measurand,
+    resolvedIdentity,
+    canUseLocationAgnostic,
+    source,
+    phaseFamily,
+    preferBaseline
+  )
+  const phasedPower =
+    phasedPowerByLine.size >= numberOfPhases
+      ? [...phasedPowerByLine.values()].reduce(
+          (total, sample) =>
+            total +
+            sample.value *
+              resolveMeterValueUnitScale(
+                measurand,
+                sample.unitOfMeasure?.unit,
+                sample.unitOfMeasure?.multiplier
+              ),
+          0
+        )
+      : undefined
+  const rawValue = resolveSnapshotRawValue(
+    chargingStation,
+    expansion,
+    measurand,
+    template,
+    phaseFamily,
+    source,
+    phasedPower
+  )
+  if (rawValue == null) return undefined
+  return finalizeSnapshotSampledValue(
+    chargingStation,
+    expansion,
+    template,
+    measurand,
+    resolvedIdentity.location,
+    rawValue
+  )
 }
 
 const expandClockAlignedSnapshotSamples = (
@@ -1757,16 +2246,12 @@ const expandClockAlignedSnapshotSamples = (
   const intervalBaselineKey = isOCPP20x(chargingStation.stationInfo?.ocppVersion)
     ? (measurandsKey ?? 'default')
     : 'default'
-  const intervalEnergy =
-    connectorStatus == null || !transactional || !preferBaseline
-      ? undefined
-      : Math.max(
-        0,
-        (connectorStatus.transactionEnergyActiveImportRegisterValue ?? 0) -
-            (connectorStatus.transactionEnergyActiveImportIntervalBaselines?.[
-              intervalBaselineKey
-            ] ?? 0)
-      ) + (connectorStatus.transactionEnergyActiveImportIntervalCarry?.[intervalBaselineKey] ?? 0)
+  const intervalEnergy = resolveSnapshotIntervalEnergy(
+    connectorStatus,
+    transactional,
+    preferBaseline,
+    intervalBaselineKey
+  )
   const expanded: SampledValue[] = []
   const resolvedTemplates: SampledValueTemplate[] = (
     sampledValueTemplates ?? resolveClockAlignedTemplates(chargingStation, connectorId, evseId)
@@ -1784,268 +2269,29 @@ const expandClockAlignedSnapshotSamples = (
         context
       )
       : resolvedTemplates
-  const templatesBeforePhaseSuppression = (() => {
-    if (sampledValueTemplates == null) return templatesWithIntervalFallback
-    const templatesByIdentity = new Map<string, SampledValueTemplate>()
-    for (const template of templatesWithIntervalFallback) {
-      const identity = resolveSampledValueFields(template, 0, context, template.phase)
-      const isOcpp16 = chargingStation.stationInfo?.ocppVersion === OCPPVersion.VERSION_16
-      const key = JSON.stringify([
-        identity.phase,
-        buildSampledValueFamilyKey({
-          context: identity.context,
-          customData: isOcpp16 ? template.format : template.customData,
-          location: identity.location,
-          measurand: identity.measurand,
-          unit: isOcpp16 ? identity.unit : (template.unitOfMeasure?.unit ?? identity.unit),
-          unitCustomData: isOcpp16 ? undefined : template.unitOfMeasure?.customData,
-          unitMultiplier: isOcpp16 ? undefined : template.unitOfMeasure?.multiplier,
-        }),
-      ])
-      if (!templatesByIdentity.has(key)) templatesByIdentity.set(key, template)
-    }
-    return [...templatesByIdentity.values()]
-  })()
+  const templatesBeforePhaseSuppression =
+    sampledValueTemplates == null
+      ? templatesWithIntervalFallback
+      : dedupeSnapshotTemplatesByIdentity(chargingStation, templatesWithIntervalFallback, context)
   const templates = registerValuesWithoutPhases
     ? applySnapshotRegisterValuesWithoutPhases(templatesBeforePhaseSuppression, context)
     : templatesBeforePhaseSuppression
-
+  const expansion: SnapshotExpansionContext = {
+    baseline,
+    buildVersionedSampledValue,
+    connectorId,
+    context,
+    enabledMeasurands,
+    energyRegister,
+    evseId,
+    idle,
+    intervalEnergy,
+    numberOfPhases,
+    preferBaseline,
+  }
   for (const template of templates) {
-    const measurand = template.measurand ?? MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER
-    if (enabledMeasurands != null && !enabledMeasurands.has(measurand)) continue
-    const phaseFamily = resolveSnapshotPhaseFamily(template.phase)
-    if (phaseFamily === 'Unsupported') continue
-    const resolvedIdentity = resolveSampledValueFields(template, 0, context, template.phase)
-    const canUseLocationAgnosticStationSource =
-      preferBaseline &&
-      evseId === 0 &&
-      (chargingStation.stationInfo?.currentOutType !== CurrentType.DC ||
-        DC_STATION_AGGREGATION_DIRECTION.has(measurand))
-    const resolvedLinePhaseIndex = resolveLinePhaseIndex(template.phase)
-    const exactSource = baseline.find(
-      sample =>
-        (sample.measurand ?? MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER) === measurand &&
-        (sample.phase === template.phase ||
-          (resolvedLinePhaseIndex != null &&
-            resolveLinePhaseIndex(sample.phase) === resolvedLinePhaseIndex)) &&
-        canonicalizeCustomData(sample.customData) === canonicalizeCustomData(template.customData) &&
-        (sample.location === resolvedIdentity.location || canUseLocationAgnosticStationSource) &&
-        (!preferBaseline ||
-          areMeterValueUnitsCompatible(
-            measurand,
-            sample.unitOfMeasure?.unit,
-            resolvedIdentity.unit
-          ))
-    )
-    if (phaseFamily === 'Line') {
-      const linePhaseIndex = resolveLinePhaseIndex(template.phase)
-      if (
-        chargingStation.stationInfo?.currentOutType !== CurrentType.AC ||
-        linePhaseIndex == null ||
-        linePhaseIndex > numberOfPhases
-      ) {
-        continue
-      }
-    }
-    if (
-      phaseFamily === 'Neutral' &&
-      chargingStation.stationInfo?.currentOutType !== CurrentType.AC
-    ) {
-      continue
-    }
-    const aggregateSource = baseline.find(
-      sample =>
-        (sample.measurand ?? MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER) === measurand &&
-        sample.phase == null &&
-        canonicalizeCustomData(sample.customData) === canonicalizeCustomData(template.customData) &&
-        (sample.location === resolvedIdentity.location || canUseLocationAgnosticStationSource) &&
-        (!preferBaseline ||
-          areMeterValueUnitsCompatible(
-            measurand,
-            sample.unitOfMeasure?.unit,
-            resolvedIdentity.unit
-          ))
-    )
-    const source =
-      exactSource ??
-      (phaseFamily === 'Aggregate' || phaseFamily === 'Line' ? aggregateSource : undefined)
-    const phasedPowerByLine = new Map<number, OCPP20SampledValue>()
-    if (
-      source == null &&
-      preferBaseline &&
-      phaseFamily === 'Aggregate' &&
-      measurand === MeterValueMeasurand.POWER_ACTIVE_IMPORT
-    ) {
-      for (const sample of baseline) {
-        const line = resolveLinePhaseIndex(sample.phase)
-        if (
-          line != null &&
-          !phasedPowerByLine.has(line) &&
-          canonicalizeCustomData(sample.customData) ===
-            canonicalizeCustomData(template.customData) &&
-          sample.measurand === measurand &&
-          (sample.location === resolvedIdentity.location || canUseLocationAgnosticStationSource) &&
-          areMeterValueUnitsCompatible(measurand, sample.unitOfMeasure?.unit, resolvedIdentity.unit)
-        ) {
-          phasedPowerByLine.set(line, sample)
-        }
-      }
-    }
-    const phasedPower =
-      phasedPowerByLine.size >= numberOfPhases
-        ? [...phasedPowerByLine.values()].reduce(
-            (total, sample) =>
-              total +
-              sample.value *
-                resolveMeterValueUnitScale(
-                  measurand,
-                  sample.unitOfMeasure?.unit,
-                  sample.unitOfMeasure?.multiplier
-                ),
-            0
-          )
-        : undefined
-    let rawValue: number | undefined
-    if (measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL && intervalEnergy != null) {
-      rawValue = phaseFamily === 'Line' ? intervalEnergy / numberOfPhases : intervalEnergy
-    } else if (measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER) {
-      if (evseId !== 0 && source != null && preferBaseline) {
-        rawValue =
-          source.value *
-          resolveMeterValueUnitScale(
-            measurand,
-            source.unitOfMeasure?.unit,
-            source.unitOfMeasure?.multiplier
-          )
-      } else if (phaseFamily === 'Aggregate') {
-        rawValue = energyRegister
-      } else if (phaseFamily === 'Line') {
-        rawValue = energyRegister / numberOfPhases
-      }
-    } else if (measurand === MeterValueMeasurand.CURRENT_IMPORT && phaseFamily === 'Neutral') {
-      rawValue = 0
-    } else if (measurand === MeterValueMeasurand.VOLTAGE && phaseFamily === 'Neutral') {
-      rawValue = 0
-    } else if (
-      (measurand === MeterValueMeasurand.CURRENT_IMPORT ||
-        measurand === MeterValueMeasurand.POWER_ACTIVE_IMPORT) &&
-      (phaseFamily === 'LineToLine' || phaseFamily === 'Neutral')
-    ) {
-      continue
-    } else if (
-      measurand === MeterValueMeasurand.VOLTAGE &&
-      phaseFamily === 'LineToLine' &&
-      (numberOfPhases !== 3 || chargingStation.stationInfo?.currentOutType !== CurrentType.AC)
-    ) {
-      continue
-    } else if (
-      measurand === MeterValueMeasurand.STATE_OF_CHARGE &&
-      (idle || phaseFamily !== 'Aggregate')
-    ) {
-      continue
-    } else if (source != null && preferBaseline) {
-      rawValue = resolveSourceBaselineRawValue(source, measurand, phaseFamily, numberOfPhases)
-    } else if (phasedPower != null) {
-      rawValue = phasedPower
-    } else if (measurand === MeterValueMeasurand.VOLTAGE && isNotEmptyString(template.value)) {
-      rawValue = getRandomFloatFluctuatedRounded(
-        convertToFloat(template.value),
-        template.fluctuationPercent ?? Constants.DEFAULT_FLUCTUATION_PERCENT
-      )
-    } else if (
-      measurand === MeterValueMeasurand.STATE_OF_CHARGE &&
-      isNotEmptyString(template.value)
-    ) {
-      rawValue = getRandomFloatFluctuatedRounded(
-        convertToInt(template.value),
-        template.fluctuationPercent ?? Constants.DEFAULT_FLUCTUATION_PERCENT
-      )
-    } else if (
-      (measurand === MeterValueMeasurand.CURRENT_IMPORT ||
-        measurand === MeterValueMeasurand.POWER_ACTIVE_IMPORT) &&
-      (isNotEmptyString(template.value) ||
-        (source == null && (phaseFamily === 'Aggregate' || phaseFamily === 'Line')))
-    ) {
-      if (idle) {
-        rawValue = 0
-      } else {
-        const divider = resolveMeterValueUnitDivider(measurand, template.unit)
-        let maximumValue: number
-        if (measurand === MeterValueMeasurand.POWER_ACTIVE_IMPORT) {
-          const linePhaseFactor = phaseFamily === 'Line' ? numberOfPhases : 1
-          maximumValue =
-            chargingStation.getConnectorMaximumAvailablePower(connectorId, evseId) /
-            linePhaseFactor /
-            divider
-        } else if (chargingStation.stationInfo?.currentOutType === CurrentType.AC) {
-          maximumValue = ACElectricUtils.amperagePerPhaseFromPower(
-            numberOfPhases,
-            chargingStation.getConnectorMaximumAvailablePower(connectorId, evseId),
-            chargingStation.getVoltageOut()
-          )
-        } else {
-          maximumValue = DCElectricUtils.amperage(
-            chargingStation.getConnectorMaximumAvailablePower(connectorId, evseId),
-            chargingStation.getVoltageOut()
-          )
-        }
-        const minimumValue = template.minimumValue ?? 0
-        const value = isNotEmptyString(template.value)
-          ? getRandomFloatFluctuatedRounded(
-            getLimitFromSampledValueTemplateCustomValue(
-              template.value,
-              maximumValue,
-              minimumValue,
-              {
-                fallbackValue: minimumValue,
-                limitationEnabled: chargingStation.stationInfo?.customValueLimitationMeterValues,
-              }
-            ),
-            template.fluctuationPercent ?? Constants.DEFAULT_FLUCTUATION_PERCENT
-          )
-          : getRandomFloatRounded(minimumValue, maximumValue)
-        rawValue = value * divider
-      }
-    } else if (
-      measurand === MeterValueMeasurand.STATE_OF_CHARGE &&
-      source == null &&
-      isValidRandomIntBounds(template.minimumValue ?? 0, Constants.SOC_MAXIMUM_PERCENT)
-    ) {
-      rawValue = randomInt(template.minimumValue ?? 0, Constants.SOC_MAXIMUM_PERCENT + 1)
-    } else if (source != null) {
-      rawValue = resolveSourceBaselineRawValue(source, measurand, phaseFamily, numberOfPhases)
-    } else if (isNotEmptyString(template.value)) {
-      rawValue =
-        getRandomFloatFluctuatedRounded(
-          convertToFloat(template.value),
-          template.fluctuationPercent ?? Constants.DEFAULT_FLUCTUATION_PERCENT
-        ) * resolveMeterValueUnitDivider(measurand, template.unit)
-    } else if (measurand === MeterValueMeasurand.VOLTAGE) {
-      const nominal =
-        phaseFamily === 'LineToLine'
-          ? chargingStation.getVoltageOut() * Math.sqrt(3)
-          : chargingStation.getVoltageOut()
-      rawValue = getRandomFloatFluctuatedRounded(
-        nominal,
-        template.fluctuationPercent ?? Constants.DEFAULT_FLUCTUATION_PERCENT
-      )
-    }
-    if (rawValue == null) continue
-    const physicalValue = projectSnapshotDcOutputValue(
-      chargingStation,
-      connectorId,
-      evseId,
-      resolvedIdentity.location,
-      measurand,
-      rawValue,
-      preferBaseline
-    )
-    const unitValue = physicalValue / resolveMeterValueUnitDivider(measurand, template.unit)
-    const value =
-      measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL
-        ? truncateTransactionIntervalValue(unitValue)
-        : roundTo(unitValue, 2)
-    expanded.push(buildVersionedSampledValue(template, value, context))
+    const sampledValue = buildSnapshotSampledValue(chargingStation, template, expansion)
+    if (sampledValue != null) expanded.push(sampledValue)
   }
   return applyClockAlignedVoltageControls(
     chargingStation,
@@ -3152,14 +3398,7 @@ export const resolveSampledValueFields = (
   value: number,
   context?: MeterValueContext,
   phase?: MeterValuePhase
-): {
-  context: MeterValueContext
-  location: MeterValueLocation | undefined
-  measurand: MeterValueMeasurand
-  phase: MeterValuePhase | undefined
-  unit: string | undefined
-  value: number
-} => {
+): SampledValueFields => {
   const sampledValueMeasurand =
     sampledValueTemplate.measurand ?? MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER
   return {
