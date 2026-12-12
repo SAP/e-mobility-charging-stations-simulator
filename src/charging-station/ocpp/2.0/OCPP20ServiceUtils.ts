@@ -5709,7 +5709,7 @@ export class OCPP20ServiceUtils {
       dcEfficiency: number
       meterValue: OCPP20MeterValue
       stationAlignedPhysicalIntervalEnergyWh: number | undefined
-      transactionId: number | string | undefined
+      transactionId: SessionTransactionId
       transactionIntervalCarryBeforeBuild: number
       transactionMeterValueDelivery: TransactionMeterValueDelivery | undefined
       transactionRegisterBeforeBuild: number
