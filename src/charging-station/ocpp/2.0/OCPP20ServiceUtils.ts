@@ -31,6 +31,7 @@ import {
   advanceStationEnergyRegister,
   advanceTransactionEnergyRegister,
   canonicalizeCustomData,
+  type CoherentSession,
   computeCoherentSampleAtTime,
   consumePendingSharedEnergy,
   getMeterValueUnitFamily,
@@ -56,6 +57,7 @@ import {
   type ConnectorStatusEnum,
   CurrentType,
   ErrorType,
+  type EvseStatus,
   isOCPP20MeterValue,
   type MeterValue,
   MeterValueLocation,
@@ -1491,6 +1493,150 @@ interface BuiltTransactionEventSendState {
   transportErrorReported: boolean
 }
 
+interface ClockAlignedEvseSweepState {
+  connectors: [number, ConnectorStatus][]
+  connectorsInBuildOrder: [number, ConnectorStatus][]
+  connectorStatuses: ConnectorStatus[]
+  evseEnergyActiveImportRegisterValue: number | undefined
+  evseId: number
+  evseIntervalBaselineBeforeBuild: number | undefined
+  evseIntervalBaselineKey: string
+  evseIntervalBaselinesBeforeBuild: ClockAlignedIntervalBaselineSnapshot
+  evseInTransaction: boolean
+  evseStatus: EvseStatus
+  hasConnectorStationBaselineAtStart: boolean
+  hasValidEvseIntervalBaseline: boolean
+  idleMeterConnectorId: number | undefined
+  initialActiveIntervalSamples: Map<string, OCPP20SampledValue>
+  initialCoherentIntervalTotals: Map<string, number>
+  initialLegacyIntervalMaximums: Map<string, number>
+  meterValues: OCPP20MeterValue[]
+  physicalEvseRegisterSamples: Set<string> | undefined
+  sampledValueTemplates: SampledValueTemplate[]
+  sharedEnergyInterval: number
+  sharedEvseEnergyOwnerConnectorId: number | undefined
+  sharedIntervalObservationRecorded: boolean
+  sharedOwnerSession: CoherentSession | undefined
+  sharedOwnerStatus: ConnectorStatus | undefined
+  stationIntervalBaselinesSeeded: boolean
+  stationIntervalInitialBaselines: Map<number, number>
+  suppressEvseEmission: boolean
+  useInitialActiveIntervalObservation: boolean
+  usesEvseMeterTemplate: boolean
+}
+
+interface ClockAlignedIntervalBaselineConsumption {
+  evseIntervalBaseline: boolean
+  stationIntervalBaseline: boolean
+}
+
+type ClockAlignedIntervalBaselineSnapshot = Map<ConnectorStatus, number | undefined>
+
+interface ClockAlignedMeterValuesSweepContext {
+  alignedEnergySamples: boolean
+  alignedInterval: number
+  alignedIntervalBaselineKey: string
+  alignedIntervalEnergySamples: boolean
+  canSendNonTransactional: boolean
+  chargingStation: ChargingStation
+  measurandsKey: ConfigurationKeyType
+  pendingRequests: { evseId: number; send: () => Promise<void> }[]
+  physicalMeterValues: OCPP20MeterValue[]
+  responseTimeoutMs: number
+  stationIntervalBaselineKey: string
+  stationIntervalBaselinesBeforeBuild: ClockAlignedIntervalBaselineSnapshot
+  timestamp: Date
+  transactionEnergyNominalInterval: number | undefined
+}
+
+const captureIntervalBaselineSnapshot = (
+  entries: Iterable<{ connectorStatus: ConnectorStatus }>,
+  baselineKey: string
+): ClockAlignedIntervalBaselineSnapshot =>
+  new Map(
+    [...entries].map(({ connectorStatus }) => [
+      connectorStatus,
+      connectorStatus.energyActiveImportIntervalBaselines?.[baselineKey],
+    ])
+  )
+
+const restoreIntervalBaselineForKey = (
+  connectorStatus: ConnectorStatus,
+  baselineKey: string,
+  baselinesBeforeBuild: ClockAlignedIntervalBaselineSnapshot
+): void => {
+  const baseline = baselinesBeforeBuild.get(connectorStatus)
+  if (baseline == null) {
+    const baselines = connectorStatus.energyActiveImportIntervalBaselines
+    if (baselines != null) {
+      const { [baselineKey]: _removed, ...remainingBaselines } = baselines
+      connectorStatus.energyActiveImportIntervalBaselines = remainingBaselines
+    }
+  } else {
+    connectorStatus.energyActiveImportIntervalBaselines ??= {}
+    connectorStatus.energyActiveImportIntervalBaselines[baselineKey] = baseline
+  }
+}
+
+const restoreIntervalBaselinesForKey = (
+  baselineKey: string,
+  baselinesBeforeBuild: ClockAlignedIntervalBaselineSnapshot
+): void => {
+  for (const connectorStatus of baselinesBeforeBuild.keys()) {
+    restoreIntervalBaselineForKey(connectorStatus, baselineKey, baselinesBeforeBuild)
+  }
+}
+
+const restoreEvseAggregateIntervalBaseline = (state: ClockAlignedEvseSweepState): void => {
+  if (state.evseIntervalBaselineBeforeBuild == null) {
+    delete state.evseStatus.energyActiveImportIntervalBaseline
+  } else {
+    state.evseStatus.energyActiveImportIntervalBaseline = state.evseIntervalBaselineBeforeBuild
+  }
+}
+
+const isValidEvseIntervalBaseline = (baseline: number | undefined): baseline is number =>
+  typeof baseline === 'number' && Number.isFinite(baseline) && baseline >= 0
+
+const sumConnectorEnergyRegisters = (connectorStatuses: Iterable<ConnectorStatus>): number => {
+  let total = 0
+  for (const connectorStatus of connectorStatuses) {
+    total += Math.max(0, connectorStatus.energyActiveImportRegisterValue ?? 0)
+  }
+  return total
+}
+
+const consumeConnectorsStationIntervalBaselines = (
+  state: ClockAlignedEvseSweepState,
+  stationIntervalBaselineKey: string
+): number => {
+  let total = 0
+  for (const [connectorId, connectorStatus] of state.connectors) {
+    total += consumeConnectorEnergySinceBaseline(
+      connectorStatus,
+      stationIntervalBaselineKey,
+      state.stationIntervalInitialBaselines.get(connectorId) ?? 0
+    )
+  }
+  return total
+}
+
+const buildStationClockAlignedSampleBaseline = (
+  chargingStation: ChargingStation,
+  physicalMeterValues: OCPP20MeterValue[]
+): OCPP20SampledValue[] =>
+  aggregateClockAlignedSamples(physicalMeterValues, chargingStation.getNumberOfPhases())
+    .filter(
+      sampledValue =>
+        sampledValue.measurand == null ||
+        GRID_METER_INAPPLICABLE_MEASURANDS[sampledValue.measurand] !== true
+    )
+    .sort(
+      (left, right) =>
+        Number(right.location === OCPP20LocationEnumType.Inlet) -
+        Number(left.location === OCPP20LocationEnumType.Inlet)
+    )
+
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class
 export class OCPP20ServiceUtils {
   private static readonly clockAlignedMeterValuesSendStates = new WeakMap<
@@ -2270,86 +2416,13 @@ export class OCPP20ServiceUtils {
     chargingStation: ChargingStation,
     timestamp = new Date()
   ): Promise<void> {
-    const alignedDataIntervalSeconds =
-      OCPP20ServiceUtils.readAlignedDataIntervalSeconds(chargingStation)
-    if (alignedDataIntervalSeconds == null || alignedDataIntervalSeconds === 0) {
+    const context = OCPP20ServiceUtils.readClockAlignedMeterValuesSweepContext(
+      chargingStation,
+      timestamp
+    )
+    if (context == null) {
       return
     }
-    const alignedDataEnabled = OCPP20ServiceUtils.readVariableAsBoolean(
-      chargingStation,
-      OCPP20ComponentName.AlignedDataCtrlr,
-      OCPP20RequiredVariableName.Enabled,
-      false
-    )
-    if (!alignedDataEnabled) {
-      return
-    }
-    const sendDuringIdle = OCPP20ServiceUtils.isAlignedDataSendDuringIdleEnabled(chargingStation)
-    // J01.FR.20: the station-scoped value suppresses the whole charging
-    // station. More specific EVSE values are applied in the EVSE sweep below.
-    // A pending remote start is not ongoing until its Started event is accepted.
-    if (
-      sendDuringIdle &&
-      chargingStation
-        .iterateConnectors(true)
-        .some(({ connectorStatus }) => hasOngoingTransaction(connectorStatus))
-    ) {
-      return
-    }
-    const responseTimeoutMs = OCPP20ServiceUtils.readVariableAsIntervalMs(
-      chargingStation,
-      OCPP20ComponentName.OCPPCommCtrlr,
-      OCPP20RequiredVariableName.MessageTimeout,
-      Constants.DEFAULT_MESSAGE_TIMEOUT_SECONDS,
-      'Default'
-    )
-    const measurandsKey = buildConfigKey(
-      OCPP20ComponentName.AlignedDataCtrlr,
-      OCPP20RequiredVariableName.Measurands
-    )
-    const alignedEnergySamples = hasConfiguredAlignedEnergyMeasurand(chargingStation)
-    const alignedIntervalEnergySamples =
-      getConfigurationKey(chargingStation, measurandsKey)
-        ?.value?.split(',')
-        .some(
-          measurand =>
-            measurand.trim() === (OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL as string)
-        ) === true
-    const alignedInterval = secondsToMilliseconds(alignedDataIntervalSeconds)
-    const alignedIntervalBaselineKey = measurandsKey
-    const stationIntervalBaselineKey = `station:${alignedIntervalBaselineKey}`
-    const stationIntervalBaselinesBeforeBuild = new Map(
-      [...chargingStation.iterateConnectors(true)].map(({ connectorStatus }) => [
-        connectorStatus,
-        connectorStatus.energyActiveImportIntervalBaselines?.[stationIntervalBaselineKey],
-      ])
-    )
-    const restoreStationIntervalBaseline = (connectorStatus: ConnectorStatus): void => {
-      const baseline = stationIntervalBaselinesBeforeBuild.get(connectorStatus)
-      if (baseline == null) {
-        const baselines = connectorStatus.energyActiveImportIntervalBaselines
-        if (baselines != null) {
-          const { [stationIntervalBaselineKey]: _removed, ...remainingBaselines } = baselines
-          connectorStatus.energyActiveImportIntervalBaselines = remainingBaselines
-        }
-      } else {
-        connectorStatus.energyActiveImportIntervalBaselines ??= {}
-        connectorStatus.energyActiveImportIntervalBaselines[stationIntervalBaselineKey] = baseline
-      }
-    }
-    const restoreStationIntervalBaselines = (): void => {
-      for (const connectorStatus of stationIntervalBaselinesBeforeBuild.keys()) {
-        restoreStationIntervalBaseline(connectorStatus)
-      }
-    }
-    const transactionEnergyNominalInterval = getTransactionEnergyNominalInterval(
-      chargingStation,
-      alignedInterval
-    )
-    const canSendNonTransactional =
-      chargingStation.isWebSocketConnectionOpened() && chargingStation.inAcceptedState()
-    const pendingRequests: { evseId: number; send: () => Promise<void> }[] = []
-    const physicalMeterValues: OCPP20MeterValue[] = []
     const evses = [...chargingStation.iterateEvses()].sort(
       ({ evseId: left }, { evseId: right }) => {
         if (left === 0) return 1
@@ -2358,763 +2431,10 @@ export class OCPP20ServiceUtils {
       }
     )
     for (const { evseId, evseStatus } of evses) {
-      let evseInTransaction = false
-      for (const connectorStatus of evseStatus.connectors.values()) {
-        if (hasOngoingTransaction(connectorStatus)) {
-          evseInTransaction = true
-          break
-        }
-      }
-      const usesEvseMeterTemplate = evseId !== 0 && isNotEmptyArray(evseStatus.MeterValues)
-      const connectors = [...evseStatus.connectors.entries()].sort(
-        ([leftConnectorId], [rightConnectorId]) => leftConnectorId - rightConnectorId
-      )
-      const evseIntervalBaselineKey = `evse:${evseId.toString()}:${alignedIntervalBaselineKey}`
-      const evseIntervalBaselinesBeforeBuild = new Map(
-        connectors.map(([, connectorStatus]) => [
-          connectorStatus,
-          connectorStatus.energyActiveImportIntervalBaselines?.[evseIntervalBaselineKey],
-        ])
-      )
-      const restoreEvseIntervalBaseline = (connectorStatus: ConnectorStatus): void => {
-        const baseline = evseIntervalBaselinesBeforeBuild.get(connectorStatus)
-        if (baseline == null) {
-          const baselines = connectorStatus.energyActiveImportIntervalBaselines
-          if (baselines != null) {
-            const { [evseIntervalBaselineKey]: _removed, ...remainingBaselines } = baselines
-            connectorStatus.energyActiveImportIntervalBaselines = remainingBaselines
-          }
-        } else {
-          connectorStatus.energyActiveImportIntervalBaselines ??= {}
-          connectorStatus.energyActiveImportIntervalBaselines[evseIntervalBaselineKey] = baseline
-        }
-      }
-      const restoreEvseIntervalBaselines = (): void => {
-        for (const connectorStatus of evseIntervalBaselinesBeforeBuild.keys()) {
-          restoreEvseIntervalBaseline(connectorStatus)
-        }
-      }
-      const hasConnectorStationBaselineAtStart = connectors.some(
-        ([, connectorStatus]) =>
-          connectorStatus.energyActiveImportIntervalBaselines?.[stationIntervalBaselineKey] != null
-      )
-      const evseIntervalBaselineBeforeBuild = evseStatus.energyActiveImportIntervalBaseline
-      const restoreEvseAggregateIntervalBaseline = (): void => {
-        if (evseIntervalBaselineBeforeBuild == null) {
-          delete evseStatus.energyActiveImportIntervalBaseline
-        } else {
-          evseStatus.energyActiveImportIntervalBaseline = evseIntervalBaselineBeforeBuild
-        }
-      }
-      const hasValidEvseIntervalBaseline =
-        typeof evseIntervalBaselineBeforeBuild === 'number' &&
-        Number.isFinite(evseIntervalBaselineBeforeBuild) &&
-        evseIntervalBaselineBeforeBuild >= 0
-      const useInitialActiveIntervalObservation =
-        usesEvseMeterTemplate &&
-        evseInTransaction &&
-        chargingStation.stationInfo?.meteringPerTransaction !== true &&
-        !hasConnectorStationBaselineAtStart &&
-        !hasValidEvseIntervalBaseline
-      const initialActiveIntervalSamples = new Map<string, OCPP20SampledValue>()
-      const initialCoherentIntervalTotals = new Map<string, number>()
-      const initialLegacyIntervalMaximums = new Map<string, number>()
-      let stationIntervalBaselinesSeeded = false
-      const stationIntervalInitialBaselines = new Map(
-        connectors.map(([connectorId, connectorStatus]) => {
-          const transactionRegister =
-            connectorStatus.transactionEnergyActiveImportRegisterValue ?? 0
-          const alignedTransactionBaseline =
-            connectorStatus.transactionEnergyActiveImportIntervalBaselines?.[
-              alignedIntervalBaselineKey
-            ] ?? 0
-          return [
-            connectorId,
-            Math.max(
-              0,
-              (connectorStatus.energyActiveImportRegisterValue ?? 0) -
-                Math.max(0, transactionRegister - alignedTransactionBaseline)
-            ),
-          ]
-        })
-      )
-      const sharedEnergyInterval = getSharedEnergyObservationInterval(
-        connectors,
-        evseStatus.energyActiveImportRegisterLastUpdatedAt,
-        timestamp,
-        alignedInterval
-      )
-      const hasCoherentTransaction = connectors.some(([, connectorStatus]) => {
-        return (
-          canAdvanceAlignedEnergy(connectorStatus) &&
-          connectorStatus.transactionId != null &&
-          chargingStation.getCoherentSession(connectorStatus.transactionId) != null
-        )
-      })
-      let sharedEvseEnergyOwnerConnectorId: number | undefined
-      if (
-        usesEvseMeterTemplate &&
-        evseInTransaction &&
-        chargingStation.stationInfo?.meteringPerTransaction !== true
-      ) {
-        const coherentOwner = hasCoherentTransaction
-          ? connectors.find(([, connectorStatus]) => {
-            return (
-              canAdvanceAlignedEnergy(connectorStatus) &&
-                connectorStatus.transactionId != null &&
-                chargingStation.getCoherentSession(connectorStatus.transactionId) == null
-            )
-          })?.[0]
-          : undefined
-        sharedEvseEnergyOwnerConnectorId =
-          coherentOwner ??
-          connectors.find(([, connectorStatus]) => canAdvanceAlignedEnergy(connectorStatus))?.[0]
-      }
-      let evseEnergyActiveImportRegisterValue = usesEvseMeterTemplate
-        ? [...evseStatus.connectors.values()].reduce(
-            (total, connectorStatus) =>
-              total + Math.max(0, connectorStatus.energyActiveImportRegisterValue ?? 0),
-            0
-          )
-        : undefined
-      const suppressEvseEmission =
-        evseId !== 0 &&
-        evseInTransaction &&
-        OCPP20ServiceUtils.isAlignedDataSendDuringIdleEnabled(chargingStation, evseId)
-      const meterValues: OCPP20MeterValue[] = []
-      const sampledValueTemplates: SampledValueTemplate[] = []
-      let idleMeterConnectorId: number | undefined
-      const physicalEvseRegisterSamples =
-        usesEvseMeterTemplate && evseInTransaction ? new Set<string>() : undefined
-      let sharedIntervalObservationRecorded = false
-      const sharedOwnerStatus =
-        sharedEvseEnergyOwnerConnectorId != null
-          ? evseStatus.connectors.get(sharedEvseEnergyOwnerConnectorId)
-          : undefined
-      const sharedOwnerTransactionId = sharedOwnerStatus?.transactionId
-      const sharedOwnerSession =
-        sharedOwnerTransactionId != null
-          ? chargingStation.getCoherentSession(sharedOwnerTransactionId)
-          : undefined
-      if (sharedEvseEnergyOwnerConnectorId != null) {
-        for (const [connectorId, connectorStatus] of connectors) {
-          if (
-            connectorId === sharedEvseEnergyOwnerConnectorId ||
-            !canAdvanceAlignedEnergy(connectorStatus)
-          ) {
-            continue
-          }
-          const transactionId = connectorStatus.transactionId
-          const session =
-            transactionId != null ? chargingStation.getCoherentSession(transactionId) : undefined
-          if (session == null) continue
-          const sample = computeCoherentSampleAtTime(
-            chargingStation,
-            connectorStatus,
-            session,
-            {
-              intervalMs: transactionEnergyNominalInterval ?? alignedInterval,
-              nowMs: timestamp.getTime(),
-              rootSeed: resolveRootSeed(chargingStation.stationInfo),
-            },
-            evseId
-          )
-          advanceTransactionEnergyRegister(connectorStatus, sample.deltaEnergyWh)
-          connectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt = timestamp
-          const pendingSharedEnergyWh = consumePendingSharedEnergy(session, sample.deltaEnergyWh)
-          if (sharedOwnerSession != null) {
-            recordPendingSharedEnergy(sharedOwnerSession, pendingSharedEnergyWh)
-          } else {
-            advanceConnectorEnergyRegister(sharedOwnerStatus, pendingSharedEnergyWh)
-            advanceStationEnergyRegister(
-              chargingStation,
-              evseId,
-              session.currentType,
-              MeterValueLocation.OUTLET,
-              pendingSharedEnergyWh
-            )
-            if (evseEnergyActiveImportRegisterValue != null) {
-              evseEnergyActiveImportRegisterValue += pendingSharedEnergyWh
-            }
-          }
-        }
-      }
-      const connectorsInBuildOrder =
-        sharedEvseEnergyOwnerConnectorId != null
-          ? [
-              ...connectors.filter(
-                ([connectorId]) => connectorId === sharedEvseEnergyOwnerConnectorId
-              ),
-              ...connectors.filter(
-                ([connectorId]) => connectorId !== sharedEvseEnergyOwnerConnectorId
-              ),
-            ]
-          : connectors
-      for (const [connectorId, connectorStatus] of connectorsInBuildOrder) {
-        if (!evseInTransaction && usesEvseMeterTemplate && idleMeterConnectorId != null) continue
-        // A transaction whose Ended delivery is in flight already reports as
-        // an idle meter point; it must not emit another Updated event.
-        // Only accepted Started transactions get TransactionEvent(Updated).
-        // A pending remote start remains idle until then and reports through
-        // the non-transactional MeterValues path.
-        if (connectorStatus.transactionRestored === true) continue
-        const transactionId =
-          canAdvanceAlignedEnergy(connectorStatus) && connectorStatus.transactionId != null
-            ? connectorStatus.transactionId
-            : undefined
-        if (evseInTransaction && transactionId == null && usesEvseMeterTemplate) continue
-        const transactionMeterValueDelivery =
-          transactionId != null && !suppressEvseEmission
-            ? TransactionMeterValueDeliveryBarrier.begin(connectorStatus, transactionId)
-            : undefined
-        if (
-          transactionId != null &&
-          !suppressEvseEmission &&
-          transactionMeterValueDelivery == null
-        ) {
-          throw new BaseError(
-            `Cannot reserve clock-aligned TransactionEvent delivery for transaction ${transactionId.toString()}`
-          )
-        }
-        if (
-          transactionId != null &&
-          (connectorStatus.transactionId?.toString() !== transactionId.toString() ||
-            !canAdvanceAlignedEnergy(connectorStatus))
-        ) {
-          transactionMeterValueDelivery?.settle(true)
-          continue
-        }
-        let evseIntervalBaselineConsumed = false
-        let stationIntervalBaselineConsumed = false
-        try {
-          let evseAlignedPhysicalIntervalEnergyWh: number | undefined
-          let sharedObservationEnergyWh: number | undefined
-          let stationAlignedPhysicalIntervalEnergyWh: number | undefined
-          if (
-            evseId !== 0 &&
-            transactionId == null &&
-            canSendNonTransactional &&
-            alignedIntervalEnergySamples
-          ) {
-            if (usesEvseMeterTemplate) {
-              const sharedEvseEnergy = connectors.reduce(
-                (total, [, physicalConnectorStatus]) =>
-                  total + Math.max(0, physicalConnectorStatus.energyActiveImportRegisterValue ?? 0),
-                0
-              )
-              const evseIntervalBaseline = hasValidEvseIntervalBaseline
-                ? evseIntervalBaselineBeforeBuild
-                : sharedEvseEnergy
-              evseAlignedPhysicalIntervalEnergyWh = Math.max(
-                0,
-                sharedEvseEnergy - evseIntervalBaseline
-              )
-              evseStatus.energyActiveImportIntervalBaseline = sharedEvseEnergy
-            } else {
-              evseAlignedPhysicalIntervalEnergyWh = consumeConnectorEnergySinceBaseline(
-                connectorStatus,
-                evseIntervalBaselineKey,
-                stationIntervalInitialBaselines.get(connectorId) ?? 0
-              )
-            }
-            evseIntervalBaselineConsumed = true
-          }
-          const stationBaseline =
-            evseId === 0
-              ? aggregateClockAlignedSamples(
-                physicalMeterValues,
-                chargingStation.getNumberOfPhases()
-              )
-                .filter(
-                  sampledValue =>
-                    sampledValue.measurand == null ||
-                      GRID_METER_INAPPLICABLE_MEASURANDS[sampledValue.measurand] !== true
-                )
-                .sort(
-                  (left, right) =>
-                    Number(right.location === OCPP20LocationEnumType.Inlet) -
-                      Number(left.location === OCPP20LocationEnumType.Inlet)
-                )
-              : undefined
-          const sharedRegisterBeforeBuild = evseEnergyActiveImportRegisterValue
-          const transactionIntervalCarryBeforeBuild =
-            Math.max(
-              0,
-              (connectorStatus.transactionEnergyActiveImportRegisterValue ?? 0) -
-                (connectorStatus.transactionEnergyActiveImportIntervalBaselines?.[
-                  alignedIntervalBaselineKey
-                ] ?? 0)
-            ) +
-            (connectorStatus.transactionEnergyActiveImportIntervalCarry?.[
-              alignedIntervalBaselineKey
-            ] ?? 0)
-          const transactionRegisterBeforeBuild =
-            connectorStatus.transactionEnergyActiveImportRegisterValue ?? 0
-          let meterValue = buildClockAlignedConnectorMeterValue(
-            chargingStation,
-            {
-              connectorId,
-              deferEnergyInterval: suppressEvseEmission,
-              ...(evseAlignedPhysicalIntervalEnergyWh != null && {
-                energyIntervalWhOverride: evseAlignedPhysicalIntervalEnergyWh,
-              }),
-              suppressSigning: suppressEvseEmission,
-              ...(evseId !== 0 &&
-                (alignedEnergySamples ||
-                  (transactionId != null &&
-                    chargingStation.getCoherentSession(transactionId) != null)) &&
-                canAdvanceAlignedEnergy(connectorStatus) &&
-                transactionId != null && {
-                advanceEnergy:
-                    sharedEvseEnergyOwnerConnectorId == null ||
-                    connectorId === sharedEvseEnergyOwnerConnectorId,
-                ...(connectorId === sharedEvseEnergyOwnerConnectorId && {
-                  energyElapsedInterval: sharedEnergyInterval,
-                }),
-                ...(transactionEnergyNominalInterval != null && {
-                  energyNominalInterval: transactionEnergyNominalInterval,
-                }),
-              }),
-              ...(evseId === 0 && {
-                idle: !chargingStation
-                  .iterateConnectors(true)
-                  .some(({ connectorStatus }) => hasOngoingTransaction(connectorStatus)),
-                sampledValueBaseline: stationBaseline,
-              }),
-              ...(usesEvseMeterTemplate &&
-                (!evseInTransaction ||
-                  chargingStation.stationInfo?.meteringPerTransaction !== true) && {
-                energyRegisterWhOverride: evseEnergyActiveImportRegisterValue,
-              }),
-              evseId,
-              timestamp,
-              ...(transactionId != null && { transactionId }),
-            },
-            alignedInterval,
-            measurandsKey,
-            OCPP20ReadingContextEnumType.SAMPLE_CLOCK
-          )
-          if (
-            usesEvseMeterTemplate &&
-            connectorId === sharedEvseEnergyOwnerConnectorId &&
-            connectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt?.getTime() ===
-              timestamp.getTime()
-          ) {
-            const currentSharedRegister = [...evseStatus.connectors.values()].reduce(
-              (total, status) => total + Math.max(0, status.energyActiveImportRegisterValue ?? 0),
-              0
-            )
-            sharedObservationEnergyWh = Math.max(
-              0,
-              currentSharedRegister - (sharedRegisterBeforeBuild ?? 0)
-            )
-            if (sharedObservationEnergyWh > 0) {
-              evseStatus.energyActiveImportRegisterValue =
-                Math.max(0, evseStatus.energyActiveImportRegisterValue ?? 0) +
-                sharedObservationEnergyWh
-            }
-            const sharedObservationInterval = sharedEnergyInterval
-            evseStatus.energyActiveImportRegisterLastUpdatedAt = timestamp
-            for (const [otherConnectorId, otherConnectorStatus] of connectors) {
-              if (
-                otherConnectorId === connectorId ||
-                !canAdvanceAlignedEnergy(otherConnectorStatus) ||
-                otherConnectorStatus.transactionId == null ||
-                chargingStation.getCoherentSession(otherConnectorStatus.transactionId) != null ||
-                (otherConnectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt != null &&
-                  otherConnectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt >=
-                    timestamp)
-              ) {
-                continue
-              }
-              const peerObservationEnergyWh = prorateSharedObservationEnergy(
-                sharedObservationEnergyWh,
-                sharedObservationInterval,
-                otherConnectorStatus,
-                timestamp,
-                transactionEnergyNominalInterval ?? alignedInterval
-              )
-              otherConnectorStatus.transactionEnergyActiveImportRegisterValue =
-                Math.max(0, otherConnectorStatus.transactionEnergyActiveImportRegisterValue ?? 0) +
-                peerObservationEnergyWh
-              otherConnectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt = timestamp
-            }
-          }
-          if (alignedEnergySamples && connectorId === sharedEvseEnergyOwnerConnectorId) {
-            evseEnergyActiveImportRegisterValue = [...evseStatus.connectors.values()].reduce(
-              (total, status) => total + Math.max(0, status.energyActiveImportRegisterValue ?? 0),
-              0
-            )
-          }
-          if (stationBaseline != null) {
-            meterValue = {
-              ...meterValue,
-              sampledValue: filterUnconvertibleDcStationSamples(
-                meterValue.sampledValue,
-                stationBaseline,
-                chargingStation.stationInfo?.currentOutType
-              ),
-            }
-          }
-          if (!isNotEmptyArray(meterValue.sampledValue)) {
-            transactionMeterValueDelivery?.settle(true)
-            if (evseId === 0) {
-              restoreStationIntervalBaselines()
-            } else if (usesEvseMeterTemplate) {
-              restoreEvseAggregateIntervalBaseline()
-            } else {
-              restoreEvseIntervalBaseline(connectorStatus)
-            }
-            continue
-          }
-          const configuredEfficiency =
-            chargingStation.stationInfo?.currentOutType === CurrentType.DC
-              ? (chargingStation.stationInfo.conversionEfficiency ?? 1)
-              : 1
-          const dcEfficiency = configuredEfficiency > 0 ? configuredEfficiency : 1
-          if (useInitialActiveIntervalObservation && transactionId != null) {
-            const normalizedMeterValue = normalizePhysicalMeterValueForStationAggregation(
-              meterValue,
-              chargingStation.stationInfo?.currentOutType,
-              dcEfficiency
-            )
-            for (const sampledValue of normalizedMeterValue.sampledValue) {
-              if (
-                sampledValue.measurand !== OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL
-              ) {
-                continue
-              }
-              const identity = JSON.stringify([
-                sampledValue.measurand,
-                sampledValue.context,
-                sampledValue.location,
-                sampledValue.phase,
-                canonicalizeCustomData(sampledValue.customData),
-              ])
-              const coherentSession = chargingStation.getCoherentSession(transactionId)
-              if (coherentSession != null) {
-                initialCoherentIntervalTotals.set(
-                  identity,
-                  (initialCoherentIntervalTotals.get(identity) ?? 0) + sampledValue.value
-                )
-              } else {
-                initialLegacyIntervalMaximums.set(
-                  identity,
-                  Math.max(initialLegacyIntervalMaximums.get(identity) ?? 0, sampledValue.value)
-                )
-              }
-              initialActiveIntervalSamples.set(identity, {
-                ...sampledValue,
-                value:
-                  (initialCoherentIntervalTotals.get(identity) ?? 0) +
-                  (initialLegacyIntervalMaximums.get(identity) ?? 0),
-              })
-            }
-          }
-          if (
-            canSendNonTransactional &&
-            alignedIntervalEnergySamples &&
-            meterValue.sampledValue.some(
-              sample => sample.measurand === OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL
-            )
-          ) {
-            if (usesEvseMeterTemplate) {
-              // A persisted aggregate EVSE baseline predates connector-scoped station
-              // baselines. Use it once to seed every physical connector while the EVSE
-              // aggregate continues advancing independently.
-              if (
-                !hasConnectorStationBaselineAtStart &&
-                hasValidEvseIntervalBaseline &&
-                !stationIntervalBaselinesSeeded
-              ) {
-                const sharedEvseEnergy = connectors.reduce(
-                  (total, [, physicalConnectorStatus]) =>
-                    total +
-                    Math.max(0, physicalConnectorStatus.energyActiveImportRegisterValue ?? 0),
-                  0
-                )
-                stationAlignedPhysicalIntervalEnergyWh = Math.max(
-                  0,
-                  sharedEvseEnergy - evseIntervalBaselineBeforeBuild
-                )
-                for (const [physicalConnectorId, physicalConnectorStatus] of connectors) {
-                  consumeConnectorEnergySinceBaseline(
-                    physicalConnectorStatus,
-                    stationIntervalBaselineKey,
-                    stationIntervalInitialBaselines.get(physicalConnectorId) ?? 0
-                  )
-                }
-                stationIntervalBaselinesSeeded = true
-              } else if (useInitialActiveIntervalObservation) {
-                if (!stationIntervalBaselinesSeeded) {
-                  for (const [physicalConnectorId, physicalConnectorStatus] of connectors) {
-                    consumeConnectorEnergySinceBaseline(
-                      physicalConnectorStatus,
-                      stationIntervalBaselineKey,
-                      stationIntervalInitialBaselines.get(physicalConnectorId) ?? 0
-                    )
-                  }
-                  stationIntervalBaselinesSeeded = true
-                }
-              } else {
-                stationAlignedPhysicalIntervalEnergyWh = connectors.reduce(
-                  (total, [physicalConnectorId, physicalConnectorStatus]) =>
-                    total +
-                    consumeConnectorEnergySinceBaseline(
-                      physicalConnectorStatus,
-                      stationIntervalBaselineKey,
-                      stationIntervalInitialBaselines.get(physicalConnectorId) ?? 0
-                    ),
-                  0
-                )
-              }
-            } else {
-              stationAlignedPhysicalIntervalEnergyWh = consumeConnectorEnergySinceBaseline(
-                connectorStatus,
-                stationIntervalBaselineKey,
-                stationIntervalInitialBaselines.get(connectorId) ?? 0
-              )
-            }
-            stationIntervalBaselineConsumed = true
-          }
-          if (
-            evseId !== 0 &&
-            !isNotEmptyArray(evseStatus.MeterValues) &&
-            isNotEmptyArray(connectorStatus.MeterValues)
-          ) {
-            sampledValueTemplates.push(...connectorStatus.MeterValues)
-          }
-          if (evseId !== 0) {
-            const transactionAlignedIntervalEnergyWh =
-              transactionIntervalCarryBeforeBuild +
-              Math.max(
-                0,
-                (connectorStatus.transactionEnergyActiveImportRegisterValue ?? 0) -
-                  transactionRegisterBeforeBuild
-              )
-            const sharedIntervalSamples = (() => {
-              if (
-                stationAlignedPhysicalIntervalEnergyWh == null ||
-                (chargingStation.stationInfo?.meteringPerTransaction === true &&
-                  transactionAlignedIntervalEnergyWh > 0)
-              ) {
-                return []
-              }
-              const samplesByIdentity = new Map<string, OCPP20SampledValue>()
-              for (const sample of meterValue.sampledValue) {
-                if (sample.measurand !== OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL) {
-                  continue
-                }
-                const normalizedSample: OCPP20SampledValue = {
-                  ...sample,
-                  phase: undefined,
-                  unitOfMeasure: {
-                    multiplier: 0,
-                    unit: OCPP20UnitEnumType.WATT_HOUR,
-                  },
-                  value:
-                    chargingStation.stationInfo?.currentOutType === CurrentType.DC &&
-                    sample.location === OCPP20LocationEnumType.Inlet
-                      ? stationAlignedPhysicalIntervalEnergyWh / dcEfficiency
-                      : stationAlignedPhysicalIntervalEnergyWh,
-                }
-                const identity = JSON.stringify([
-                  normalizedSample.measurand,
-                  normalizedSample.context,
-                  normalizedSample.location,
-                  canonicalizeCustomData(normalizedSample.customData),
-                ])
-                if (!samplesByIdentity.has(identity)) {
-                  samplesByIdentity.set(identity, normalizedSample)
-                }
-              }
-              return [...samplesByIdentity.values()]
-            })()
-            const stationIntervalRatio =
-              stationAlignedPhysicalIntervalEnergyWh != null &&
-              transactionAlignedIntervalEnergyWh > 0
-                ? stationAlignedPhysicalIntervalEnergyWh / transactionAlignedIntervalEnergyWh
-                : 1
-            const filterIntervalSamples = (source: OCPP20MeterValue): OCPP20MeterValue => ({
-              ...source,
-              sampledValue: source.sampledValue.filter(
-                sample => sample.measurand !== OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL
-              ),
-            })
-            let physicalMeterValueSource = meterValue
-            if (useInitialActiveIntervalObservation) {
-              physicalMeterValueSource = filterIntervalSamples(meterValue)
-            } else if (
-              sharedEvseEnergyOwnerConnectorId != null &&
-              connectorId !== sharedEvseEnergyOwnerConnectorId
-            ) {
-              physicalMeterValueSource = filterIntervalSamples(meterValue)
-            } else if (isNotEmptyArray(sharedIntervalSamples)) {
-              physicalMeterValueSource = {
-                ...meterValue,
-                sampledValue: [
-                  ...meterValue.sampledValue.filter(
-                    sample =>
-                      sample.measurand !== OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL
-                  ),
-                  ...sharedIntervalSamples,
-                ],
-              }
-            } else if (transactionId != null) {
-              physicalMeterValueSource = {
-                ...meterValue,
-                sampledValue: meterValue.sampledValue.map(sample =>
-                  sample.measurand === OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL
-                    ? { ...sample, value: roundTo(sample.value * stationIntervalRatio, 2) }
-                    : sample
-                ),
-              }
-            }
-            const physicalMeterValue = normalizePhysicalMeterValueForStationAggregation(
-              physicalMeterValueSource,
-              chargingStation.stationInfo?.currentOutType,
-              dcEfficiency
-            )
-            const stationMeterValue =
-              physicalEvseRegisterSamples != null
-                ? filterDuplicateSharedEvseSamples(
-                  physicalMeterValue,
-                  physicalEvseRegisterSamples,
-                  transactionId != null &&
-                      (chargingStation.getCoherentSession(transactionId) != null ||
-                        (!isNotEmptyArray(sharedIntervalSamples) &&
-                          !sharedIntervalObservationRecorded &&
-                          chargingStation.stationInfo?.meteringPerTransaction === true))
-                )
-                : physicalMeterValue
-            if (isNotEmptyArray(stationMeterValue.sampledValue)) {
-              physicalMeterValues.push(stationMeterValue)
-              if (isNotEmptyArray(sharedIntervalSamples)) sharedIntervalObservationRecorded = true
-            }
-          }
-          if (transactionId != null) {
-            if (!suppressEvseEmission) {
-              pendingRequests.push({
-                evseId,
-                send: () =>
-                  OCPP20ServiceUtils.sendTransactionEvent(chargingStation, {
-                    connectorId,
-                    eventOptions: { evseId, meterValue: [meterValue], timestamp },
-                    eventType: OCPP20TransactionEventEnumType.Updated,
-                    queueBeforeDelivery: true,
-                    requestParams: {
-                      responseTimeoutMs,
-                      skipBufferingOnError: false,
-                      throwError: true,
-                    },
-                    transactionId: transactionId.toString(),
-                    transactionMeterValueDelivery,
-                    triggerReason: OCPP20TriggerReasonEnumType.MeterValueClock,
-                  })
-                    .then(() => undefined)
-                    .catch((error: unknown) => {
-                      logger.error(
-                        `${chargingStation.logPrefix()} ${moduleName}.emitClockAlignedMeterValues: Error sending clock-aligned '${OCPP20RequestCommand.TRANSACTION_EVENT}':`,
-                        error
-                      )
-                      if (error instanceof TransactionEventQueueCapacityError) throw error
-                    }),
-              })
-            }
-          } else {
-            idleMeterConnectorId ??= connectorId
-            meterValues.push(meterValue)
-          }
-        } catch (error: unknown) {
-          transactionMeterValueDelivery?.settle(true)
-          if (evseIntervalBaselineConsumed) {
-            if (usesEvseMeterTemplate) {
-              restoreEvseAggregateIntervalBaseline()
-            } else {
-              restoreEvseIntervalBaseline(connectorStatus)
-            }
-          }
-          if (stationIntervalBaselineConsumed) {
-            if (evseId === 0) {
-              restoreStationIntervalBaselines()
-            } else if (usesEvseMeterTemplate) {
-              for (const [, physicalConnectorStatus] of connectors) {
-                restoreStationIntervalBaseline(physicalConnectorStatus)
-              }
-            } else {
-              restoreStationIntervalBaseline(connectorStatus)
-            }
-          }
-          logger.warn(
-            `${chargingStation.logPrefix()} ${moduleName}.emitClockAlignedMeterValues: ${getErrorMessage(error)}`
-          )
-        }
-      }
-      if (!isEmpty(initialActiveIntervalSamples)) {
-        physicalMeterValues.push({
-          sampledValue: [...initialActiveIntervalSamples.values()],
-          timestamp,
-        })
-      }
-      if (
-        suppressEvseEmission ||
-        !canSendNonTransactional ||
-        evseInTransaction ||
-        !isNotEmptyArray(meterValues)
-      ) {
-        continue
-      }
-      let requestMeterValues = meterValues
-      if (evseId !== 0 && meterValues.length > 1 && idleMeterConnectorId != null) {
-        const energyRegisterWhOverride = [...evseStatus.connectors.values()].reduce(
-          (total, connectorStatus) =>
-            total + Math.max(0, connectorStatus.energyActiveImportRegisterValue ?? 0),
-          0
-        )
-        requestMeterValues = [
-          buildClockAlignedConnectorMeterValue(
-            chargingStation,
-            {
-              connectorId: idleMeterConnectorId,
-              energyRegisterWhOverride,
-              evseId,
-              idle: true,
-              sampledValueBaseline: aggregateClockAlignedSamples(
-                meterValues,
-                chargingStation.getNumberOfPhases()
-              ),
-              ...(isNotEmptyArray(sampledValueTemplates) && { sampledValueTemplates }),
-              timestamp,
-            },
-            alignedInterval,
-            measurandsKey,
-            OCPP20ReadingContextEnumType.SAMPLE_CLOCK
-          ),
-        ]
-      }
-      pendingRequests.push({
-        evseId,
-        send: () =>
-          OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(chargingStation, {
-            evseId,
-            request: { evseId, meterValue: requestMeterValues },
-            responseTimeoutMs,
-            restoreIntervalBaselines:
-              evseId === 0
-                ? [{ key: chargingStation, restore: restoreStationIntervalBaselines }]
-                : [
-                    {
-                      key: evseStatus,
-                      restore: usesEvseMeterTemplate
-                        ? restoreEvseAggregateIntervalBaseline
-                        : restoreEvseIntervalBaselines,
-                    },
-                  ],
-          }),
-      })
+      OCPP20ServiceUtils.emitClockAlignedMeterValuesForEvse(context, evseId, evseStatus)
     }
     await Promise.all(
-      pendingRequests
+      context.pendingRequests
         .toSorted(({ evseId: left }, { evseId: right }) => left - right)
         .map(({ send }) => send())
     )
@@ -4763,6 +4083,57 @@ export class OCPP20ServiceUtils {
     }
   }
 
+  private static advanceSharedOwnerTransactionEnergy (
+    context: ClockAlignedMeterValuesSweepContext,
+    state: ClockAlignedEvseSweepState
+  ): void {
+    const { chargingStation, timestamp } = context
+    if (state.sharedEvseEnergyOwnerConnectorId == null) {
+      return
+    }
+    for (const [connectorId, connectorStatus] of state.connectors) {
+      if (
+        connectorId === state.sharedEvseEnergyOwnerConnectorId ||
+        !canAdvanceAlignedEnergy(connectorStatus)
+      ) {
+        continue
+      }
+      const transactionId = connectorStatus.transactionId
+      const session =
+        transactionId != null ? chargingStation.getCoherentSession(transactionId) : undefined
+      if (session == null) continue
+      const sample = computeCoherentSampleAtTime(
+        chargingStation,
+        connectorStatus,
+        session,
+        {
+          intervalMs: context.transactionEnergyNominalInterval ?? context.alignedInterval,
+          nowMs: timestamp.getTime(),
+          rootSeed: resolveRootSeed(chargingStation.stationInfo),
+        },
+        state.evseId
+      )
+      advanceTransactionEnergyRegister(connectorStatus, sample.deltaEnergyWh)
+      connectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt = timestamp
+      const pendingSharedEnergyWh = consumePendingSharedEnergy(session, sample.deltaEnergyWh)
+      if (state.sharedOwnerSession != null) {
+        recordPendingSharedEnergy(state.sharedOwnerSession, pendingSharedEnergyWh)
+      } else {
+        advanceConnectorEnergyRegister(state.sharedOwnerStatus, pendingSharedEnergyWh)
+        advanceStationEnergyRegister(
+          chargingStation,
+          state.evseId,
+          session.currentType,
+          MeterValueLocation.OUTLET,
+          pendingSharedEnergyWh
+        )
+        if (state.evseEnergyActiveImportRegisterValue != null) {
+          state.evseEnergyActiveImportRegisterValue += pendingSharedEnergyWh
+        }
+      }
+    }
+  }
+
   private static applyRecoverableIntervalEnergy (
     chargingStation: ChargingStation,
     terminalMeterValues: OCPP20MeterValue[],
@@ -4874,6 +4245,58 @@ export class OCPP20ServiceUtils {
     return state.predecessorSettlement
   }
 
+  private static buildClockAlignedConnectorMeterValueOptions (
+    context: ClockAlignedMeterValuesSweepContext,
+    state: ClockAlignedEvseSweepState,
+    connectorId: number,
+    connectorStatus: ConnectorStatus,
+    transactionId: number | string | undefined,
+    stationBaseline: OCPP20SampledValue[] | undefined,
+    evseAlignedPhysicalIntervalEnergyWh: number | undefined
+  ): Parameters<typeof buildClockAlignedConnectorMeterValue>[1] {
+    const { alignedEnergySamples, chargingStation, timestamp, transactionEnergyNominalInterval } =
+      context
+    return {
+      connectorId,
+      deferEnergyInterval: state.suppressEvseEmission,
+      ...(evseAlignedPhysicalIntervalEnergyWh != null && {
+        energyIntervalWhOverride: evseAlignedPhysicalIntervalEnergyWh,
+      }),
+      suppressSigning: state.suppressEvseEmission,
+      ...(state.evseId !== 0 &&
+        (alignedEnergySamples ||
+          (transactionId != null && chargingStation.getCoherentSession(transactionId) != null)) &&
+        canAdvanceAlignedEnergy(connectorStatus) &&
+        transactionId != null && {
+        advanceEnergy:
+            state.sharedEvseEnergyOwnerConnectorId == null ||
+            connectorId === state.sharedEvseEnergyOwnerConnectorId,
+        ...(connectorId === state.sharedEvseEnergyOwnerConnectorId && {
+          energyElapsedInterval: state.sharedEnergyInterval,
+        }),
+        ...(transactionEnergyNominalInterval != null && {
+          energyNominalInterval: transactionEnergyNominalInterval,
+        }),
+      }),
+      ...(state.evseId === 0 && {
+        idle: !chargingStation
+          .iterateConnectors(true)
+          .some(({ connectorStatus: entryConnectorStatus }) =>
+            hasOngoingTransaction(entryConnectorStatus)
+          ),
+        sampledValueBaseline: stationBaseline,
+      }),
+      ...(state.usesEvseMeterTemplate &&
+        (!state.evseInTransaction ||
+          chargingStation.stationInfo?.meteringPerTransaction !== true) && {
+        energyRegisterWhOverride: state.evseEnergyActiveImportRegisterValue,
+      }),
+      evseId: state.evseId,
+      timestamp,
+      ...(transactionId != null && { transactionId }),
+    }
+  }
+
   /**
    * Builds a queued TransactionEvent record from the connector energy state and
    * the request payload.
@@ -4912,6 +4335,51 @@ export class OCPP20ServiceUtils {
           connectorStatus.transactionEnergyActiveImportRegisterValue,
       }),
     }
+  }
+
+  private static buildSharedClockAlignedIntervalSamples (
+    chargingStation: ChargingStation,
+    meterValue: OCPP20MeterValue,
+    dcEfficiency: number,
+    stationAlignedPhysicalIntervalEnergyWh: number | undefined,
+    transactionAlignedIntervalEnergyWh: number
+  ): OCPP20SampledValue[] {
+    if (
+      stationAlignedPhysicalIntervalEnergyWh == null ||
+      (chargingStation.stationInfo?.meteringPerTransaction === true &&
+        transactionAlignedIntervalEnergyWh > 0)
+    ) {
+      return []
+    }
+    const samplesByIdentity = new Map<string, OCPP20SampledValue>()
+    for (const sample of meterValue.sampledValue) {
+      if (sample.measurand !== OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL) {
+        continue
+      }
+      const normalizedSample: OCPP20SampledValue = {
+        ...sample,
+        phase: undefined,
+        unitOfMeasure: {
+          multiplier: 0,
+          unit: OCPP20UnitEnumType.WATT_HOUR,
+        },
+        value:
+          chargingStation.stationInfo?.currentOutType === CurrentType.DC &&
+          sample.location === OCPP20LocationEnumType.Inlet
+            ? stationAlignedPhysicalIntervalEnergyWh / dcEfficiency
+            : stationAlignedPhysicalIntervalEnergyWh,
+      }
+      const identity = JSON.stringify([
+        normalizedSample.measurand,
+        normalizedSample.context,
+        normalizedSample.location,
+        canonicalizeCustomData(normalizedSample.customData),
+      ])
+      if (!samplesByIdentity.has(identity)) {
+        samplesByIdentity.set(identity, normalizedSample)
+      }
+    }
+    return [...samplesByIdentity.values()]
   }
 
   private static buildTerminalMeterValues (
@@ -5131,6 +4599,51 @@ export class OCPP20ServiceUtils {
     OCPP20ServiceUtils.assertTransactionEventLifecycleIsCurrent(state)
   }
 
+  private static consumeClockAlignedStationIntervalBaselines (
+    context: ClockAlignedMeterValuesSweepContext,
+    state: ClockAlignedEvseSweepState,
+    connectorId: number,
+    connectorStatus: ConnectorStatus
+  ): number | undefined {
+    const { stationIntervalBaselineKey } = context
+    const {
+      evseIntervalBaselineBeforeBuild,
+      hasConnectorStationBaselineAtStart,
+      stationIntervalBaselinesSeeded,
+      useInitialActiveIntervalObservation,
+      usesEvseMeterTemplate,
+    } = state
+    if (usesEvseMeterTemplate) {
+      if (
+        !hasConnectorStationBaselineAtStart &&
+        isValidEvseIntervalBaseline(evseIntervalBaselineBeforeBuild) &&
+        !stationIntervalBaselinesSeeded
+      ) {
+        const sharedEvseEnergy = sumConnectorEnergyRegisters(state.connectorStatuses)
+        const stationAlignedPhysicalIntervalEnergyWh = Math.max(
+          0,
+          sharedEvseEnergy - evseIntervalBaselineBeforeBuild
+        )
+        consumeConnectorsStationIntervalBaselines(state, stationIntervalBaselineKey)
+        state.stationIntervalBaselinesSeeded = true
+        return stationAlignedPhysicalIntervalEnergyWh
+      }
+      if (useInitialActiveIntervalObservation) {
+        if (!stationIntervalBaselinesSeeded) {
+          consumeConnectorsStationIntervalBaselines(state, stationIntervalBaselineKey)
+          state.stationIntervalBaselinesSeeded = true
+        }
+        return undefined
+      }
+      return consumeConnectorsStationIntervalBaselines(state, stationIntervalBaselineKey)
+    }
+    return consumeConnectorEnergySinceBaseline(
+      connectorStatus,
+      stationIntervalBaselineKey,
+      state.stationIntervalInitialBaselines.get(connectorId) ?? 0
+    )
+  }
+
   private static consumeEndedIntervalEnergyCarry (
     connectorStatus: ConnectorStatus,
     meterValues: readonly OCPP20MeterValue[] | undefined
@@ -5169,6 +4682,29 @@ export class OCPP20ServiceUtils {
     if (isEmpty(carry)) {
       delete connectorStatus.transactionEnergyActiveImportIntervalCarry
     }
+  }
+
+  private static consumeIdleConnectorEvseIntervalBaseline (
+    state: ClockAlignedEvseSweepState,
+    connectorId: number,
+    connectorStatus: ConnectorStatus,
+    consumption: ClockAlignedIntervalBaselineConsumption
+  ): number | undefined {
+    consumption.evseIntervalBaseline = true
+    if (!state.usesEvseMeterTemplate) {
+      return consumeConnectorEnergySinceBaseline(
+        connectorStatus,
+        state.evseIntervalBaselineKey,
+        state.stationIntervalInitialBaselines.get(connectorId) ?? 0
+      )
+    }
+    const sharedEvseEnergy = sumConnectorEnergyRegisters(state.connectorStatuses)
+    const { evseIntervalBaselineBeforeBuild } = state
+    const evseIntervalBaseline = isValidEvseIntervalBaseline(evseIntervalBaselineBeforeBuild)
+      ? evseIntervalBaselineBeforeBuild
+      : sharedEvseEnergy
+    state.evseStatus.energyActiveImportIntervalBaseline = sharedEvseEnergy
+    return Math.max(0, sharedEvseEnergy - evseIntervalBaseline)
   }
 
   private static createTransactionEventDeliveryState (
@@ -5837,6 +5373,19 @@ export class OCPP20ServiceUtils {
     return true
   }
 
+  private static emitClockAlignedMeterValuesForEvse (
+    context: ClockAlignedMeterValuesSweepContext,
+    evseId: number,
+    evseStatus: EvseStatus
+  ): void {
+    const state = OCPP20ServiceUtils.prepareClockAlignedEvseSweepState(context, evseId, evseStatus)
+    OCPP20ServiceUtils.advanceSharedOwnerTransactionEnergy(context, state)
+    for (const [connectorId, connectorStatus] of state.connectorsInBuildOrder) {
+      OCPP20ServiceUtils.processClockAlignedConnector(context, state, connectorId, connectorStatus)
+    }
+    OCPP20ServiceUtils.queueClockAlignedEvseMeterValuesRequest(context, state)
+  }
+
   /**
    * Appends a TransactionEvent to the connector queue, trimming it to the
    * byte/count budget when full. `options.markOffline` annotates the request.
@@ -6082,6 +5631,83 @@ export class OCPP20ServiceUtils {
     return remainingEvents.find(queuedEvent =>
       queuedTransactionEventHasPublicKey(queuedEvent, transactionId)
     )?.request
+  }
+
+  private static finishClockAlignedConnector (
+    context: ClockAlignedMeterValuesSweepContext,
+    state: ClockAlignedEvseSweepState,
+    options: {
+      connectorId: number
+      connectorStatus: ConnectorStatus
+      dcEfficiency: number
+      meterValue: OCPP20MeterValue
+      stationAlignedPhysicalIntervalEnergyWh: number | undefined
+      transactionId: number | string | undefined
+      transactionIntervalCarryBeforeBuild: number
+      transactionMeterValueDelivery: TransactionMeterValueDelivery | undefined
+      transactionRegisterBeforeBuild: number
+    }
+  ): void {
+    const { chargingStation, pendingRequests, responseTimeoutMs, timestamp } = context
+    const { evseId, evseStatus } = state
+    const { connectorId, connectorStatus, transactionId } = options
+    if (
+      evseId !== 0 &&
+      !isNotEmptyArray(evseStatus.MeterValues) &&
+      isNotEmptyArray(connectorStatus.MeterValues)
+    ) {
+      state.sampledValueTemplates.push(...connectorStatus.MeterValues)
+    }
+    if (evseId !== 0) {
+      OCPP20ServiceUtils.recordEvseStationMeterValueContribution(context, state, {
+        connectorId,
+        connectorStatus,
+        dcEfficiency: options.dcEfficiency,
+        meterValue: options.meterValue,
+        stationAlignedPhysicalIntervalEnergyWh: options.stationAlignedPhysicalIntervalEnergyWh,
+        transactionAlignedIntervalEnergyWh:
+          options.transactionIntervalCarryBeforeBuild +
+          Math.max(
+            0,
+            (connectorStatus.transactionEnergyActiveImportRegisterValue ?? 0) -
+              options.transactionRegisterBeforeBuild
+          ),
+        transactionId,
+      })
+    }
+    if (transactionId != null) {
+      if (!state.suppressEvseEmission) {
+        pendingRequests.push({
+          evseId,
+          send: () =>
+            OCPP20ServiceUtils.sendTransactionEvent(chargingStation, {
+              connectorId,
+              eventOptions: { evseId, meterValue: [options.meterValue], timestamp },
+              eventType: OCPP20TransactionEventEnumType.Updated,
+              queueBeforeDelivery: true,
+              requestParams: {
+                responseTimeoutMs,
+                skipBufferingOnError: false,
+                throwError: true,
+              },
+              transactionId: transactionId.toString(),
+              transactionMeterValueDelivery: options.transactionMeterValueDelivery,
+              triggerReason: OCPP20TriggerReasonEnumType.MeterValueClock,
+            })
+              .then(() => undefined)
+              .catch((error: unknown) => {
+                logger.error(
+                  `${chargingStation.logPrefix()} ${moduleName}.emitClockAlignedMeterValues: Error sending clock-aligned '${OCPP20RequestCommand.TRANSACTION_EVENT}':`,
+                  error
+                )
+                if (error instanceof TransactionEventQueueCapacityError) throw error
+              }),
+        })
+      }
+    } else {
+      state.idleMeterConnectorId ??= connectorId
+      state.meterValues.push(options.meterValue)
+    }
   }
 
   private static finishOnlineEndedTransactionEventPersistence (
@@ -6586,6 +6212,134 @@ export class OCPP20ServiceUtils {
     }
   }
 
+  private static prepareClockAlignedEvseSweepState (
+    context: ClockAlignedMeterValuesSweepContext,
+    evseId: number,
+    evseStatus: EvseStatus
+  ): ClockAlignedEvseSweepState {
+    const { chargingStation, timestamp } = context
+    let evseInTransaction = false
+    for (const connectorStatus of evseStatus.connectors.values()) {
+      if (hasOngoingTransaction(connectorStatus)) {
+        evseInTransaction = true
+        break
+      }
+    }
+    const usesEvseMeterTemplate = evseId !== 0 && isNotEmptyArray(evseStatus.MeterValues)
+    const connectors = [...evseStatus.connectors.entries()].sort(
+      ([leftConnectorId], [rightConnectorId]) => leftConnectorId - rightConnectorId
+    )
+    const connectorStatuses = connectors.map(([, connectorStatus]) => connectorStatus)
+    const evseIntervalBaselineKey = `evse:${evseId.toString()}:${context.alignedIntervalBaselineKey}`
+    const evseIntervalBaselinesBeforeBuild = captureIntervalBaselineSnapshot(
+      connectorStatuses.map(connectorStatus => ({ connectorStatus })),
+      evseIntervalBaselineKey
+    )
+    const hasConnectorStationBaselineAtStart = connectorStatuses.some(
+      connectorStatus =>
+        connectorStatus.energyActiveImportIntervalBaselines?.[context.stationIntervalBaselineKey] !=
+        null
+    )
+    const evseIntervalBaselineBeforeBuild = evseStatus.energyActiveImportIntervalBaseline
+    const hasValidEvseIntervalBaseline = isValidEvseIntervalBaseline(
+      evseIntervalBaselineBeforeBuild
+    )
+    const sharedEvseEnergyOwnerConnectorId =
+      OCPP20ServiceUtils.resolveSharedEvseEnergyOwnerConnectorId(
+        chargingStation,
+        connectors,
+        evseInTransaction,
+        usesEvseMeterTemplate
+      )
+    const useInitialActiveIntervalObservation =
+      usesEvseMeterTemplate &&
+      evseInTransaction &&
+      chargingStation.stationInfo?.meteringPerTransaction !== true &&
+      !hasConnectorStationBaselineAtStart &&
+      !hasValidEvseIntervalBaseline
+    const stationIntervalInitialBaselines = new Map(
+      connectors.map(([connectorId, connectorStatus]) => {
+        const transactionRegister = connectorStatus.transactionEnergyActiveImportRegisterValue ?? 0
+        const alignedTransactionBaseline =
+          connectorStatus.transactionEnergyActiveImportIntervalBaselines?.[
+            context.alignedIntervalBaselineKey
+          ] ?? 0
+        return [
+          connectorId,
+          Math.max(
+            0,
+            (connectorStatus.energyActiveImportRegisterValue ?? 0) -
+              Math.max(0, transactionRegister - alignedTransactionBaseline)
+          ),
+        ]
+      })
+    )
+    const sharedEnergyInterval = getSharedEnergyObservationInterval(
+      connectors,
+      evseStatus.energyActiveImportRegisterLastUpdatedAt,
+      timestamp,
+      context.alignedInterval
+    )
+    const suppressEvseEmission =
+      evseId !== 0 &&
+      evseInTransaction &&
+      OCPP20ServiceUtils.isAlignedDataSendDuringIdleEnabled(chargingStation, evseId)
+    const sharedOwnerStatus =
+      sharedEvseEnergyOwnerConnectorId != null
+        ? evseStatus.connectors.get(sharedEvseEnergyOwnerConnectorId)
+        : undefined
+    const sharedOwnerTransactionId = sharedOwnerStatus?.transactionId
+    const sharedOwnerSession =
+      sharedOwnerTransactionId != null
+        ? chargingStation.getCoherentSession(sharedOwnerTransactionId)
+        : undefined
+    const connectorsInBuildOrder =
+      sharedEvseEnergyOwnerConnectorId != null
+        ? [
+            ...connectors.filter(
+              ([connectorId]) => connectorId === sharedEvseEnergyOwnerConnectorId
+            ),
+            ...connectors.filter(
+              ([connectorId]) => connectorId !== sharedEvseEnergyOwnerConnectorId
+            ),
+          ]
+        : connectors
+    return {
+      connectors,
+      connectorsInBuildOrder,
+      connectorStatuses,
+      evseEnergyActiveImportRegisterValue: usesEvseMeterTemplate
+        ? sumConnectorEnergyRegisters(connectorStatuses)
+        : undefined,
+      evseId,
+      evseIntervalBaselineBeforeBuild,
+      evseIntervalBaselineKey,
+      evseIntervalBaselinesBeforeBuild,
+      evseInTransaction,
+      evseStatus,
+      hasConnectorStationBaselineAtStart,
+      hasValidEvseIntervalBaseline,
+      idleMeterConnectorId: undefined,
+      initialActiveIntervalSamples: new Map<string, OCPP20SampledValue>(),
+      initialCoherentIntervalTotals: new Map<string, number>(),
+      initialLegacyIntervalMaximums: new Map<string, number>(),
+      meterValues: [],
+      physicalEvseRegisterSamples:
+        usesEvseMeterTemplate && evseInTransaction ? new Set<string>() : undefined,
+      sampledValueTemplates: [],
+      sharedEnergyInterval,
+      sharedEvseEnergyOwnerConnectorId,
+      sharedIntervalObservationRecorded: false,
+      sharedOwnerSession,
+      sharedOwnerStatus,
+      stationIntervalBaselinesSeeded: false,
+      stationIntervalInitialBaselines,
+      suppressEvseEmission,
+      useInitialActiveIntervalObservation,
+      usesEvseMeterTemplate,
+    }
+  }
+
   private static prepareOnlineEndedTransactionEvent (
     state: TransactionEventDeliveryState
   ): QueuedTransactionEvent | undefined {
@@ -6665,6 +6419,170 @@ export class OCPP20ServiceUtils {
       ...(intervalConsumption != null && {
         transactionEnergyActiveImportIntervalConsumption: intervalConsumption,
       }),
+    })
+  }
+
+  private static processClockAlignedConnector (
+    context: ClockAlignedMeterValuesSweepContext,
+    state: ClockAlignedEvseSweepState,
+    connectorId: number,
+    connectorStatus: ConnectorStatus
+  ): void {
+    const { chargingStation } = context
+    if (
+      !state.evseInTransaction &&
+      state.usesEvseMeterTemplate &&
+      state.idleMeterConnectorId != null
+    ) { return }
+    // A transaction whose Ended delivery is in flight already reports as
+    // an idle meter point; it must not emit another Updated event.
+    // Only accepted Started transactions get TransactionEvent(Updated).
+    // A pending remote start remains idle until then and reports through
+    // the non-transactional MeterValues path.
+    if (connectorStatus.transactionRestored === true) return
+    const transactionId =
+      canAdvanceAlignedEnergy(connectorStatus) && connectorStatus.transactionId != null
+        ? connectorStatus.transactionId
+        : undefined
+    if (state.evseInTransaction && transactionId == null && state.usesEvseMeterTemplate) return
+    const transactionMeterValueDelivery =
+      transactionId != null && !state.suppressEvseEmission
+        ? TransactionMeterValueDeliveryBarrier.begin(connectorStatus, transactionId)
+        : undefined
+    if (
+      transactionId != null &&
+      !state.suppressEvseEmission &&
+      transactionMeterValueDelivery == null
+    ) {
+      throw new BaseError(
+        `Cannot reserve clock-aligned TransactionEvent delivery for transaction ${transactionId.toString()}`
+      )
+    }
+    if (
+      transactionId != null &&
+      (connectorStatus.transactionId?.toString() !== transactionId.toString() ||
+        !canAdvanceAlignedEnergy(connectorStatus))
+    ) {
+      transactionMeterValueDelivery?.settle(true)
+      return
+    }
+    const consumption: ClockAlignedIntervalBaselineConsumption = {
+      evseIntervalBaseline: false,
+      stationIntervalBaseline: false,
+    }
+    try {
+      OCPP20ServiceUtils.runClockAlignedConnectorBuild(
+        context,
+        state,
+        connectorId,
+        connectorStatus,
+        transactionId,
+        transactionMeterValueDelivery,
+        consumption
+      )
+    } catch (error: unknown) {
+      transactionMeterValueDelivery?.settle(true)
+      OCPP20ServiceUtils.restoreConsumedClockAlignedIntervalBaselines(
+        context,
+        state,
+        connectorStatus,
+        consumption
+      )
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.emitClockAlignedMeterValues: ${getErrorMessage(error)}`
+      )
+    }
+  }
+
+  private static queueClockAlignedEvseMeterValuesRequest (
+    context: ClockAlignedMeterValuesSweepContext,
+    state: ClockAlignedEvseSweepState
+  ): void {
+    const {
+      alignedInterval,
+      chargingStation,
+      measurandsKey,
+      pendingRequests,
+      responseTimeoutMs,
+      timestamp,
+    } = context
+    const { evseId, evseStatus } = state
+    if (!isEmpty(state.initialActiveIntervalSamples)) {
+      context.physicalMeterValues.push({
+        sampledValue: [...state.initialActiveIntervalSamples.values()],
+        timestamp,
+      })
+    }
+    if (
+      state.suppressEvseEmission ||
+      !context.canSendNonTransactional ||
+      state.evseInTransaction ||
+      !isNotEmptyArray(state.meterValues)
+    ) {
+      return
+    }
+    let requestMeterValues = state.meterValues
+    if (evseId !== 0 && state.meterValues.length > 1 && state.idleMeterConnectorId != null) {
+      const energyRegisterWhOverride = sumConnectorEnergyRegisters(evseStatus.connectors.values())
+      requestMeterValues = [
+        buildClockAlignedConnectorMeterValue(
+          chargingStation,
+          {
+            connectorId: state.idleMeterConnectorId,
+            energyRegisterWhOverride,
+            evseId,
+            idle: true,
+            sampledValueBaseline: aggregateClockAlignedSamples(
+              state.meterValues,
+              chargingStation.getNumberOfPhases()
+            ),
+            ...(isNotEmptyArray(state.sampledValueTemplates) && {
+              sampledValueTemplates: state.sampledValueTemplates,
+            }),
+            timestamp,
+          },
+          alignedInterval,
+          measurandsKey,
+          OCPP20ReadingContextEnumType.SAMPLE_CLOCK
+        ),
+      ]
+    }
+    pendingRequests.push({
+      evseId,
+      send: () =>
+        OCPP20ServiceUtils.sendClockAlignedMeterValuesRequest(chargingStation, {
+          evseId,
+          request: { evseId, meterValue: requestMeterValues },
+          responseTimeoutMs,
+          restoreIntervalBaselines:
+            evseId === 0
+              ? [
+                  {
+                    key: chargingStation,
+                    restore: () => {
+                      restoreIntervalBaselinesForKey(
+                        context.stationIntervalBaselineKey,
+                        context.stationIntervalBaselinesBeforeBuild
+                      )
+                    },
+                  },
+                ]
+              : [
+                  {
+                    key: evseStatus,
+                    restore: state.usesEvseMeterTemplate
+                      ? () => {
+                          restoreEvseAggregateIntervalBaseline(state)
+                        }
+                      : () => {
+                          restoreIntervalBaselinesForKey(
+                            state.evseIntervalBaselineKey,
+                            state.evseIntervalBaselinesBeforeBuild
+                          )
+                        },
+                  },
+                ],
+        }),
     })
   }
 
@@ -6756,6 +6674,84 @@ export class OCPP20ServiceUtils {
     )
     const metadata = getVariableMetadata(componentName, variableName, componentInstance)
     return Math.min(metadata?.max ?? value, Math.max(metadata?.min ?? value, value))
+  }
+
+  private static readClockAlignedMeterValuesSweepContext (
+    chargingStation: ChargingStation,
+    timestamp: Date
+  ): ClockAlignedMeterValuesSweepContext | undefined {
+    const alignedDataIntervalSeconds =
+      OCPP20ServiceUtils.readAlignedDataIntervalSeconds(chargingStation)
+    if (alignedDataIntervalSeconds == null || alignedDataIntervalSeconds === 0) {
+      return undefined
+    }
+    const alignedDataEnabled = OCPP20ServiceUtils.readVariableAsBoolean(
+      chargingStation,
+      OCPP20ComponentName.AlignedDataCtrlr,
+      OCPP20RequiredVariableName.Enabled,
+      false
+    )
+    if (!alignedDataEnabled) {
+      return undefined
+    }
+    const sendDuringIdle = OCPP20ServiceUtils.isAlignedDataSendDuringIdleEnabled(chargingStation)
+    // J01.FR.20: the station-scoped value suppresses the whole charging
+    // station. More specific EVSE values are applied in the EVSE sweep below.
+    // A pending remote start is not ongoing until its Started event is accepted.
+    if (
+      sendDuringIdle &&
+      chargingStation
+        .iterateConnectors(true)
+        .some(({ connectorStatus }) => hasOngoingTransaction(connectorStatus))
+    ) {
+      return undefined
+    }
+    const responseTimeoutMs = OCPP20ServiceUtils.readVariableAsIntervalMs(
+      chargingStation,
+      OCPP20ComponentName.OCPPCommCtrlr,
+      OCPP20RequiredVariableName.MessageTimeout,
+      Constants.DEFAULT_MESSAGE_TIMEOUT_SECONDS,
+      'Default'
+    )
+    const measurandsKey = buildConfigKey(
+      OCPP20ComponentName.AlignedDataCtrlr,
+      OCPP20RequiredVariableName.Measurands
+    )
+    const alignedEnergySamples = hasConfiguredAlignedEnergyMeasurand(chargingStation)
+    const alignedIntervalEnergySamples =
+      getConfigurationKey(chargingStation, measurandsKey)
+        ?.value?.split(',')
+        .some(
+          measurand =>
+            measurand.trim() === (OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL as string)
+        ) === true
+    const alignedInterval = secondsToMilliseconds(alignedDataIntervalSeconds)
+    const stationIntervalBaselineKey = `station:${measurandsKey}`
+    const stationIntervalBaselinesBeforeBuild = captureIntervalBaselineSnapshot(
+      chargingStation.iterateConnectors(true),
+      stationIntervalBaselineKey
+    )
+    const transactionEnergyNominalInterval = getTransactionEnergyNominalInterval(
+      chargingStation,
+      alignedInterval
+    )
+    return {
+      alignedEnergySamples,
+      alignedInterval,
+      alignedIntervalBaselineKey: measurandsKey,
+      alignedIntervalEnergySamples,
+      canSendNonTransactional:
+        chargingStation.isWebSocketConnectionOpened() && chargingStation.inAcceptedState(),
+      chargingStation,
+      measurandsKey,
+      pendingRequests: [],
+      physicalMeterValues: [],
+      responseTimeoutMs,
+      stationIntervalBaselineKey,
+      stationIntervalBaselinesBeforeBuild,
+      timestamp,
+      transactionEnergyNominalInterval,
+    }
   }
 
   private static readVariableAsIntervalMs (
@@ -6916,6 +6912,152 @@ export class OCPP20ServiceUtils {
     return undefined
   }
 
+  private static recordClockAlignedOwnerPostBuildObservations (
+    context: ClockAlignedMeterValuesSweepContext,
+    state: ClockAlignedEvseSweepState,
+    connectorId: number,
+    connectorStatus: ConnectorStatus,
+    sharedRegisterBeforeBuild: number | undefined,
+    meterValue: OCPP20MeterValue,
+    stationBaseline: OCPP20SampledValue[] | undefined
+  ): OCPP20MeterValue {
+    const { alignedEnergySamples, chargingStation, timestamp } = context
+    if (
+      state.usesEvseMeterTemplate &&
+      connectorId === state.sharedEvseEnergyOwnerConnectorId &&
+      connectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt?.getTime() ===
+        timestamp.getTime()
+    ) {
+      OCPP20ServiceUtils.recordSharedObservationForClockAlignedOwner(
+        context,
+        state,
+        connectorId,
+        sharedRegisterBeforeBuild
+      )
+    }
+    if (alignedEnergySamples && connectorId === state.sharedEvseEnergyOwnerConnectorId) {
+      state.evseEnergyActiveImportRegisterValue = sumConnectorEnergyRegisters(
+        state.evseStatus.connectors.values()
+      )
+    }
+    if (stationBaseline != null) {
+      return {
+        ...meterValue,
+        sampledValue: filterUnconvertibleDcStationSamples(
+          meterValue.sampledValue,
+          stationBaseline,
+          chargingStation.stationInfo?.currentOutType
+        ),
+      }
+    }
+    return meterValue
+  }
+
+  private static recordEvseStationMeterValueContribution (
+    context: ClockAlignedMeterValuesSweepContext,
+    state: ClockAlignedEvseSweepState,
+    options: {
+      connectorId: number
+      connectorStatus: ConnectorStatus
+      dcEfficiency: number
+      meterValue: OCPP20MeterValue
+      stationAlignedPhysicalIntervalEnergyWh: number | undefined
+      transactionAlignedIntervalEnergyWh: number
+      transactionId: number | string | undefined
+    }
+  ): void {
+    const { chargingStation } = context
+    const sharedIntervalSamples = OCPP20ServiceUtils.buildSharedClockAlignedIntervalSamples(
+      chargingStation,
+      options.meterValue,
+      options.dcEfficiency,
+      options.stationAlignedPhysicalIntervalEnergyWh,
+      options.transactionAlignedIntervalEnergyWh
+    )
+    const stationIntervalRatio =
+      options.stationAlignedPhysicalIntervalEnergyWh != null &&
+      options.transactionAlignedIntervalEnergyWh > 0
+        ? options.stationAlignedPhysicalIntervalEnergyWh /
+          options.transactionAlignedIntervalEnergyWh
+        : 1
+    const physicalMeterValueSource = OCPP20ServiceUtils.selectClockAlignedPhysicalMeterValueSource(
+      options.meterValue,
+      sharedIntervalSamples,
+      stationIntervalRatio,
+      state.useInitialActiveIntervalObservation,
+      state.sharedEvseEnergyOwnerConnectorId,
+      options.connectorId,
+      options.transactionId
+    )
+    const physicalMeterValue = normalizePhysicalMeterValueForStationAggregation(
+      physicalMeterValueSource,
+      chargingStation.stationInfo?.currentOutType,
+      options.dcEfficiency
+    )
+    const stationMeterValue =
+      state.physicalEvseRegisterSamples != null
+        ? filterDuplicateSharedEvseSamples(
+          physicalMeterValue,
+          state.physicalEvseRegisterSamples,
+          options.transactionId != null &&
+              (chargingStation.getCoherentSession(options.transactionId) != null ||
+                (!isNotEmptyArray(sharedIntervalSamples) &&
+                  !state.sharedIntervalObservationRecorded &&
+                  chargingStation.stationInfo?.meteringPerTransaction === true))
+        )
+        : physicalMeterValue
+    if (isNotEmptyArray(stationMeterValue.sampledValue)) {
+      context.physicalMeterValues.push(stationMeterValue)
+      if (isNotEmptyArray(sharedIntervalSamples)) {
+        state.sharedIntervalObservationRecorded = true
+      }
+    }
+  }
+
+  private static recordInitialActiveIntervalObservation (
+    chargingStation: ChargingStation,
+    meterValue: OCPP20MeterValue,
+    transactionId: number | string,
+    dcEfficiency: number,
+    state: ClockAlignedEvseSweepState
+  ): void {
+    const normalizedMeterValue = normalizePhysicalMeterValueForStationAggregation(
+      meterValue,
+      chargingStation.stationInfo?.currentOutType,
+      dcEfficiency
+    )
+    for (const sampledValue of normalizedMeterValue.sampledValue) {
+      if (sampledValue.measurand !== OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL) {
+        continue
+      }
+      const identity = JSON.stringify([
+        sampledValue.measurand,
+        sampledValue.context,
+        sampledValue.location,
+        sampledValue.phase,
+        canonicalizeCustomData(sampledValue.customData),
+      ])
+      const coherentSession = chargingStation.getCoherentSession(transactionId)
+      if (coherentSession != null) {
+        state.initialCoherentIntervalTotals.set(
+          identity,
+          (state.initialCoherentIntervalTotals.get(identity) ?? 0) + sampledValue.value
+        )
+      } else {
+        state.initialLegacyIntervalMaximums.set(
+          identity,
+          Math.max(state.initialLegacyIntervalMaximums.get(identity) ?? 0, sampledValue.value)
+        )
+      }
+      state.initialActiveIntervalSamples.set(identity, {
+        ...sampledValue,
+        value:
+          (state.initialCoherentIntervalTotals.get(identity) ?? 0) +
+          (state.initialLegacyIntervalMaximums.get(identity) ?? 0),
+      })
+    }
+  }
+
   private static recordRepresentedInterval (
     representedIntervals: EnergyInterval[],
     baselineWh: number | undefined,
@@ -6931,6 +7073,51 @@ export class OCPP20ServiceUtils {
       return 0
     }
     return representedEnergyWh
+  }
+
+  private static recordSharedObservationForClockAlignedOwner (
+    context: ClockAlignedMeterValuesSweepContext,
+    state: ClockAlignedEvseSweepState,
+    connectorId: number,
+    sharedRegisterBeforeBuild: number | undefined
+  ): void {
+    const { alignedInterval, chargingStation, timestamp, transactionEnergyNominalInterval } =
+      context
+    const currentSharedRegister = sumConnectorEnergyRegisters(state.evseStatus.connectors.values())
+    const sharedObservationEnergyWh = Math.max(
+      0,
+      currentSharedRegister - (sharedRegisterBeforeBuild ?? 0)
+    )
+    if (sharedObservationEnergyWh > 0) {
+      state.evseStatus.energyActiveImportRegisterValue =
+        Math.max(0, state.evseStatus.energyActiveImportRegisterValue ?? 0) +
+        sharedObservationEnergyWh
+    }
+    const sharedObservationInterval = state.sharedEnergyInterval
+    state.evseStatus.energyActiveImportRegisterLastUpdatedAt = timestamp
+    for (const [otherConnectorId, otherConnectorStatus] of state.connectors) {
+      if (
+        otherConnectorId === connectorId ||
+        !canAdvanceAlignedEnergy(otherConnectorStatus) ||
+        otherConnectorStatus.transactionId == null ||
+        chargingStation.getCoherentSession(otherConnectorStatus.transactionId) != null ||
+        (otherConnectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt != null &&
+          otherConnectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt >= timestamp)
+      ) {
+        continue
+      }
+      const peerObservationEnergyWh = prorateSharedObservationEnergy(
+        sharedObservationEnergyWh,
+        sharedObservationInterval,
+        otherConnectorStatus,
+        timestamp,
+        transactionEnergyNominalInterval ?? alignedInterval
+      )
+      otherConnectorStatus.transactionEnergyActiveImportRegisterValue =
+        Math.max(0, otherConnectorStatus.transactionEnergyActiveImportRegisterValue ?? 0) +
+        peerObservationEnergyWh
+      otherConnectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt = timestamp
+    }
   }
 
   private static recoverFailedTransactionStart (
@@ -7098,6 +7285,41 @@ export class OCPP20ServiceUtils {
     )
   }
 
+  private static resolveSharedEvseEnergyOwnerConnectorId (
+    chargingStation: ChargingStation,
+    connectors: [number, ConnectorStatus][],
+    evseInTransaction: boolean,
+    usesEvseMeterTemplate: boolean
+  ): number | undefined {
+    if (!(
+      usesEvseMeterTemplate &&
+      evseInTransaction &&
+      chargingStation.stationInfo?.meteringPerTransaction !== true
+    )) {
+      return undefined
+    }
+    const hasCoherentTransaction = connectors.some(([, connectorStatus]) => {
+      return (
+        canAdvanceAlignedEnergy(connectorStatus) &&
+        connectorStatus.transactionId != null &&
+        chargingStation.getCoherentSession(connectorStatus.transactionId) != null
+      )
+    })
+    const coherentOwner = hasCoherentTransaction
+      ? connectors.find(([, connectorStatus]) => {
+        return (
+          canAdvanceAlignedEnergy(connectorStatus) &&
+            connectorStatus.transactionId != null &&
+            chargingStation.getCoherentSession(connectorStatus.transactionId) == null
+        )
+      })?.[0]
+      : undefined
+    return (
+      coherentOwner ??
+      connectors.find(([, connectorStatus]) => canAdvanceAlignedEnergy(connectorStatus))?.[0]
+    )
+  }
+
   private static resolveTransactionId (
     chargingStation: ChargingStation,
     connectorId: number,
@@ -7112,6 +7334,70 @@ export class OCPP20ServiceUtils {
       OCPP20ServiceUtils.resetTransactionSequenceNumber(chargingStation, connectorId)
     }
     return transactionId
+  }
+
+  private static restoreAfterEmptyClockAlignedMeterValue (
+    context: ClockAlignedMeterValuesSweepContext,
+    state: ClockAlignedEvseSweepState,
+    connectorStatus: ConnectorStatus,
+    transactionMeterValueDelivery: TransactionMeterValueDelivery | undefined
+  ): void {
+    transactionMeterValueDelivery?.settle(true)
+    if (state.evseId === 0) {
+      restoreIntervalBaselinesForKey(
+        context.stationIntervalBaselineKey,
+        context.stationIntervalBaselinesBeforeBuild
+      )
+    } else if (state.usesEvseMeterTemplate) {
+      restoreEvseAggregateIntervalBaseline(state)
+    } else {
+      restoreIntervalBaselineForKey(
+        connectorStatus,
+        state.evseIntervalBaselineKey,
+        state.evseIntervalBaselinesBeforeBuild
+      )
+    }
+  }
+
+  private static restoreConsumedClockAlignedIntervalBaselines (
+    context: ClockAlignedMeterValuesSweepContext,
+    state: ClockAlignedEvseSweepState,
+    connectorStatus: ConnectorStatus,
+    consumption: ClockAlignedIntervalBaselineConsumption
+  ): void {
+    if (consumption.evseIntervalBaseline) {
+      if (state.usesEvseMeterTemplate) {
+        restoreEvseAggregateIntervalBaseline(state)
+      } else {
+        restoreIntervalBaselineForKey(
+          connectorStatus,
+          state.evseIntervalBaselineKey,
+          state.evseIntervalBaselinesBeforeBuild
+        )
+      }
+    }
+    if (consumption.stationIntervalBaseline) {
+      if (state.evseId === 0) {
+        restoreIntervalBaselinesForKey(
+          context.stationIntervalBaselineKey,
+          context.stationIntervalBaselinesBeforeBuild
+        )
+      } else if (state.usesEvseMeterTemplate) {
+        for (const [, physicalConnectorStatus] of state.connectors) {
+          restoreIntervalBaselineForKey(
+            physicalConnectorStatus,
+            context.stationIntervalBaselineKey,
+            context.stationIntervalBaselinesBeforeBuild
+          )
+        }
+      } else {
+        restoreIntervalBaselineForKey(
+          connectorStatus,
+          context.stationIntervalBaselineKey,
+          context.stationIntervalBaselinesBeforeBuild
+        )
+      }
+    }
   }
 
   private static restoreNextQueuedStartedTransaction (
@@ -7413,6 +7699,133 @@ export class OCPP20ServiceUtils {
     context.transactionMeterValueDelivery = undefined
   }
 
+  private static runClockAlignedConnectorBuild (
+    context: ClockAlignedMeterValuesSweepContext,
+    state: ClockAlignedEvseSweepState,
+    connectorId: number,
+    connectorStatus: ConnectorStatus,
+    transactionId: number | string | undefined,
+    transactionMeterValueDelivery: TransactionMeterValueDelivery | undefined,
+    consumption: ClockAlignedIntervalBaselineConsumption
+  ): void {
+    const {
+      alignedInterval,
+      alignedIntervalEnergySamples,
+      canSendNonTransactional,
+      chargingStation,
+      measurandsKey,
+    } = context
+    const { evseId } = state
+    let evseAlignedPhysicalIntervalEnergyWh: number | undefined
+    let stationAlignedPhysicalIntervalEnergyWh: number | undefined
+    if (
+      evseId !== 0 &&
+      transactionId == null &&
+      canSendNonTransactional &&
+      alignedIntervalEnergySamples
+    ) {
+      evseAlignedPhysicalIntervalEnergyWh =
+        OCPP20ServiceUtils.consumeIdleConnectorEvseIntervalBaseline(
+          state,
+          connectorId,
+          connectorStatus,
+          consumption
+        )
+    }
+    const stationBaseline =
+      evseId === 0
+        ? buildStationClockAlignedSampleBaseline(chargingStation, context.physicalMeterValues)
+        : undefined
+    const sharedRegisterBeforeBuild = state.evseEnergyActiveImportRegisterValue
+    const transactionIntervalCarryBeforeBuild =
+      Math.max(
+        0,
+        (connectorStatus.transactionEnergyActiveImportRegisterValue ?? 0) -
+          (connectorStatus.transactionEnergyActiveImportIntervalBaselines?.[
+            context.alignedIntervalBaselineKey
+          ] ?? 0)
+      ) +
+      (connectorStatus.transactionEnergyActiveImportIntervalCarry?.[
+        context.alignedIntervalBaselineKey
+      ] ?? 0)
+    const transactionRegisterBeforeBuild =
+      connectorStatus.transactionEnergyActiveImportRegisterValue ?? 0
+    let meterValue = buildClockAlignedConnectorMeterValue(
+      chargingStation,
+      OCPP20ServiceUtils.buildClockAlignedConnectorMeterValueOptions(
+        context,
+        state,
+        connectorId,
+        connectorStatus,
+        transactionId,
+        stationBaseline,
+        evseAlignedPhysicalIntervalEnergyWh
+      ),
+      alignedInterval,
+      measurandsKey,
+      OCPP20ReadingContextEnumType.SAMPLE_CLOCK
+    )
+    meterValue = OCPP20ServiceUtils.recordClockAlignedOwnerPostBuildObservations(
+      context,
+      state,
+      connectorId,
+      connectorStatus,
+      sharedRegisterBeforeBuild,
+      meterValue,
+      stationBaseline
+    )
+    if (!isNotEmptyArray(meterValue.sampledValue)) {
+      OCPP20ServiceUtils.restoreAfterEmptyClockAlignedMeterValue(
+        context,
+        state,
+        connectorStatus,
+        transactionMeterValueDelivery
+      )
+      return
+    }
+    const configuredEfficiency =
+      chargingStation.stationInfo?.currentOutType === CurrentType.DC
+        ? (chargingStation.stationInfo.conversionEfficiency ?? 1)
+        : 1
+    const dcEfficiency = configuredEfficiency > 0 ? configuredEfficiency : 1
+    if (state.useInitialActiveIntervalObservation && transactionId != null) {
+      OCPP20ServiceUtils.recordInitialActiveIntervalObservation(
+        chargingStation,
+        meterValue,
+        transactionId,
+        dcEfficiency,
+        state
+      )
+    }
+    if (
+      canSendNonTransactional &&
+      alignedIntervalEnergySamples &&
+      meterValue.sampledValue.some(
+        sample => sample.measurand === OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL
+      )
+    ) {
+      stationAlignedPhysicalIntervalEnergyWh =
+        OCPP20ServiceUtils.consumeClockAlignedStationIntervalBaselines(
+          context,
+          state,
+          connectorId,
+          connectorStatus
+        )
+      consumption.stationIntervalBaseline = true
+    }
+    OCPP20ServiceUtils.finishClockAlignedConnector(context, state, {
+      connectorId,
+      connectorStatus,
+      dcEfficiency,
+      meterValue,
+      stationAlignedPhysicalIntervalEnergyWh,
+      transactionId,
+      transactionIntervalCarryBeforeBuild,
+      transactionMeterValueDelivery,
+      transactionRegisterBeforeBuild,
+    })
+  }
+
   private static scheduleTransactionEventQueueDrain (
     chargingStation: ChargingStation,
     connectorId: number,
@@ -7451,6 +7864,54 @@ export class OCPP20ServiceUtils {
           error
         )
       })
+  }
+
+  private static selectClockAlignedPhysicalMeterValueSource (
+    meterValue: OCPP20MeterValue,
+    sharedIntervalSamples: OCPP20SampledValue[],
+    stationIntervalRatio: number,
+    useInitialActiveIntervalObservation: boolean,
+    sharedEvseEnergyOwnerConnectorId: number | undefined,
+    connectorId: number,
+    transactionId: number | string | undefined
+  ): OCPP20MeterValue {
+    const filterIntervalSamples = (source: OCPP20MeterValue): OCPP20MeterValue => ({
+      ...source,
+      sampledValue: source.sampledValue.filter(
+        sample => sample.measurand !== OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL
+      ),
+    })
+    if (useInitialActiveIntervalObservation) {
+      return filterIntervalSamples(meterValue)
+    }
+    if (
+      sharedEvseEnergyOwnerConnectorId != null &&
+      connectorId !== sharedEvseEnergyOwnerConnectorId
+    ) {
+      return filterIntervalSamples(meterValue)
+    }
+    if (isNotEmptyArray(sharedIntervalSamples)) {
+      return {
+        ...meterValue,
+        sampledValue: [
+          ...meterValue.sampledValue.filter(
+            sample => sample.measurand !== OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL
+          ),
+          ...sharedIntervalSamples,
+        ],
+      }
+    }
+    if (transactionId != null) {
+      return {
+        ...meterValue,
+        sampledValue: meterValue.sampledValue.map(sample =>
+          sample.measurand === OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL
+            ? { ...sample, value: roundTo(sample.value * stationIntervalRatio, 2) }
+            : sample
+        ),
+      }
+    }
+    return meterValue
   }
 
   /**
