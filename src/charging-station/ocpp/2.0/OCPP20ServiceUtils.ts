@@ -1422,6 +1422,19 @@ const aggregateClockAlignedSamples = (
   return [...samples.values()]
 }
 
+interface BuiltTransactionEventRetryTally {
+  hadAmbiguousSentAttempt: boolean
+  hadConfirmedRejectedAttempt: boolean
+}
+
+interface BuiltTransactionEventSendState {
+  confirmedRejected: boolean
+  responseReceived: boolean
+  sent: boolean
+  transportErrorAmbiguous: boolean
+  transportErrorReported: boolean
+}
+
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class
 export class OCPP20ServiceUtils {
   private static readonly clockAlignedMeterValuesSendStates = new WeakMap<
@@ -5235,6 +5248,39 @@ export class OCPP20ServiceUtils {
     return false
   }
 
+  private static async delayBeforeBuiltTransactionEventRetry (
+    retryIntervalMs: number,
+    attempt: number,
+    error: unknown,
+    retryTally: BuiltTransactionEventRetryTally,
+    lifecycleAbortSignal?: AbortSignal,
+    deliveryIsCurrent?: () => boolean
+  ): Promise<void> {
+    const retryDelayMs = clampToSafeTimerValue(retryIntervalMs * attempt)
+    try {
+      if (lifecycleAbortSignal == null) {
+        await sleep(retryDelayMs) // NOSONAR -- sequential by design
+      } else {
+        await interruptibleSleep(retryDelayMs, lifecycleAbortSignal) // NOSONAR -- sequential by design
+      }
+    } catch {
+      throw new TransactionEventDeliveryError(
+        'aborted',
+        error,
+        retryTally.hadConfirmedRejectedAttempt && !retryTally.hadAmbiguousSentAttempt,
+        !retryTally.hadConfirmedRejectedAttempt && !retryTally.hadAmbiguousSentAttempt
+      )
+    }
+    if (isAbortSignalAborted(lifecycleAbortSignal) || deliveryIsCurrent?.() === false) {
+      throw new TransactionEventDeliveryError(
+        'aborted',
+        error,
+        retryTally.hadConfirmedRejectedAttempt && !retryTally.hadAmbiguousSentAttempt,
+        !retryTally.hadConfirmedRejectedAttempt && !retryTally.hadAmbiguousSentAttempt
+      )
+    }
+  }
+
   private static async deliverEagerTransactionEvent (
     context: SendTransactionEventContext
   ): Promise<OCPP20TransactionEventResponse> {
@@ -6146,6 +6192,90 @@ export class OCPP20ServiceUtils {
       throw new OCPPError(ErrorType.PROPERTY_CONSTRAINT_VIOLATION, errorMsg)
     }
     return connectorStatus
+  }
+
+  private static async handleBuiltTransactionEventSendFailure (
+    chargingStation: ChargingStation,
+    error: unknown,
+    sendState: BuiltTransactionEventSendState,
+    retryTally: BuiltTransactionEventRetryTally,
+    attempt: number,
+    maximumAttempts: number,
+    retryIntervalMs: number,
+    lifecycleAbortSignal?: AbortSignal,
+    deliveryIsCurrent?: () => boolean
+  ): Promise<void> {
+    if (sendState.confirmedRejected) retryTally.hadConfirmedRejectedAttempt = true
+    const webSocketOpen = chargingStation.isWebSocketConnectionOpened()
+    const stationAccepted = chargingStation.inAcceptedState()
+    if (sendState.responseReceived) {
+      throw new TransactionEventDeliveryError('response-handling-failed', error)
+    }
+    const interruptedConfirmedRejected =
+      retryTally.hadConfirmedRejectedAttempt &&
+      !retryTally.hadAmbiguousSentAttempt &&
+      !sendState.transportErrorAmbiguous
+    const interruptedDefinitelyUnsent =
+      !sendState.sent &&
+      !sendState.transportErrorAmbiguous &&
+      !retryTally.hadConfirmedRejectedAttempt &&
+      !retryTally.hadAmbiguousSentAttempt
+    if (
+      isAbortSignalAborted(lifecycleAbortSignal) ||
+      deliveryIsCurrent?.() === false ||
+      OCPP20ServiceUtils.isChargingStationStopping(chargingStation)
+    ) {
+      throw new TransactionEventDeliveryError(
+        'aborted',
+        error,
+        interruptedConfirmedRejected,
+        interruptedDefinitelyUnsent
+      )
+    }
+    if (!webSocketOpen || !stationAccepted) {
+      throw new TransactionEventDeliveryError(
+        'offline',
+        error,
+        interruptedConfirmedRejected,
+        interruptedDefinitelyUnsent
+      )
+    }
+    if (
+      !sendState.sent &&
+      !sendState.transportErrorReported &&
+      !sendState.confirmedRejected &&
+      !retryTally.hadAmbiguousSentAttempt &&
+      !retryTally.hadConfirmedRejectedAttempt
+    ) {
+      throw new TransactionEventDeliveryError('pre-send-failed', error, false, true)
+    }
+    if (sendState.transportErrorAmbiguous || (sendState.sent && !sendState.confirmedRejected)) {
+      retryTally.hadAmbiguousSentAttempt = true
+    }
+    if (attempt >= maximumAttempts) {
+      const confirmedRejected =
+        retryTally.hadConfirmedRejectedAttempt && !retryTally.hadAmbiguousSentAttempt
+      const definitelyUnsent =
+        sendState.transportErrorReported &&
+        !sendState.transportErrorAmbiguous &&
+        !retryTally.hadAmbiguousSentAttempt &&
+        !retryTally.hadConfirmedRejectedAttempt &&
+        !sendState.sent
+      throw new TransactionEventDeliveryError(
+        'exhausted',
+        error,
+        confirmedRejected,
+        definitelyUnsent
+      )
+    }
+    await OCPP20ServiceUtils.delayBeforeBuiltTransactionEventRetry(
+      retryIntervalMs,
+      attempt,
+      error,
+      retryTally,
+      lifecycleAbortSignal,
+      deliveryIsCurrent
+    )
   }
 
   private static handleClockAlignedSendFailure (
@@ -7313,8 +7443,10 @@ export class OCPP20ServiceUtils {
           'Default'
         )
       )
-    let hadAmbiguousSentAttempt = initiallyAmbiguousSentAttempt === true
-    let hadConfirmedRejectedAttempt = false
+    const retryTally: BuiltTransactionEventRetryTally = {
+      hadAmbiguousSentAttempt: initiallyAmbiguousSentAttempt === true,
+      hadConfirmedRejectedAttempt: false,
+    }
     for (let attempt = 1; attempt <= maximumAttempts; attempt++) {
       if (isAbortSignalAborted(lifecycleAbortSignal) || deliveryIsCurrent?.() === false) {
         throw new TransactionEventDeliveryError(
@@ -7324,11 +7456,11 @@ export class OCPP20ServiceUtils {
             'TransactionEvent delivery aborted before send',
             OCPP20RequestCommand.TRANSACTION_EVENT
           ),
-          hadConfirmedRejectedAttempt && !hadAmbiguousSentAttempt,
-          !hadConfirmedRejectedAttempt && !hadAmbiguousSentAttempt
+          retryTally.hadConfirmedRejectedAttempt && !retryTally.hadAmbiguousSentAttempt,
+          !retryTally.hadConfirmedRejectedAttempt && !retryTally.hadAmbiguousSentAttempt
         )
       }
-      const deliveryState = {
+      const sendState: BuiltTransactionEventSendState = {
         confirmedRejected: false,
         responseReceived: false,
         sent: false,
@@ -7342,20 +7474,20 @@ export class OCPP20ServiceUtils {
         >(chargingStation, OCPP20RequestCommand.TRANSACTION_EVENT, request, {
           ...requestParams,
           onError: (error, isCallError) => {
-            if (isCallError) deliveryState.confirmedRejected = true
+            if (isCallError) sendState.confirmedRejected = true
             requestParams.onError?.(error, isCallError)
           },
           onMessageSent: () => {
-            deliveryState.sent = true
+            sendState.sent = true
             requestParams.onMessageSent?.()
           },
           onResponseReceived: () => {
-            deliveryState.responseReceived = true
+            sendState.responseReceived = true
             requestParams.onResponseReceived?.()
           },
           onTransportError: (error, deliveryAmbiguous) => {
-            deliveryState.transportErrorAmbiguous ||= deliveryAmbiguous
-            deliveryState.transportErrorReported = true
+            sendState.transportErrorAmbiguous ||= deliveryAmbiguous
+            sendState.transportErrorReported = true
             requestParams.onTransportError?.(error, deliveryAmbiguous)
           },
           rawPayload: true,
@@ -7364,94 +7496,17 @@ export class OCPP20ServiceUtils {
           throwError: true,
         })
       } catch (error) {
-        if (deliveryState.confirmedRejected) hadConfirmedRejectedAttempt = true
-        const webSocketOpen = chargingStation.isWebSocketConnectionOpened()
-        const stationAccepted = chargingStation.inAcceptedState()
-        if (deliveryState.responseReceived) {
-          throw new TransactionEventDeliveryError('response-handling-failed', error)
-        }
-        const interruptedConfirmedRejected =
-          hadConfirmedRejectedAttempt &&
-          !hadAmbiguousSentAttempt &&
-          !deliveryState.transportErrorAmbiguous
-        const interruptedDefinitelyUnsent =
-          !deliveryState.sent &&
-          !deliveryState.transportErrorAmbiguous &&
-          !hadConfirmedRejectedAttempt &&
-          !hadAmbiguousSentAttempt
-        if (
-          isAbortSignalAborted(lifecycleAbortSignal) ||
-          deliveryIsCurrent?.() === false ||
-          OCPP20ServiceUtils.isChargingStationStopping(chargingStation)
-        ) {
-          throw new TransactionEventDeliveryError(
-            'aborted',
-            error,
-            interruptedConfirmedRejected,
-            interruptedDefinitelyUnsent
-          )
-        }
-        if (!webSocketOpen || !stationAccepted) {
-          throw new TransactionEventDeliveryError(
-            'offline',
-            error,
-            interruptedConfirmedRejected,
-            interruptedDefinitelyUnsent
-          )
-        }
-        if (
-          !deliveryState.sent &&
-          !deliveryState.transportErrorReported &&
-          !deliveryState.confirmedRejected &&
-          !hadAmbiguousSentAttempt &&
-          !hadConfirmedRejectedAttempt
-        ) {
-          throw new TransactionEventDeliveryError('pre-send-failed', error, false, true)
-        }
-        if (
-          deliveryState.transportErrorAmbiguous ||
-          (deliveryState.sent && !deliveryState.confirmedRejected)
-        ) {
-          hadAmbiguousSentAttempt = true
-        }
-        if (attempt >= maximumAttempts) {
-          const confirmedRejected = hadConfirmedRejectedAttempt && !hadAmbiguousSentAttempt
-          const definitelyUnsent =
-            deliveryState.transportErrorReported &&
-            !deliveryState.transportErrorAmbiguous &&
-            !hadAmbiguousSentAttempt &&
-            !hadConfirmedRejectedAttempt &&
-            !deliveryState.sent
-          throw new TransactionEventDeliveryError(
-            'exhausted',
-            error,
-            confirmedRejected,
-            definitelyUnsent
-          )
-        }
-        const retryDelayMs = clampToSafeTimerValue(retryIntervalMs * attempt)
-        try {
-          if (lifecycleAbortSignal == null) {
-            await sleep(retryDelayMs) // NOSONAR -- sequential by design
-          } else {
-            await interruptibleSleep(retryDelayMs, lifecycleAbortSignal) // NOSONAR -- sequential by design
-          }
-        } catch {
-          throw new TransactionEventDeliveryError(
-            'aborted',
-            error,
-            hadConfirmedRejectedAttempt && !hadAmbiguousSentAttempt,
-            !hadConfirmedRejectedAttempt && !hadAmbiguousSentAttempt
-          )
-        }
-        if (isAbortSignalAborted(lifecycleAbortSignal) || deliveryIsCurrent?.() === false) {
-          throw new TransactionEventDeliveryError(
-            'aborted',
-            error,
-            hadConfirmedRejectedAttempt && !hadAmbiguousSentAttempt,
-            !hadConfirmedRejectedAttempt && !hadAmbiguousSentAttempt
-          )
-        }
+        await OCPP20ServiceUtils.handleBuiltTransactionEventSendFailure(
+          chargingStation,
+          error,
+          sendState,
+          retryTally,
+          attempt,
+          maximumAttempts,
+          retryIntervalMs,
+          lifecycleAbortSignal,
+          deliveryIsCurrent
+        )
       }
     }
     throw new TransactionEventDeliveryError(
