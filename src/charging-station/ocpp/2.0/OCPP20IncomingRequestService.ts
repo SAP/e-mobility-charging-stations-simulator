@@ -67,6 +67,7 @@ import {
   type OCPP20GetLogResponse,
   type OCPP20GetTransactionStatusRequest,
   type OCPP20GetTransactionStatusResponse,
+  type OCPP20GetVariableResultType,
   type OCPP20GetVariablesRequest,
   type OCPP20GetVariablesResponse,
   type OCPP20HeartbeatRequest,
@@ -249,6 +250,13 @@ const setVariableStatusToConfigurationStatus: Readonly<
   [SetVariableStatusEnumType.UnknownVariable]: ConfigurationStatus.NOT_SUPPORTED,
 })
 
+interface GroupedVariableReportEntry {
+  attributes: { type: AttributeEnumType; value?: string }[]
+  component: ReportDataType['component']
+  dataType: DataEnumType
+  variable: ReportDataType['variable']
+}
+
 interface StationInfoReportField {
   property: 'chargePointModel' | 'chargePointSerialNumber' | 'chargePointVendor' | 'firmwareVersion'
   variable: OCPP20DeviceInfoVariableName
@@ -265,6 +273,12 @@ const STATION_INFO_FIELDS_SUMMARY: readonly StationInfoReportField[] = Object.fr
   { property: 'chargePointModel', variable: OCPP20DeviceInfoVariableName.Model },
   { property: 'chargePointVendor', variable: OCPP20DeviceInfoVariableName.VendorName },
   { property: 'firmwareVersion', variable: OCPP20DeviceInfoVariableName.FirmwareVersion },
+])
+
+const VARIABLE_ATTRIBUTE_REPORT_ORDER: readonly AttributeEnumType[] = Object.freeze([
+  AttributeEnumType.Actual,
+  AttributeEnumType.MinSet,
+  AttributeEnumType.MaxSet,
 ])
 
 const buildStationInfoReportData = (
@@ -1557,6 +1571,90 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
     return authResult.status === AuthResultStatus.ACCEPTED
   }
 
+  private buildConfigurationInventoryReportData (
+    chargingStation: ChargingStation,
+    variableManager: OCPP20VariableManager
+  ): ReportDataType[] {
+    const reportData: ReportDataType[] = []
+    if (chargingStation.ocppConfiguration?.configurationKey == null) return reportData
+    for (const configKey of chargingStation.ocppConfiguration.configurationKey) {
+      const resolved = variableManager.resolveConfigurationKeyName(configKey.key)
+      const metadata =
+        resolved == null
+          ? undefined
+          : getVariableMetadata(resolved.component, resolved.variable, resolved.instance)
+      reportData.push({
+        component:
+          resolved == null
+            ? { name: OCPP20ComponentName.OCPPCommCtrlr }
+            : {
+                name: resolved.component,
+                ...(resolved.evseId != null && { evse: { id: resolved.evseId } }),
+              },
+        variable:
+          resolved == null
+            ? { name: configKey.key }
+            : {
+                name: resolved.variable,
+                ...(resolved.instance != null && { instance: resolved.instance }),
+              },
+        variableAttribute: [
+          {
+            type: AttributeEnumType.Actual,
+            value: configKey.value,
+          },
+        ],
+        variableCharacteristics: {
+          dataType: metadata?.dataType ?? DataEnumType.string,
+          supportsMonitoring: false,
+        },
+      })
+    }
+    return reportData
+  }
+
+  private buildConnectorTypeReportData (chargingStation: ChargingStation): ReportDataType[] {
+    const reportData: ReportDataType[] = []
+    for (const { connectorId, connectorStatus, evseId } of chargingStation.iterateConnectors()) {
+      if (evseId == null && connectorId === 0) continue
+      reportData.push({
+        component: {
+          evse: { connectorId, id: evseId ?? 1 },
+          name: evseId != null ? OCPP20ComponentName.EVSE : OCPP20ComponentName.Connector,
+        },
+        variable: { name: OCPP20DeviceInfoVariableName.ConnectorType },
+        variableAttribute: [
+          {
+            type: AttributeEnumType.Actual,
+            value: connectorStatus.type ?? ConnectorEnumType.Unknown,
+          },
+        ],
+        variableCharacteristics: {
+          dataType: DataEnumType.string,
+          supportsMonitoring: false,
+        },
+      })
+    }
+    return reportData
+  }
+
+  private buildEvseAvailabilityReportData (chargingStation: ChargingStation): ReportDataType[] {
+    const reportData: ReportDataType[] = []
+    if (!chargingStation.hasEvses) return reportData
+    for (const { evseId, evseStatus } of chargingStation.iterateEvses()) {
+      reportData.push({
+        component: {
+          evse: { id: evseId },
+          name: OCPP20ComponentName.EVSE,
+        },
+        variable: { name: OCPP20DeviceInfoVariableName.AvailabilityState },
+        variableAttribute: [{ type: AttributeEnumType.Actual, value: evseStatus.availability }],
+        variableCharacteristics: { dataType: DataEnumType.string, supportsMonitoring: true },
+      })
+    }
+    return reportData
+  }
+
   private buildIdleTriggeredMeterValue (
     chargingStation: ChargingStation,
     evseId: number,
@@ -1601,6 +1699,65 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
     }
   }
 
+  private buildRegistryVariableReportData (
+    chargingStation: ChargingStation,
+    variableManager: OCPP20VariableManager
+  ): ReportDataType[] {
+    try {
+      const getResults = variableManager.getVariables(
+        chargingStation,
+        this.buildRegistryVariableRequests(chargingStation, variableManager)
+      )
+      return this.groupRegistryVariableResults(getResults)
+    } catch (error) {
+      logger.error(
+        `${chargingStation.logPrefix()} ${moduleName}.buildReportData: Error enriching FullInventory with registry variables:`,
+        error
+      )
+      return []
+    }
+  }
+
+  private buildRegistryVariableRequests (
+    chargingStation: ChargingStation,
+    variableManager: OCPP20VariableManager
+  ): OCPP20GetVariablesRequest['getVariableData'] {
+    const getVariableData: OCPP20GetVariablesRequest['getVariableData'] = []
+    for (const variableMetadata of Object.values(VARIABLE_REGISTRY)) {
+      const variableDescriptor: { instance?: string; name: string } = {
+        name: variableMetadata.variable,
+      }
+      if (variableMetadata.instance) {
+        variableDescriptor.instance = variableMetadata.instance
+      }
+      for (const component of variableManager.getSupportedComponents(
+        chargingStation,
+        variableMetadata
+      )) {
+        getVariableData.push({
+          attributeType: AttributeEnumType.Actual,
+          component,
+          variable: variableDescriptor,
+        })
+        if (variableMetadata.supportedAttributes.includes(AttributeEnumType.MinSet)) {
+          getVariableData.push({
+            attributeType: AttributeEnumType.MinSet,
+            component,
+            variable: variableDescriptor,
+          })
+        }
+        if (variableMetadata.supportedAttributes.includes(AttributeEnumType.MaxSet)) {
+          getVariableData.push({
+            attributeType: AttributeEnumType.MaxSet,
+            component,
+            variable: variableDescriptor,
+          })
+        }
+      }
+    }
+    return getVariableData
+  }
+
   private buildReportData (
     chargingStation: ChargingStation,
     reportBase: ReportBaseEnumType
@@ -1611,274 +1768,69 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       )
       return []
     }
-
-    const reportData: ReportDataType[] = []
-
+    const variableManager = OCPP20VariableManager.getInstance()
     switch (reportBase) {
-      case ReportBaseEnumType.ConfigurationInventory: {
-        const variableManager = OCPP20VariableManager.getInstance()
-        if (chargingStation.ocppConfiguration?.configurationKey) {
-          for (const configKey of chargingStation.ocppConfiguration.configurationKey) {
-            const resolved = variableManager.resolveConfigurationKeyName(configKey.key)
-            const metadata =
-              resolved == null
-                ? undefined
-                : getVariableMetadata(resolved.component, resolved.variable, resolved.instance)
-            reportData.push({
-              component:
-                resolved == null
-                  ? { name: OCPP20ComponentName.OCPPCommCtrlr }
-                  : {
-                      name: resolved.component,
-                      ...(resolved.evseId != null && { evse: { id: resolved.evseId } }),
-                    },
-              variable:
-                resolved == null
-                  ? { name: configKey.key }
-                  : {
-                      name: resolved.variable,
-                      ...(resolved.instance != null && { instance: resolved.instance }),
-                    },
-              variableAttribute: [
-                {
-                  type: AttributeEnumType.Actual,
-                  value: configKey.value,
-                },
-              ],
-              variableCharacteristics: {
-                dataType: metadata?.dataType ?? DataEnumType.string,
-                supportsMonitoring: false,
-              },
-            })
-          }
-        }
-        break
-      }
-
-      case ReportBaseEnumType.FullInventory: {
-        reportData.push(...buildStationInfoReportData(chargingStation, STATION_INFO_FIELDS_FULL))
-        const variableManager = OCPP20VariableManager.getInstance()
-
-        if (chargingStation.ocppConfiguration?.configurationKey) {
-          for (const configKey of chargingStation.ocppConfiguration.configurationKey) {
-            if (variableManager.resolveConfigurationKeyName(configKey.key) != null) continue
-            const variableAttributes = []
-            variableAttributes.push({
-              type: AttributeEnumType.Actual,
-              value: configKey.value,
-            })
-
-            reportData.push({
-              component: { name: OCPP20ComponentName.OCPPCommCtrlr },
-              variable: { name: configKey.key },
-              variableAttribute: variableAttributes,
-              variableCharacteristics: {
-                dataType: DataEnumType.string,
-                supportsMonitoring: false,
-              },
-            })
-          }
-        }
-
-        try {
-          const getVariableData: OCPP20GetVariablesRequest['getVariableData'] = []
-          for (const variableMetadata of Object.values(VARIABLE_REGISTRY)) {
-            const variableDescriptor: { instance?: string; name: string } = {
-              name: variableMetadata.variable,
-            }
-            if (variableMetadata.instance) {
-              variableDescriptor.instance = variableMetadata.instance
-            }
-            for (const component of variableManager.getSupportedComponents(
-              chargingStation,
-              variableMetadata
-            )) {
-              getVariableData.push({
-                attributeType: AttributeEnumType.Actual,
-                component,
-                variable: variableDescriptor,
-              })
-              if (variableMetadata.supportedAttributes.includes(AttributeEnumType.MinSet)) {
-                getVariableData.push({
-                  attributeType: AttributeEnumType.MinSet,
-                  component,
-                  variable: variableDescriptor,
-                })
-              }
-              if (variableMetadata.supportedAttributes.includes(AttributeEnumType.MaxSet)) {
-                getVariableData.push({
-                  attributeType: AttributeEnumType.MaxSet,
-                  component,
-                  variable: variableDescriptor,
-                })
-              }
-            }
-          }
-          const getResults = variableManager.getVariables(chargingStation, getVariableData)
-          const grouped = new Map<
-            string,
-            {
-              attributes: { type: AttributeEnumType; value?: string }[]
-              component: ReportDataType['component']
-              dataType: DataEnumType
-              variable: ReportDataType['variable']
-            }
-          >()
-          for (const r of getResults) {
-            const key = JSON.stringify([r.component, r.variable])
-            const variableMetadata = getVariableMetadata(
-              r.component.name,
-              r.variable.name,
-              r.variable.instance
-            )
-            if (!variableMetadata) continue
-            if (!grouped.has(key)) {
-              grouped.set(key, {
-                attributes: [],
-                component: r.component,
-                dataType: variableMetadata.dataType,
-                variable: r.variable,
-              })
-            }
-            if (r.attributeStatus === GetVariableStatusEnumType.Accepted) {
-              const variableGroupEntry = grouped.get(key)
-              if (variableGroupEntry) {
-                variableGroupEntry.attributes.push({
-                  type: r.attributeType ?? AttributeEnumType.Actual,
-                  value: r.attributeValue,
-                })
-              }
-            }
-          }
-          for (const entry of grouped.values()) {
-            entry.attributes.sort((a, b) => {
-              const order = [
-                AttributeEnumType.Actual,
-                AttributeEnumType.MinSet,
-                AttributeEnumType.MaxSet,
-              ]
-              return order.indexOf(a.type) - order.indexOf(b.type)
-            })
-            if (isNotEmptyArray(entry.attributes)) {
-              reportData.push({
-                component: entry.component,
-                variable: entry.variable,
-                variableAttribute: entry.attributes,
-                variableCharacteristics: { dataType: entry.dataType, supportsMonitoring: false },
-              })
-            }
-          }
-        } catch (error) {
-          logger.error(
-            `${chargingStation.logPrefix()} ${moduleName}.buildReportData: Error enriching FullInventory with registry variables:`,
-            error
-          )
-        }
-
-        if (chargingStation.hasEvses) {
-          for (const { evseId, evseStatus } of chargingStation.iterateEvses()) {
-            reportData.push({
-              component: {
-                evse: { id: evseId },
-                name: OCPP20ComponentName.EVSE,
-              },
-              variable: { name: OCPP20DeviceInfoVariableName.AvailabilityState },
-              variableAttribute: [
-                { type: AttributeEnumType.Actual, value: evseStatus.availability },
-              ],
-              variableCharacteristics: { dataType: DataEnumType.string, supportsMonitoring: true },
-            })
-          }
-        }
-        for (const {
-          connectorId,
-          connectorStatus,
-          evseId,
-        } of chargingStation.iterateConnectors()) {
-          if (evseId == null && connectorId === 0) continue
-          reportData.push({
-            component: {
-              evse: { connectorId, id: evseId ?? 1 },
-              name: evseId != null ? OCPP20ComponentName.EVSE : OCPP20ComponentName.Connector,
-            },
-            variable: { name: OCPP20DeviceInfoVariableName.ConnectorType },
-            variableAttribute: [
-              {
-                type: AttributeEnumType.Actual,
-                value: connectorStatus.type ?? ConnectorEnumType.Unknown,
-              },
-            ],
-            variableCharacteristics: {
-              dataType: DataEnumType.string,
-              supportsMonitoring: false,
-            },
-          })
-        }
-        break
-      }
-
+      case ReportBaseEnumType.ConfigurationInventory:
+        return this.buildConfigurationInventoryReportData(chargingStation, variableManager)
+      case ReportBaseEnumType.FullInventory:
+        return [
+          ...buildStationInfoReportData(chargingStation, STATION_INFO_FIELDS_FULL),
+          ...this.buildUnregisteredConfigurationReportData(chargingStation, variableManager),
+          ...this.buildRegistryVariableReportData(chargingStation, variableManager),
+          ...this.buildEvseAvailabilityReportData(chargingStation),
+          ...this.buildConnectorTypeReportData(chargingStation),
+        ]
       case ReportBaseEnumType.SummaryInventory:
-        reportData.push(
-          ...buildStationInfoReportData(chargingStation, STATION_INFO_FIELDS_SUMMARY),
-          {
-            component: { name: OCPP20ComponentName.ChargingStation },
-            variable: { name: OCPP20DeviceInfoVariableName.AvailabilityState },
-            variableAttribute: [
-              {
-                type: AttributeEnumType.Actual,
-                value: chargingStation.inAcceptedState()
-                  ? OCPP20ConnectorStatusEnumType.Available
-                  : OCPP20ConnectorStatusEnumType.Unavailable,
-              },
-            ],
-            variableCharacteristics: { dataType: DataEnumType.string, supportsMonitoring: true },
-          }
-        )
-
-        if (chargingStation.hasEvses) {
-          for (const { evseId, evseStatus } of chargingStation.iterateEvses()) {
-            reportData.push({
-              component: {
-                evse: { id: evseId },
-                name: OCPP20ComponentName.EVSE,
-              },
-              variable: { name: OCPP20DeviceInfoVariableName.AvailabilityState },
-              variableAttribute: [
-                { type: AttributeEnumType.Actual, value: evseStatus.availability },
-              ],
-              variableCharacteristics: { dataType: DataEnumType.string, supportsMonitoring: true },
-            })
-          }
-        } else {
-          for (const { connectorId, connectorStatus } of chargingStation.iterateConnectors(true)) {
-            reportData.push({
-              component: {
-                evse: { connectorId, id: 1 },
-                name: OCPP20ComponentName.Connector,
-              },
-              variable: { name: OCPP20DeviceInfoVariableName.AvailabilityState },
-              variableAttribute: [
-                {
-                  type: AttributeEnumType.Actual,
-                  value: connectorStatus.status ?? ConnectorStatusEnum.Unavailable,
-                },
-              ],
-              variableCharacteristics: {
-                dataType: DataEnumType.string,
-                supportsMonitoring: true,
-              },
-            })
-          }
-        }
-        break
-
+        return this.buildSummaryInventoryReportData(chargingStation)
       default:
         logger.warn(
           // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
           `${chargingStation.logPrefix()} ${moduleName}.buildReportData: Unknown reportBase '${reportBase}'`
         )
+        return []
     }
+  }
 
+  private buildSummaryInventoryReportData (chargingStation: ChargingStation): ReportDataType[] {
+    const reportData: ReportDataType[] = [
+      ...buildStationInfoReportData(chargingStation, STATION_INFO_FIELDS_SUMMARY),
+      {
+        component: { name: OCPP20ComponentName.ChargingStation },
+        variable: { name: OCPP20DeviceInfoVariableName.AvailabilityState },
+        variableAttribute: [
+          {
+            type: AttributeEnumType.Actual,
+            value: chargingStation.inAcceptedState()
+              ? OCPP20ConnectorStatusEnumType.Available
+              : OCPP20ConnectorStatusEnumType.Unavailable,
+          },
+        ],
+        variableCharacteristics: { dataType: DataEnumType.string, supportsMonitoring: true },
+      },
+    ]
+    if (chargingStation.hasEvses) {
+      reportData.push(...this.buildEvseAvailabilityReportData(chargingStation))
+    } else {
+      for (const { connectorId, connectorStatus } of chargingStation.iterateConnectors(true)) {
+        reportData.push({
+          component: {
+            evse: { connectorId, id: 1 },
+            name: OCPP20ComponentName.Connector,
+          },
+          variable: { name: OCPP20DeviceInfoVariableName.AvailabilityState },
+          variableAttribute: [
+            {
+              type: AttributeEnumType.Actual,
+              value: connectorStatus.status ?? ConnectorStatusEnum.Unavailable,
+            },
+          ],
+          variableCharacteristics: {
+            dataType: DataEnumType.string,
+            supportsMonitoring: true,
+          },
+        })
+      }
+    }
     return reportData
   }
 
@@ -1925,6 +1877,32 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       timestamp
     )
     return isNotEmptyArray(samples) ? { evseId, samples } : undefined
+  }
+
+  private buildUnregisteredConfigurationReportData (
+    chargingStation: ChargingStation,
+    variableManager: OCPP20VariableManager
+  ): ReportDataType[] {
+    const reportData: ReportDataType[] = []
+    if (chargingStation.ocppConfiguration?.configurationKey == null) return reportData
+    for (const configKey of chargingStation.ocppConfiguration.configurationKey) {
+      if (variableManager.resolveConfigurationKeyName(configKey.key) != null) continue
+      reportData.push({
+        component: { name: OCPP20ComponentName.OCPPCommCtrlr },
+        variable: { name: configKey.key },
+        variableAttribute: [
+          {
+            type: AttributeEnumType.Actual,
+            value: configKey.value,
+          },
+        ],
+        variableCharacteristics: {
+          dataType: DataEnumType.string,
+          supportsMonitoring: false,
+        },
+      })
+    }
+    return reportData
   }
 
   /**
@@ -2199,6 +2177,55 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       return saved
     }
     return OCPP20ConnectorStatusEnumType.Available
+  }
+
+  private groupRegistryVariableResults (
+    getResults: OCPP20GetVariableResultType[]
+  ): ReportDataType[] {
+    const grouped = new Map<string, GroupedVariableReportEntry>()
+    for (const result of getResults) {
+      const key = JSON.stringify([result.component, result.variable])
+      const variableMetadata = getVariableMetadata(
+        result.component.name,
+        result.variable.name,
+        result.variable.instance
+      )
+      if (variableMetadata == null) continue
+      if (!grouped.has(key)) {
+        grouped.set(key, {
+          attributes: [],
+          component: result.component,
+          dataType: variableMetadata.dataType,
+          variable: result.variable,
+        })
+      }
+      if (result.attributeStatus === GetVariableStatusEnumType.Accepted) {
+        const variableGroupEntry = grouped.get(key)
+        if (variableGroupEntry) {
+          variableGroupEntry.attributes.push({
+            type: result.attributeType ?? AttributeEnumType.Actual,
+            value: result.attributeValue,
+          })
+        }
+      }
+    }
+    const reportData: ReportDataType[] = []
+    for (const entry of grouped.values()) {
+      entry.attributes.sort(
+        (a, b) =>
+          VARIABLE_ATTRIBUTE_REPORT_ORDER.indexOf(a.type) -
+          VARIABLE_ATTRIBUTE_REPORT_ORDER.indexOf(b.type)
+      )
+      if (isNotEmptyArray(entry.attributes)) {
+        reportData.push({
+          component: entry.component,
+          variable: entry.variable,
+          variableAttribute: entry.attributes,
+          variableCharacteristics: { dataType: entry.dataType, supportsMonitoring: false },
+        })
+      }
+    }
+    return reportData
   }
 
   private handleConnectorChangeAvailability (
