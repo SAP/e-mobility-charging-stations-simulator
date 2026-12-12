@@ -264,6 +264,171 @@ export class OCPP20VariableManager {
     this.validatedStations.add(stationId)
   }
 
+  private applyAlignedDataCtrlrEffects (
+    chargingStation: ChargingStation,
+    component: ComponentType,
+    variable: VariableType,
+    previousValue: string | undefined,
+    attributeValue: string
+  ): void {
+    if (component.name.toLowerCase() !== OCPP20ComponentName.AlignedDataCtrlr.toLowerCase()) return
+    const variableName = variable.name.toLowerCase()
+    if (variableName === OCPP20RequiredVariableName.AlignedDataInterval.toLowerCase()) {
+      const alignedDataInterval = convertToIntOrNaN(attributeValue)
+      const previousAlignedDataInterval = convertToIntOrNaN(previousValue)
+      if (
+        !Number.isNaN(alignedDataInterval) &&
+        alignedDataInterval >= 0 &&
+        previousValue !== attributeValue
+      ) {
+        chargingStation.restartAlignedMeterValues(
+          !Number.isNaN(previousAlignedDataInterval) && previousAlignedDataInterval > 0
+            ? secondsToMilliseconds(previousAlignedDataInterval)
+            : undefined
+        )
+      }
+    } else if (variableName === OCPP20RequiredVariableName.Enabled.toLowerCase()) {
+      this.applyAlignedEnabledToggle(chargingStation, previousValue, attributeValue)
+    }
+  }
+
+  private applyAlignedEnabledToggle (
+    chargingStation: ChargingStation,
+    previousValue: string | undefined,
+    attributeValue: string
+  ): void {
+    if (attributeValue.trim().toLowerCase() === 'true') {
+      if (previousValue?.trim().toLowerCase() !== 'true') {
+        chargingStation.restartAlignedMeterValues()
+      }
+    } else if (previousValue?.trim().toLowerCase() === 'true') {
+      chargingStation.restartAlignedMeterValues(undefined, true)
+    } else {
+      chargingStation.stopAlignedMeterValues()
+    }
+  }
+
+  private applyBoundsAttributeSet (
+    variable: VariableType,
+    component: ComponentType,
+    resolvedAttributeType: AttributeEnumType,
+    attributeValue: string,
+    variableMetadata: VariableMetadata,
+    stationId: string,
+    variableKey: string
+  ): null | OCPP20SetVariableResultType {
+    if (
+      resolvedAttributeType !== AttributeEnumType.MinSet &&
+      resolvedAttributeType !== AttributeEnumType.MaxSet
+    ) {
+      return null
+    }
+    const rejection = this.rejectInvalidBoundsValue(
+      variable,
+      component,
+      resolvedAttributeType,
+      attributeValue,
+      variableMetadata
+    )
+    if (rejection != null) return rejection
+    return this.applyBoundsOverride(
+      variable,
+      component,
+      resolvedAttributeType,
+      attributeValue,
+      variableMetadata,
+      stationId,
+      variableKey
+    )
+  }
+
+  private applyBoundsOverride (
+    variable: VariableType,
+    component: ComponentType,
+    resolvedAttributeType: AttributeEnumType,
+    attributeValue: string,
+    variableMetadata: VariableMetadata,
+    stationId: string,
+    variableKey: string
+  ): OCPP20SetVariableResultType {
+    const intValue = convertToIntOrNaN(attributeValue)
+    if (resolvedAttributeType === AttributeEnumType.MinSet) {
+      const currentMax =
+        this.getMaxSetOverrides(stationId).get(variableKey) ??
+        (variableMetadata.max != null ? variableMetadata.max.toString() : undefined)
+      if (currentMax != null && intValue > convertToIntOrNaN(currentMax)) {
+        return this.rejectSet(
+          variable,
+          component,
+          resolvedAttributeType,
+          SetVariableStatusEnumType.Rejected,
+          ReasonCodeEnumType.InvalidValue,
+          'MinSet higher than MaxSet'
+        )
+      }
+      this.getMinSetOverrides(stationId).set(variableKey, attributeValue)
+    } else {
+      const currentMin =
+        this.getMinSetOverrides(stationId).get(variableKey) ??
+        (variableMetadata.min != null ? variableMetadata.min.toString() : undefined)
+      if (currentMin != null && intValue < convertToIntOrNaN(currentMin)) {
+        return this.rejectSet(
+          variable,
+          component,
+          resolvedAttributeType,
+          SetVariableStatusEnumType.Rejected,
+          ReasonCodeEnumType.InvalidValue,
+          'MaxSet lower than MinSet'
+        )
+      }
+      this.getMaxSetOverrides(stationId).set(variableKey, attributeValue)
+    }
+    return {
+      attributeStatus: SetVariableStatusEnumType.Accepted,
+      attributeType: resolvedAttributeType,
+      component,
+      variable,
+    }
+  }
+
+  private applySampledDataCtrlrEffects (
+    chargingStation: ChargingStation,
+    component: ComponentType,
+    variable: VariableType,
+    previousValue: string | undefined,
+    attributeValue: string
+  ): void {
+    if (component.name.toLowerCase() !== OCPP20ComponentName.SampledDataCtrlr.toLowerCase()) return
+    const variableName = variable.name.toLowerCase()
+    const intervalSeconds = convertToIntOrNaN(attributeValue)
+    const previousIntervalSeconds = convertToIntOrNaN(
+      previousValue ??
+        (variableName === OCPP20RequiredVariableName.TxUpdatedInterval.toLowerCase()
+          ? Constants.DEFAULT_TX_UPDATED_INTERVAL_SECONDS.toString()
+          : '0')
+    )
+    if (Number.isNaN(intervalSeconds) || intervalSeconds < 0 || previousValue === attributeValue) {
+      return
+    }
+    const previousInterval =
+      !Number.isNaN(previousIntervalSeconds) && previousIntervalSeconds > 0
+        ? secondsToMilliseconds(previousIntervalSeconds)
+        : undefined
+    if (variableName === OCPP20RequiredVariableName.TxUpdatedInterval.toLowerCase()) {
+      chargingStation.restartTransactionMeterValues(
+        'updated',
+        secondsToMilliseconds(intervalSeconds),
+        previousInterval
+      )
+    } else if (variableName === OCPP20RequiredVariableName.TxEndedInterval.toLowerCase()) {
+      chargingStation.restartTransactionMeterValues(
+        'ended',
+        secondsToMilliseconds(intervalSeconds),
+        previousInterval
+      )
+    }
+  }
+
   private applySetVariables (
     chargingStation: ChargingStation,
     setVariableData: OCPP20SetVariableDataType[]
@@ -312,6 +477,49 @@ export class OCPP20VariableManager {
       pairedBounds.set(varKey, pairedBoundsEntry)
     }
     return pairedBounds
+  }
+
+  private enforceIntegerBoundsOverrides (
+    variable: VariableType,
+    component: ComponentType,
+    resolvedAttributeType: AttributeEnumType,
+    stationId: string,
+    variableKey: string,
+    attributeValue: string,
+    variableMetadata: VariableMetadata
+  ): null | OCPP20SetVariableResultType {
+    if (variableMetadata.dataType !== DataEnumType.integer) return null
+    const num = convertToIntOrNaN(attributeValue)
+    if (Number.isNaN(num)) return null
+    const overrideMinRaw = this.getMinSetOverrides(stationId).get(variableKey)
+    if (overrideMinRaw != null) {
+      const overrideMin = convertToIntOrNaN(overrideMinRaw)
+      if (!Number.isNaN(overrideMin) && num < overrideMin) {
+        return this.rejectSet(
+          variable,
+          component,
+          resolvedAttributeType,
+          SetVariableStatusEnumType.Rejected,
+          ReasonCodeEnumType.ValueTooLow,
+          'Value below MinSet override'
+        )
+      }
+    }
+    const overrideMaxRaw = this.getMaxSetOverrides(stationId).get(variableKey)
+    if (overrideMaxRaw != null) {
+      const overrideMax = convertToIntOrNaN(overrideMaxRaw)
+      if (!Number.isNaN(overrideMax) && num > overrideMax) {
+        return this.rejectSet(
+          variable,
+          component,
+          resolvedAttributeType,
+          SetVariableStatusEnumType.Rejected,
+          ReasonCodeEnumType.ValueTooHigh,
+          'Value above MaxSet override'
+        )
+      }
+    }
+    return null
   }
 
   private getInvalidVariables (stationId: string): Set<string> {
@@ -503,6 +711,36 @@ export class OCPP20VariableManager {
     )
   }
 
+  private persistVariableValue (
+    chargingStation: ChargingStation,
+    variableMetadata: VariableMetadata,
+    configurationKeyName: string,
+    previousValue: string | undefined,
+    attributeValue: string
+  ): boolean {
+    if (!isPersistent(variableMetadata) || isWriteOnly(variableMetadata)) return false
+    const configKey = getConfigurationKey(chargingStation, configurationKeyName)
+    if (configKey == null) {
+      addConfigurationKey(
+        chargingStation,
+        configurationKeyName,
+        attributeValue,
+        {
+          readonly: isReadOnly(variableMetadata),
+          reboot: variableMetadata.rebootRequired === true,
+        },
+        { overwrite: false, save: true }
+      )
+    } else if (configKey.value !== attributeValue) {
+      setConfigurationKeyValue(chargingStation, configurationKeyName, attributeValue)
+    }
+    return (
+      (variableMetadata.rebootRequired === true ||
+        getConfigurationKey(chargingStation, configurationKeyName)?.reboot === true) &&
+      previousValue !== attributeValue
+    )
+  }
+
   private preApplyConsistentBounds (
     pairedBounds: Map<string, PairedBounds>,
     stationId: string
@@ -544,6 +782,174 @@ export class OCPP20VariableManager {
     }
   }
 
+  private rejectInvalidBoundsValue (
+    variable: VariableType,
+    component: ComponentType,
+    resolvedAttributeType: AttributeEnumType,
+    attributeValue: string,
+    variableMetadata: VariableMetadata
+  ): null | OCPP20SetVariableResultType {
+    if (variableMetadata.dataType !== DataEnumType.integer) {
+      return this.rejectSet(
+        variable,
+        component,
+        resolvedAttributeType,
+        SetVariableStatusEnumType.Rejected,
+        ReasonCodeEnumType.InvalidValue,
+        'MinSet/MaxSet only valid for integer data type'
+      )
+    }
+    const signedIntegerPattern = /^-?\d+$/
+    if (!signedIntegerPattern.test(attributeValue)) {
+      if (/^-?\d+\.\d+$/.test(attributeValue)) {
+        return this.rejectSet(
+          variable,
+          component,
+          resolvedAttributeType,
+          SetVariableStatusEnumType.Rejected,
+          ReasonCodeEnumType.InvalidValue,
+          'Integer must not be decimal'
+        )
+      }
+      return this.rejectSet(
+        variable,
+        component,
+        resolvedAttributeType,
+        SetVariableStatusEnumType.Rejected,
+        ReasonCodeEnumType.InvalidValue,
+        'Integer required for MinSet/MaxSet'
+      )
+    }
+    const intValue = convertToIntOrNaN(attributeValue)
+    if (Number.isNaN(intValue)) {
+      return this.rejectSet(
+        variable,
+        component,
+        resolvedAttributeType,
+        SetVariableStatusEnumType.Rejected,
+        ReasonCodeEnumType.InvalidValue,
+        'Integer required for MinSet/MaxSet'
+      )
+    }
+    if (variableMetadata.min != null && intValue < variableMetadata.min) {
+      return this.rejectSet(
+        variable,
+        component,
+        resolvedAttributeType,
+        SetVariableStatusEnumType.Rejected,
+        ReasonCodeEnumType.ValueTooLow,
+        'Value below metadata minimum'
+      )
+    }
+    if (variableMetadata.max != null && intValue > variableMetadata.max) {
+      return this.rejectSet(
+        variable,
+        component,
+        resolvedAttributeType,
+        SetVariableStatusEnumType.Rejected,
+        ReasonCodeEnumType.ValueTooHigh,
+        'Value above metadata maximum'
+      )
+    }
+    return null
+  }
+
+  private rejectInvalidVariableMapping (
+    variable: VariableType,
+    component: ComponentType,
+    resolvedAttributeType: AttributeEnumType,
+    variableKey: string,
+    invalidVariables: Set<string>,
+    variableMetadata: VariableMetadata
+  ): null | OCPP20SetVariableResultType {
+    if (invalidVariables.has(variableKey) && resolvedAttributeType === AttributeEnumType.Actual) {
+      if (!isWriteOnly(variableMetadata)) {
+        return this.rejectSet(
+          variable,
+          component,
+          resolvedAttributeType,
+          SetVariableStatusEnumType.Rejected,
+          ReasonCodeEnumType.InternalError,
+          'Variable mapping invalid (startup self-check failed)'
+        )
+      }
+      invalidVariables.delete(variableKey)
+    }
+    return null
+  }
+
+  private rejectOversizedActualValue (
+    chargingStation: ChargingStation,
+    invalidVariables: Set<string>,
+    component: ComponentType,
+    variable: VariableType,
+    resolvedAttributeType: AttributeEnumType,
+    attributeValue: string
+  ): null | OCPP20SetVariableResultType {
+    if (resolvedAttributeType !== AttributeEnumType.Actual) return null
+    // Enforce ConfigurationValueSize and ValueSize limits (only at set time).
+    // Effective limit selection rules (spec-aligned):
+    // 1. Read ConfigurationValueSize and ValueSize if present and valid (>0).
+    // 2. If both valid, use the smaller positive value.
+    // 3. If only one valid, use that value.
+    // 4. If neither valid/positive, fallback to `OCPP20Constants.MAX_CONFIGURATION_VALUE_SIZE` (OCPP 2.0.1 §2.1.20 maxLimit = 1000).
+    // 5. Enforce absolute upper cap of `OCPP20Constants.MAX_CONFIGURATION_VALUE_SIZE` (SetVariableDataType.attributeValue = string[0..1000]).
+    // 6. Reject with TooLargeElement when attributeValue length strictly exceeds effectiveLimit.
+    const configurationValueSizeKey = buildCaseInsensitiveCompositeKey(
+      OCPP20ComponentName.DeviceDataCtrlr,
+      undefined,
+      OCPP20OptionalVariableName.ConfigurationValueSize
+    )
+    const valueSizeKey = buildCaseInsensitiveCompositeKey(
+      OCPP20ComponentName.DeviceDataCtrlr,
+      undefined,
+      OCPP20OptionalVariableName.ValueSize
+    )
+    let configurationValueSizeRaw: string | undefined
+    let valueSizeRaw: string | undefined
+    if (!invalidVariables.has(configurationValueSizeKey)) {
+      configurationValueSizeRaw = getConfigurationKey(
+        chargingStation,
+        buildConfigKey(
+          OCPP20ComponentName.DeviceDataCtrlr,
+          OCPP20OptionalVariableName.ConfigurationValueSize
+        )
+      )?.value
+    }
+    if (!invalidVariables.has(valueSizeKey)) {
+      valueSizeRaw = getConfigurationKey(
+        chargingStation,
+        buildConfigKey(OCPP20ComponentName.DeviceDataCtrlr, OCPP20OptionalVariableName.ValueSize)
+      )?.value
+    }
+    const cfgLimit = convertToIntOrNaN(configurationValueSizeRaw ?? '')
+    const valLimit = convertToIntOrNaN(valueSizeRaw ?? '')
+    let effectiveLimit: number | undefined
+    if (!Number.isNaN(cfgLimit) && cfgLimit > 0) {
+      effectiveLimit = cfgLimit
+    }
+    if (!Number.isNaN(valLimit) && valLimit > 0) {
+      effectiveLimit = effectiveLimit != null ? Math.min(effectiveLimit, valLimit) : valLimit
+    }
+    if (effectiveLimit == null || effectiveLimit <= 0) {
+      effectiveLimit = OCPP20Constants.MAX_CONFIGURATION_VALUE_SIZE
+    }
+    if (effectiveLimit > OCPP20Constants.MAX_CONFIGURATION_VALUE_SIZE) {
+      effectiveLimit = OCPP20Constants.MAX_CONFIGURATION_VALUE_SIZE
+    }
+    if (attributeValue.length > effectiveLimit) {
+      return this.rejectSet(
+        variable,
+        component,
+        resolvedAttributeType,
+        SetVariableStatusEnumType.Rejected,
+        ReasonCodeEnumType.TooLargeElement,
+        `Value length exceeds effective size limit (${effectiveLimit.toString()})`
+      )
+    }
+    return null
+  }
+
   private rejectSet (
     variable: VariableType,
     component: ComponentType,
@@ -563,6 +969,35 @@ export class OCPP20VariableManager {
       component,
       variable,
     }
+  }
+
+  private rejectUnsupportedSetTarget (
+    chargingStation: ChargingStation,
+    component: ComponentType,
+    variable: VariableType,
+    resolvedAttributeType: AttributeEnumType
+  ): null | OCPP20SetVariableResultType {
+    if (!this.isComponentValid(chargingStation, component)) {
+      return this.rejectSet(
+        variable,
+        component,
+        resolvedAttributeType,
+        SetVariableStatusEnumType.UnknownComponent,
+        ReasonCodeEnumType.NotFound,
+        `Component ${component.name} is not supported by this charging station`
+      )
+    }
+    if (!this.isVariableSupported(component, variable)) {
+      return this.rejectSet(
+        variable,
+        component,
+        resolvedAttributeType,
+        SetVariableStatusEnumType.UnknownVariable,
+        ReasonCodeEnumType.NotFound,
+        `Variable ${variable.name} is not supported for component ${component.name}`
+      )
+    }
+    return null
   }
 
   private resolveEmptyValueResult (
@@ -747,6 +1182,27 @@ export class OCPP20VariableManager {
     return value
   }
 
+  private restartIntervalTimers (
+    chargingStation: ChargingStation,
+    variable: VariableType,
+    attributeValue: string
+  ): void {
+    if (
+      variable.name === (OCPP20OptionalVariableName.HeartbeatInterval as string) &&
+      !Number.isNaN(convertToIntOrNaN(attributeValue)) &&
+      convertToIntOrNaN(attributeValue) > 0
+    ) {
+      chargingStation.restartHeartbeat()
+    }
+    if (
+      variable.name === (OCPP20OptionalVariableName.WebSocketPingInterval as string) &&
+      !Number.isNaN(convertToIntOrNaN(attributeValue)) &&
+      convertToIntOrNaN(attributeValue) >= 0
+    ) {
+      chargingStation.restartWebSocketPing()
+    }
+  }
+
   private restoreBoundOverride (
     overrides: Map<string, string>,
     varKey: string,
@@ -780,6 +1236,25 @@ export class OCPP20VariableManager {
     }
   }
 
+  private settleEnergyMeasurandsIfNeeded (
+    chargingStation: ChargingStation,
+    component: ComponentType,
+    variable: VariableType,
+    previousValue: string | undefined,
+    attributeValue: string
+  ): void {
+    if (previousValue === attributeValue) return
+    const componentName = component.name.toLowerCase()
+    const variableName = variable.name.toLowerCase()
+    const changesEnergyMeasurands =
+      (componentName === OCPP20ComponentName.SampledDataCtrlr.toLowerCase() &&
+        (variableName === OCPP20RequiredVariableName.TxUpdatedMeasurands.toLowerCase() ||
+          variableName === OCPP20RequiredVariableName.TxEndedMeasurands.toLowerCase())) ||
+      (componentName === OCPP20ComponentName.AlignedDataCtrlr.toLowerCase() &&
+        variableName === OCPP20RequiredVariableName.Measurands.toLowerCase())
+    if (changesEnergyMeasurands) chargingStation.settleTransactionEnergyMeterValues()
+  }
+
   private setVariable (
     chargingStation: ChargingStation,
     variableData: OCPP20SetVariableDataType
@@ -788,27 +1263,15 @@ export class OCPP20VariableManager {
     const resolvedAttributeType = attributeType ?? AttributeEnumType.Actual
     const stationId = this.getStationId(chargingStation)
     const invalidVariables = this.getInvalidVariables(stationId)
+    const variableKey = buildScopedVariableKey(component, variable)
 
-    if (!this.isComponentValid(chargingStation, component)) {
-      return this.rejectSet(
-        variable,
-        component,
-        resolvedAttributeType,
-        SetVariableStatusEnumType.UnknownComponent,
-        ReasonCodeEnumType.NotFound,
-        `Component ${component.name} is not supported by this charging station`
-      )
-    }
-    if (!this.isVariableSupported(component, variable)) {
-      return this.rejectSet(
-        variable,
-        component,
-        resolvedAttributeType,
-        SetVariableStatusEnumType.UnknownVariable,
-        ReasonCodeEnumType.NotFound,
-        `Variable ${variable.name} is not supported for component ${component.name}`
-      )
-    }
+    const unsupportedTargetRejection = this.rejectUnsupportedSetTarget(
+      chargingStation,
+      component,
+      variable,
+      resolvedAttributeType
+    )
+    if (unsupportedTargetRejection != null) return unsupportedTargetRejection
 
     const variableMetadata = getVariableMetadata(
       component.name,
@@ -825,128 +1288,27 @@ export class OCPP20VariableManager {
         `Attribute type ${resolvedAttributeType} is not supported for variable ${variable.name}`
       )
     }
-
-    const variableKey = buildScopedVariableKey(component, variable)
-    if (invalidVariables.has(variableKey) && resolvedAttributeType === AttributeEnumType.Actual) {
-      if (!isWriteOnly(variableMetadata)) {
-        return this.rejectSet(
-          variable,
-          component,
-          resolvedAttributeType,
-          SetVariableStatusEnumType.Rejected,
-          ReasonCodeEnumType.InternalError,
-          'Variable mapping invalid (startup self-check failed)'
-        )
-      } else {
-        invalidVariables.delete(variableKey)
-      }
-    }
+    const invalidMappingRejection = this.rejectInvalidVariableMapping(
+      variable,
+      component,
+      resolvedAttributeType,
+      variableKey,
+      invalidVariables,
+      variableMetadata
+    )
+    if (invalidMappingRejection != null) return invalidMappingRejection
 
     // Handle MinSet / MaxSet attribute setting (allowed even if Actual is ReadOnly)
-    if (
-      resolvedAttributeType === AttributeEnumType.MinSet ||
-      resolvedAttributeType === AttributeEnumType.MaxSet
-    ) {
-      if (variableMetadata.dataType !== DataEnumType.integer) {
-        return this.rejectSet(
-          variable,
-          component,
-          resolvedAttributeType,
-          SetVariableStatusEnumType.Rejected,
-          ReasonCodeEnumType.InvalidValue,
-          'MinSet/MaxSet only valid for integer data type'
-        )
-      }
-      const signedIntegerPattern = /^-?\d+$/
-      if (!signedIntegerPattern.test(attributeValue)) {
-        if (/^-?\d+\.\d+$/.test(attributeValue)) {
-          return this.rejectSet(
-            variable,
-            component,
-            resolvedAttributeType,
-            SetVariableStatusEnumType.Rejected,
-            ReasonCodeEnumType.InvalidValue,
-            'Integer must not be decimal'
-          )
-        }
-        return this.rejectSet(
-          variable,
-          component,
-          resolvedAttributeType,
-          SetVariableStatusEnumType.Rejected,
-          ReasonCodeEnumType.InvalidValue,
-          'Integer required for MinSet/MaxSet'
-        )
-      }
-      const intValue = convertToIntOrNaN(attributeValue)
-      if (Number.isNaN(intValue)) {
-        return this.rejectSet(
-          variable,
-          component,
-          resolvedAttributeType,
-          SetVariableStatusEnumType.Rejected,
-          ReasonCodeEnumType.InvalidValue,
-          'Integer required for MinSet/MaxSet'
-        )
-      }
-      if (variableMetadata.min != null && intValue < variableMetadata.min) {
-        return this.rejectSet(
-          variable,
-          component,
-          resolvedAttributeType,
-          SetVariableStatusEnumType.Rejected,
-          ReasonCodeEnumType.ValueTooLow,
-          'Value below metadata minimum'
-        )
-      }
-      if (variableMetadata.max != null && intValue > variableMetadata.max) {
-        return this.rejectSet(
-          variable,
-          component,
-          resolvedAttributeType,
-          SetVariableStatusEnumType.Rejected,
-          ReasonCodeEnumType.ValueTooHigh,
-          'Value above metadata maximum'
-        )
-      }
-      if (resolvedAttributeType === AttributeEnumType.MinSet) {
-        const currentMax =
-          this.getMaxSetOverrides(stationId).get(variableKey) ??
-          (variableMetadata.max != null ? variableMetadata.max.toString() : undefined)
-        if (currentMax != null && intValue > convertToIntOrNaN(currentMax)) {
-          return this.rejectSet(
-            variable,
-            component,
-            resolvedAttributeType,
-            SetVariableStatusEnumType.Rejected,
-            ReasonCodeEnumType.InvalidValue,
-            'MinSet higher than MaxSet'
-          )
-        }
-        this.getMinSetOverrides(stationId).set(variableKey, attributeValue)
-      } else {
-        const currentMin =
-          this.getMinSetOverrides(stationId).get(variableKey) ??
-          (variableMetadata.min != null ? variableMetadata.min.toString() : undefined)
-        if (currentMin != null && intValue < convertToIntOrNaN(currentMin)) {
-          return this.rejectSet(
-            variable,
-            component,
-            resolvedAttributeType,
-            SetVariableStatusEnumType.Rejected,
-            ReasonCodeEnumType.InvalidValue,
-            'MaxSet lower than MinSet'
-          )
-        }
-        this.getMaxSetOverrides(stationId).set(variableKey, attributeValue)
-      }
-      return {
-        attributeStatus: SetVariableStatusEnumType.Accepted,
-        attributeType: resolvedAttributeType,
-        component,
-        variable,
-      }
-    }
+    const boundsRejection = this.applyBoundsAttributeSet(
+      variable,
+      component,
+      resolvedAttributeType,
+      attributeValue,
+      variableMetadata,
+      stationId,
+      variableKey
+    )
+    if (boundsRejection != null) return boundsRejection
 
     if (isReadOnly(variableMetadata)) {
       return this.rejectSet(
@@ -959,136 +1321,27 @@ export class OCPP20VariableManager {
       )
     }
 
-    // Enforce ConfigurationValueSize and ValueSize limits (only at set time).
-    // Effective limit selection rules (spec-aligned):
-    // 1. Read ConfigurationValueSize and ValueSize if present and valid (>0).
-    // 2. If both valid, use the smaller positive value.
-    // 3. If only one valid, use that value.
-    // 4. If neither valid/positive, fallback to `OCPP20Constants.MAX_CONFIGURATION_VALUE_SIZE` (OCPP 2.0.1 §2.1.20 maxLimit = 1000).
-    // 5. Enforce absolute upper cap of `OCPP20Constants.MAX_CONFIGURATION_VALUE_SIZE` (SetVariableDataType.attributeValue = string[0..1000]).
-    // 6. Reject with TooLargeElement when attributeValue length strictly exceeds effectiveLimit.
-    if (resolvedAttributeType === AttributeEnumType.Actual) {
-      const configurationValueSizeKey = buildCaseInsensitiveCompositeKey(
-        OCPP20ComponentName.DeviceDataCtrlr,
-        undefined,
-        OCPP20OptionalVariableName.ConfigurationValueSize
-      )
-      const valueSizeKey = buildCaseInsensitiveCompositeKey(
-        OCPP20ComponentName.DeviceDataCtrlr,
-        undefined,
-        OCPP20OptionalVariableName.ValueSize
-      )
-      let configurationValueSizeRaw: string | undefined
-      let valueSizeRaw: string | undefined
-      if (!invalidVariables.has(configurationValueSizeKey)) {
-        configurationValueSizeRaw = getConfigurationKey(
-          chargingStation,
-          buildConfigKey(
-            OCPP20ComponentName.DeviceDataCtrlr,
-            OCPP20OptionalVariableName.ConfigurationValueSize
-          )
-        )?.value
-      }
-      if (!invalidVariables.has(valueSizeKey)) {
-        valueSizeRaw = getConfigurationKey(
-          chargingStation,
-          buildConfigKey(OCPP20ComponentName.DeviceDataCtrlr, OCPP20OptionalVariableName.ValueSize)
-        )?.value
-      }
-      const cfgLimit = convertToIntOrNaN(configurationValueSizeRaw ?? '')
-      const valLimit = convertToIntOrNaN(valueSizeRaw ?? '')
-      let effectiveLimit: number | undefined
-      if (!Number.isNaN(cfgLimit) && cfgLimit > 0) {
-        effectiveLimit = cfgLimit
-      }
-      if (!Number.isNaN(valLimit) && valLimit > 0) {
-        effectiveLimit = effectiveLimit != null ? Math.min(effectiveLimit, valLimit) : valLimit
-      }
-      if (effectiveLimit == null || effectiveLimit <= 0) {
-        effectiveLimit = OCPP20Constants.MAX_CONFIGURATION_VALUE_SIZE
-      }
-      if (effectiveLimit > OCPP20Constants.MAX_CONFIGURATION_VALUE_SIZE) {
-        effectiveLimit = OCPP20Constants.MAX_CONFIGURATION_VALUE_SIZE
-      }
-      if (attributeValue.length > effectiveLimit) {
-        return this.rejectSet(
-          variable,
-          component,
-          resolvedAttributeType,
-          SetVariableStatusEnumType.Rejected,
-          ReasonCodeEnumType.TooLargeElement,
-          `Value length exceeds effective size limit (${effectiveLimit.toString()})`
-        )
-      }
-    }
+    const oversizedRejection = this.rejectOversizedActualValue(
+      chargingStation,
+      invalidVariables,
+      component,
+      variable,
+      resolvedAttributeType,
+      attributeValue
+    )
+    if (oversizedRejection != null) return oversizedRejection
 
-    // Narrow component.name and variable.name for enum-safe comparison
-    if (
-      isOCPP20ComponentName(component.name) &&
-      component.name === OCPP20ComponentName.AuthCtrlr &&
-      isOCPP20RequiredVariableName(variable.name) &&
-      variable.name === OCPP20RequiredVariableName.AuthorizeRemoteStart
-    ) {
-      const normalizedValue = attributeValue.toLowerCase()
-      if (normalizedValue !== 'true' && normalizedValue !== 'false') {
-        return this.rejectSet(
-          variable,
-          component,
-          resolvedAttributeType,
-          SetVariableStatusEnumType.Rejected,
-          ReasonCodeEnumType.InvalidValue,
-          'AuthorizeRemoteStart must be "true" or "false"'
-        )
-      }
-    } else {
-      const validation = validateValue(variableMetadata, attributeValue)
-      if (!validation.ok) {
-        return this.rejectSet(
-          variable,
-          component,
-          resolvedAttributeType,
-          SetVariableStatusEnumType.Rejected,
-          validation.reason ?? ReasonCodeEnumType.InvalidValue,
-          validation.info ?? 'Invalid value'
-        )
-      }
-      // Enforce dynamic MinSet/MaxSet overrides for integer values
-      if (variableMetadata.dataType === DataEnumType.integer) {
-        const num = convertToIntOrNaN(attributeValue)
-        if (!Number.isNaN(num)) {
-          const overrideMinRaw = this.getMinSetOverrides(stationId).get(variableKey)
-          const overrideMaxRaw = this.getMaxSetOverrides(stationId).get(variableKey)
-          if (overrideMinRaw != null) {
-            const overrideMin = convertToIntOrNaN(overrideMinRaw)
-            if (!Number.isNaN(overrideMin) && num < overrideMin) {
-              return this.rejectSet(
-                variable,
-                component,
-                resolvedAttributeType,
-                SetVariableStatusEnumType.Rejected,
-                ReasonCodeEnumType.ValueTooLow,
-                'Value below MinSet override'
-              )
-            }
-          }
-          if (overrideMaxRaw != null) {
-            const overrideMax = convertToIntOrNaN(overrideMaxRaw)
-            if (!Number.isNaN(overrideMax) && num > overrideMax) {
-              return this.rejectSet(
-                variable,
-                component,
-                resolvedAttributeType,
-                SetVariableStatusEnumType.Rejected,
-                ReasonCodeEnumType.ValueTooHigh,
-                'Value above MaxSet override'
-              )
-            }
-          }
-        }
-      }
-    }
+    const valueRejection = this.validateSetValue(
+      variable,
+      component,
+      resolvedAttributeType,
+      attributeValue,
+      variableMetadata,
+      stationId,
+      variableKey
+    )
+    if (valueRejection != null) return valueRejection
 
-    let rebootRequired = false
     const configurationKeyName = computeScopedConfigurationKeyName(variableMetadata, component)
     // A supervision OCPP key that is a settable registry variable can be
     // pointed at an endpoint the transport cannot dial; enforce the same
@@ -1120,118 +1373,45 @@ export class OCPP20VariableManager {
       this.getRuntimeOverrides(stationId).get(variableKey) ??
       getConfigurationKey(chargingStation, configurationKeyName)?.value
 
-    const componentName = component.name.toLowerCase()
-    const variableName = variable.name.toLowerCase()
-    const changesEnergyMeasurands =
-      previousValue !== attributeValue &&
-      ((componentName === OCPP20ComponentName.SampledDataCtrlr.toLowerCase() &&
-        (variableName === OCPP20RequiredVariableName.TxUpdatedMeasurands.toLowerCase() ||
-          variableName === OCPP20RequiredVariableName.TxEndedMeasurands.toLowerCase())) ||
-        (componentName === OCPP20ComponentName.AlignedDataCtrlr.toLowerCase() &&
-          variableName === OCPP20RequiredVariableName.Measurands.toLowerCase()))
-    if (changesEnergyMeasurands) chargingStation.settleTransactionEnergyMeterValues()
+    this.settleEnergyMeasurandsIfNeeded(
+      chargingStation,
+      component,
+      variable,
+      previousValue,
+      attributeValue
+    )
 
-    if (isPersistent(variableMetadata) && !isWriteOnly(variableMetadata)) {
-      const configKey = getConfigurationKey(chargingStation, configurationKeyName)
-      if (configKey == null) {
-        addConfigurationKey(
-          chargingStation,
-          configurationKeyName,
-          attributeValue,
-          {
-            readonly: isReadOnly(variableMetadata),
-            reboot: variableMetadata.rebootRequired === true,
-          },
-          { overwrite: false, save: true }
-        )
-      } else if (configKey.value !== attributeValue) {
-        setConfigurationKeyValue(chargingStation, configurationKeyName, attributeValue)
-      }
-      rebootRequired =
-        (variableMetadata.rebootRequired === true ||
-          getConfigurationKey(chargingStation, configurationKeyName)?.reboot === true) &&
-        previousValue !== attributeValue
-    }
+    const rebootRequired = this.persistVariableValue(
+      chargingStation,
+      variableMetadata,
+      configurationKeyName,
+      previousValue,
+      attributeValue
+    )
+
     // Heartbeat & WS ping interval dynamic restarts
-    if (
-      variable.name === (OCPP20OptionalVariableName.HeartbeatInterval as string) &&
-      !Number.isNaN(convertToIntOrNaN(attributeValue)) &&
-      convertToIntOrNaN(attributeValue) > 0
-    ) {
-      chargingStation.restartHeartbeat()
-    }
-    if (
-      variable.name === (OCPP20OptionalVariableName.WebSocketPingInterval as string) &&
-      !Number.isNaN(convertToIntOrNaN(attributeValue)) &&
-      convertToIntOrNaN(attributeValue) >= 0
-    ) {
-      chargingStation.restartWebSocketPing()
-    }
-    if (component.name.toLowerCase() === OCPP20ComponentName.AlignedDataCtrlr.toLowerCase()) {
-      const variableName = variable.name.toLowerCase()
-      if (variableName === OCPP20RequiredVariableName.AlignedDataInterval.toLowerCase()) {
-        const alignedDataInterval = convertToIntOrNaN(attributeValue)
-        const previousAlignedDataInterval = convertToIntOrNaN(previousValue)
-        if (
-          !Number.isNaN(alignedDataInterval) &&
-          alignedDataInterval >= 0 &&
-          previousValue !== attributeValue
-        ) {
-          chargingStation.restartAlignedMeterValues(
-            !Number.isNaN(previousAlignedDataInterval) && previousAlignedDataInterval > 0
-              ? secondsToMilliseconds(previousAlignedDataInterval)
-              : undefined
-          )
-        }
-      } else if (variableName === OCPP20RequiredVariableName.Enabled.toLowerCase()) {
-        if (attributeValue.trim().toLowerCase() === 'true') {
-          if (previousValue?.trim().toLowerCase() !== 'true') {
-            chargingStation.restartAlignedMeterValues()
-          }
-        } else if (previousValue?.trim().toLowerCase() === 'true') {
-          chargingStation.restartAlignedMeterValues(undefined, true)
-        } else {
-          chargingStation.stopAlignedMeterValues()
-        }
-      }
-    }
+    this.restartIntervalTimers(chargingStation, variable, attributeValue)
+
+    this.applyAlignedDataCtrlrEffects(
+      chargingStation,
+      component,
+      variable,
+      previousValue,
+      attributeValue
+    )
+
     // Apply volatile runtime override generically (single location)
     if (isVolatile(variableMetadata)) {
       this.getRuntimeOverrides(stationId).set(variableKey, attributeValue)
     }
-    if (component.name.toLowerCase() === OCPP20ComponentName.SampledDataCtrlr.toLowerCase()) {
-      const variableName = variable.name.toLowerCase()
-      const intervalSeconds = convertToIntOrNaN(attributeValue)
-      const previousIntervalSeconds = convertToIntOrNaN(
-        previousValue ??
-          (variableName === OCPP20RequiredVariableName.TxUpdatedInterval.toLowerCase()
-            ? Constants.DEFAULT_TX_UPDATED_INTERVAL_SECONDS.toString()
-            : '0')
-      )
-      if (
-        !Number.isNaN(intervalSeconds) &&
-        intervalSeconds >= 0 &&
-        previousValue !== attributeValue
-      ) {
-        const previousInterval =
-          !Number.isNaN(previousIntervalSeconds) && previousIntervalSeconds > 0
-            ? secondsToMilliseconds(previousIntervalSeconds)
-            : undefined
-        if (variableName === OCPP20RequiredVariableName.TxUpdatedInterval.toLowerCase()) {
-          chargingStation.restartTransactionMeterValues(
-            'updated',
-            secondsToMilliseconds(intervalSeconds),
-            previousInterval
-          )
-        } else if (variableName === OCPP20RequiredVariableName.TxEndedInterval.toLowerCase()) {
-          chargingStation.restartTransactionMeterValues(
-            'ended',
-            secondsToMilliseconds(intervalSeconds),
-            previousInterval
-          )
-        }
-      }
-    }
+
+    this.applySampledDataCtrlrEffects(
+      chargingStation,
+      component,
+      variable,
+      previousValue,
+      attributeValue
+    )
 
     if (rebootRequired) {
       return {
@@ -1363,6 +1543,58 @@ export class OCPP20VariableManager {
     )
     logger.info(
       `${chargingStation.logPrefix()} Added missing configuration key for variable '${configurationKeyName}' with default '${defaultValue}'`
+    )
+  }
+
+  private validateSetValue (
+    variable: VariableType,
+    component: ComponentType,
+    resolvedAttributeType: AttributeEnumType,
+    attributeValue: string,
+    variableMetadata: VariableMetadata,
+    stationId: string,
+    variableKey: string
+  ): null | OCPP20SetVariableResultType {
+    // Narrow component.name and variable.name for enum-safe comparison
+    if (
+      isOCPP20ComponentName(component.name) &&
+      component.name === OCPP20ComponentName.AuthCtrlr &&
+      isOCPP20RequiredVariableName(variable.name) &&
+      variable.name === OCPP20RequiredVariableName.AuthorizeRemoteStart
+    ) {
+      const normalizedValue = attributeValue.toLowerCase()
+      if (normalizedValue !== 'true' && normalizedValue !== 'false') {
+        return this.rejectSet(
+          variable,
+          component,
+          resolvedAttributeType,
+          SetVariableStatusEnumType.Rejected,
+          ReasonCodeEnumType.InvalidValue,
+          'AuthorizeRemoteStart must be "true" or "false"'
+        )
+      }
+      return null
+    }
+    const validation = validateValue(variableMetadata, attributeValue)
+    if (!validation.ok) {
+      return this.rejectSet(
+        variable,
+        component,
+        resolvedAttributeType,
+        SetVariableStatusEnumType.Rejected,
+        validation.reason ?? ReasonCodeEnumType.InvalidValue,
+        validation.info ?? 'Invalid value'
+      )
+    }
+    // Enforce dynamic MinSet/MaxSet overrides for integer values
+    return this.enforceIntegerBoundsOverrides(
+      variable,
+      component,
+      resolvedAttributeType,
+      stationId,
+      variableKey,
+      attributeValue,
+      variableMetadata
     )
   }
 }
