@@ -1431,6 +1431,103 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
     this.resetActiveLogUploadState(stationState)
   }
 
+  private async authorizeRemoteStartToken (
+    chargingStation: ChargingStation,
+    connectorId: number,
+    idToken: OCPP20RequestStartTransactionRequest['idToken'],
+    groupIdToken: OCPP20RequestStartTransactionRequest['groupIdToken']
+  ): Promise<OCPP20RequestStartTransactionResponse | undefined> {
+    const shouldAuthorizeRemoteStart = OCPP20ServiceUtils.readVariableAsBoolean(
+      chargingStation,
+      OCPP20ComponentName.AuthCtrlr,
+      OCPP20RequiredVariableName.AuthorizeRemoteStart,
+      true
+    )
+
+    let isAuthorized = true
+    if (shouldAuthorizeRemoteStart) {
+      // C12.FR.09: Check MasterPassGroupId before authorization
+      const masterPassGroupId = OCPP20ServiceUtils.readVariableValue(
+        chargingStation,
+        OCPP20ComponentName.AuthCtrlr,
+        OCPP20OptionalVariableName.MasterPassGroupId
+      )
+      if (
+        masterPassGroupId != null &&
+        isNotEmptyString(masterPassGroupId) &&
+        groupIdToken?.idToken === masterPassGroupId
+      ) {
+        logger.debug(
+          `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: IdToken with MasterPassGroupId group cannot start a transaction`
+        )
+        return buildRejectedResponse(
+          ReasonCodeEnumType.InvalidIdToken,
+          'MasterPassGroupId tokens cannot start transactions'
+        )
+      }
+
+      try {
+        isAuthorized = await this.authorizeToken(
+          chargingStation,
+          connectorId,
+          idToken.idToken,
+          'IdToken',
+          idToken.type
+        )
+      } catch (error) {
+        logger.error(
+          `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: Authorization error for '${truncateId(idToken.idToken)}':`,
+          ensureError(error)
+        )
+        return buildRejectedResponse(
+          ReasonCodeEnumType.InternalError,
+          'Authorization error occurred'
+        )
+      }
+    } else {
+      logger.info(
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: AuthorizeRemoteStart=false, skipping authorization`
+      )
+    }
+
+    if (!isAuthorized) {
+      return buildRejectedResponse(
+        ReasonCodeEnumType.InvalidIdToken,
+        `IdToken '${truncateId(idToken.idToken)}' is not authorized`
+      )
+    }
+
+    if (groupIdToken != null) {
+      let isGroupAuthorized: boolean
+      try {
+        isGroupAuthorized = await this.authorizeToken(
+          chargingStation,
+          connectorId,
+          groupIdToken.idToken,
+          'GroupIdToken',
+          groupIdToken.type
+        )
+      } catch (error) {
+        logger.error(
+          `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: Group authorization error for '${truncateId(groupIdToken.idToken)}':`,
+          ensureError(error)
+        )
+        return buildRejectedResponse(
+          ReasonCodeEnumType.InternalError,
+          'Group authorization error occurred'
+        )
+      }
+      if (!isGroupAuthorized) {
+        return buildRejectedResponse(
+          ReasonCodeEnumType.InvalidIdToken,
+          `GroupIdToken '${truncateId(groupIdToken.idToken)}' is not authorized`
+        )
+      }
+    }
+
+    return undefined
+  }
+
   private async authorizeToken (
     chargingStation: ChargingStation,
     connectorId: number,
@@ -3245,254 +3342,46 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       )
     }
 
-    const shouldAuthorizeRemoteStart = OCPP20ServiceUtils.readVariableAsBoolean(
+    const authorizationRejection = await this.authorizeRemoteStartToken(
       chargingStation,
-      OCPP20ComponentName.AuthCtrlr,
-      OCPP20RequiredVariableName.AuthorizeRemoteStart,
-      true
+      connectorId,
+      idToken,
+      groupIdToken
     )
-
-    let isAuthorized = true
-    if (shouldAuthorizeRemoteStart) {
-      // C12.FR.09: Check MasterPassGroupId before authorization
-      const masterPassGroupId = OCPP20ServiceUtils.readVariableValue(
-        chargingStation,
-        OCPP20ComponentName.AuthCtrlr,
-        OCPP20OptionalVariableName.MasterPassGroupId
-      )
-      if (
-        masterPassGroupId != null &&
-        isNotEmptyString(masterPassGroupId) &&
-        groupIdToken?.idToken === masterPassGroupId
-      ) {
-        logger.debug(
-          `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: IdToken with MasterPassGroupId group cannot start a transaction`
-        )
-        return buildRejectedResponse(
-          ReasonCodeEnumType.InvalidIdToken,
-          'MasterPassGroupId tokens cannot start transactions'
-        )
-      }
-
-      try {
-        isAuthorized = await this.authorizeToken(
-          chargingStation,
-          connectorId,
-          idToken.idToken,
-          'IdToken',
-          idToken.type
-        )
-      } catch (error) {
-        logger.error(
-          `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: Authorization error for '${truncateId(idToken.idToken)}':`,
-          ensureError(error)
-        )
-        return buildRejectedResponse(
-          ReasonCodeEnumType.InternalError,
-          'Authorization error occurred'
-        )
-      }
-    } else {
-      logger.info(
-        `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: AuthorizeRemoteStart=false, skipping authorization`
-      )
-    }
-
-    if (!isAuthorized) {
-      return buildRejectedResponse(
-        ReasonCodeEnumType.InvalidIdToken,
-        `IdToken '${truncateId(idToken.idToken)}' is not authorized`
-      )
-    }
-
-    if (groupIdToken != null) {
-      let isGroupAuthorized: boolean
-      try {
-        isGroupAuthorized = await this.authorizeToken(
-          chargingStation,
-          connectorId,
-          groupIdToken.idToken,
-          'GroupIdToken',
-          groupIdToken.type
-        )
-      } catch (error) {
-        logger.error(
-          `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: Group authorization error for '${truncateId(groupIdToken.idToken)}':`,
-          ensureError(error)
-        )
-        return buildRejectedResponse(
-          ReasonCodeEnumType.InternalError,
-          'Group authorization error occurred'
-        )
-      }
-      if (!isGroupAuthorized) {
-        return buildRejectedResponse(
-          ReasonCodeEnumType.InvalidIdToken,
-          `GroupIdToken '${truncateId(groupIdToken.idToken)}' is not authorized`
-        )
-      }
+    if (authorizationRejection != null) {
+      return authorizationRejection
     }
 
     if (chargingProfile != null) {
-      // OCPP 2.0.1 §2.10: RequestStartTransaction requires chargingProfilePurpose = TxProfile
-      if (
-        chargingProfile.chargingProfilePurpose !== OCPP20ChargingProfilePurposeEnumType.TxProfile
-      ) {
-        logger.warn(
-          `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: ChargingProfile must have purpose TxProfile for RequestStartTransaction, got ${chargingProfile.chargingProfilePurpose}`
-        )
-        return buildRejectedResponse(
-          ReasonCodeEnumType.InvalidProfile,
-          'ChargingProfile must have purpose TxProfile'
-        )
-      }
-
-      // OCPP 2.0.1 §2.10: transactionId MUST NOT be set in RequestStartTransaction
-      if (chargingProfile.transactionId != null) {
-        logger.warn(
-          `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: ChargingProfile transactionId must not be set for RequestStartTransaction`
-        )
-        return buildRejectedResponse(
-          ReasonCodeEnumType.InvalidProfile,
-          'ChargingProfile transactionId must not be set'
-        )
-      }
-      let isValidProfile: boolean
-      try {
-        isValidProfile = this.validateChargingProfile(
-          chargingStation,
-          chargingProfile,
-          resolvedEvseId
-        )
-      } catch (error) {
-        logger.error(
-          `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: Charging profile validation error:`,
-          ensureError(error)
-        )
-        return buildRejectedResponse(
-          ReasonCodeEnumType.InternalError,
-          'Charging profile validation error'
-        )
-      }
-      if (!isValidProfile) {
-        logger.warn(
-          `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: Invalid charging profile`
-        )
-        return buildRejectedResponse(ReasonCodeEnumType.InvalidProfile, 'Invalid charging profile')
-      }
-    }
-
-    if (!this.isIncomingRequestAdmissionCurrent(chargingStation)) {
-      return buildRejectedResponse(
-        ReasonCodeEnumType.InternalError,
-        'RequestStartTransaction admission lifecycle is no longer current'
-      )
-    }
-    const currentEvseStatus = chargingStation.getEvseStatus(resolvedEvseId)
-    const currentConnectorStatus = chargingStation.getConnectorStatus(connectorId, resolvedEvseId)
-    if (currentEvseStatus !== selectedEvseStatus || currentConnectorStatus !== connectorStatus) {
-      return buildRejectedResponse(
-        ReasonCodeEnumType.TxInProgress,
-        `Connector ${connectorId.toString()} ownership changed while authorizing remote start`
-      )
-    }
-    if (!this.isRemoteStartConnectorAvailable(currentEvseStatus, currentConnectorStatus)) {
-      return buildRejectedResponse(
-        ReasonCodeEnumType.NotFound,
-        `Connector ${connectorId.toString()} became unavailable while authorizing remote start`
-      )
-    }
-    let pendingConnector: readonly [number, ConnectorStatus] | undefined
-    if (evseId != null) {
-      pendingConnector = [...currentEvseStatus.connectors.entries()].find(
-        ([, candidate]) =>
-          candidate.transactionPending === true && typeof candidate.transactionId === 'string'
-      )
-    } else {
-      pendingConnector =
-        currentConnectorStatus.transactionPending === true &&
-        typeof currentConnectorStatus.transactionId === 'string'
-          ? ([connectorId, currentConnectorStatus] as const)
-          : undefined
-    }
-    if (pendingConnector != null) {
-      const [pendingConnectorId, pendingConnectorStatus] = pendingConnector
-      return buildRejectedResponse(
-        ReasonCodeEnumType.TxStarted,
-        `Connector ${pendingConnectorId.toString()} has a pending transaction not yet authorized`,
-        pendingConnectorStatus.transactionId as UUIDv4
-      )
-    }
-    if (this.hasEvseTransactionOwnership(currentEvseStatus)) {
-      return buildRejectedResponse(
-        ReasonCodeEnumType.TxInProgress,
-        `EVSE ${resolvedEvseId.toString()} gained transaction ownership while authorizing remote start`
-      )
-    }
-    if (!this.isRemoteStartConnectorEligible(currentEvseStatus, currentConnectorStatus)) {
-      return buildRejectedResponse(
-        ReasonCodeEnumType.TxInProgress,
-        `Connector ${connectorId.toString()} already has an active, pending, starting, ending, or locked transaction`
-      )
-    }
-
-    const transactionId = generateUUID()
-
-    try {
-      // E01.FR.07 + E01.FR.16 + E03.FR.01: ensure clean transaction state for new transaction
-      OCPP20ServiceUtils.resetTransactionSequenceNumber(
+      const chargingProfileRejection = this.validateRemoteStartChargingProfile(
         chargingStation,
-        connectorId,
+        chargingProfile,
         resolvedEvseId
       )
-      logger.debug(
-        `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: Setting transaction state for connector ${connectorId.toString()}, transaction ID: ${transactionId}`
-      )
-      connectorStatus.transactionPending = true
-      connectorStatus.transactionId = transactionId
-      connectorStatus.transactionIdTag = idToken.idToken
-      connectorStatus.transactionGroupIdToken = groupIdToken?.idToken
-      connectorStatus.transactionStart = new Date()
-      connectorStatus.transactionEnergyActiveImportRegisterValue = 0
-      connectorStatus.remoteStartId = remoteStartId
-      logger.debug(
-        `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: Transaction state set successfully for connector ${connectorId.toString()}`
-      )
-
-      if (chargingProfile != null) {
-        connectorStatus.chargingProfiles ??= []
-        connectorStatus.chargingProfiles.push(chargingProfile)
-        logger.debug(
-          `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: Charging profile stored for transaction ${transactionId}`
-        )
+      if (chargingProfileRejection != null) {
+        return chargingProfileRejection
       }
-
-      logger.info(
-        `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: Remote start transaction ACCEPTED on #${connectorId.toString()} for idToken '${truncateId(idToken.idToken)}'`
-      )
-      this.pendingRemoteStartResponses.set(commandPayload, {
-        connectorId,
-        evseId: resolvedEvseId,
-        transactionId,
-      })
-
-      return {
-        status: RequestStartStopStatusEnumType.Accepted,
-        transactionId,
-      }
-    } catch (error) {
-      await this.resetConnectorOnStartTransactionError(
-        chargingStation,
-        connectorId,
-        resolvedEvseId,
-        transactionId
-      )
-      logger.error(
-        `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: Error starting transaction:`,
-        ensureError(error)
-      )
-      return buildRejectedResponse(ReasonCodeEnumType.InternalError, 'Error starting transaction')
     }
+
+    const connectorStateRejection = this.revalidateRemoteStartConnectorState(
+      chargingStation,
+      evseId,
+      resolvedEvseId,
+      connectorId,
+      connectorStatus,
+      selectedEvseStatus
+    )
+    if (connectorStateRejection != null) {
+      return connectorStateRejection
+    }
+
+    return this.startRemoteTransaction(
+      chargingStation,
+      commandPayload,
+      connectorId,
+      resolvedEvseId,
+      connectorStatus
+    )
   }
 
   private handleRequestStopTransaction (
@@ -4103,6 +3992,14 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
     stationState.activeLogUploadStatus = undefined
   }
 
+  // eslint-disable-next-line perfectionist/sort-classes
+  private isResetLifecycleCurrent (
+    chargingStation: ChargingStation,
+    lifecycleSignal: AbortSignal
+  ): boolean {
+    return chargingStation.lifecycleAbortSignal === lifecycleSignal && !lifecycleSignal.aborted
+  }
+
   /**
    * Reset connector status on start transaction error
    * @param chargingStation - The charging station instance
@@ -4289,6 +4186,70 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       ({ connectorId, connectorStatus, evseId }) =>
         evseId == null ? [] : [{ connectorId, connectorStatus, evseId }]
     )
+  }
+
+  private revalidateRemoteStartConnectorState (
+    chargingStation: ChargingStation,
+    evseId: number | undefined,
+    resolvedEvseId: number,
+    connectorId: number,
+    connectorStatus: ConnectorStatus,
+    selectedEvseStatus: EvseStatus
+  ): OCPP20RequestStartTransactionResponse | undefined {
+    if (!this.isIncomingRequestAdmissionCurrent(chargingStation)) {
+      return buildRejectedResponse(
+        ReasonCodeEnumType.InternalError,
+        'RequestStartTransaction admission lifecycle is no longer current'
+      )
+    }
+    const currentEvseStatus = chargingStation.getEvseStatus(resolvedEvseId)
+    const currentConnectorStatus = chargingStation.getConnectorStatus(connectorId, resolvedEvseId)
+    if (currentEvseStatus !== selectedEvseStatus || currentConnectorStatus !== connectorStatus) {
+      return buildRejectedResponse(
+        ReasonCodeEnumType.TxInProgress,
+        `Connector ${connectorId.toString()} ownership changed while authorizing remote start`
+      )
+    }
+    if (!this.isRemoteStartConnectorAvailable(currentEvseStatus, currentConnectorStatus)) {
+      return buildRejectedResponse(
+        ReasonCodeEnumType.NotFound,
+        `Connector ${connectorId.toString()} became unavailable while authorizing remote start`
+      )
+    }
+    let pendingConnector: readonly [number, ConnectorStatus] | undefined
+    if (evseId != null) {
+      pendingConnector = [...currentEvseStatus.connectors.entries()].find(
+        ([, candidate]) =>
+          candidate.transactionPending === true && typeof candidate.transactionId === 'string'
+      )
+    } else {
+      pendingConnector =
+        currentConnectorStatus.transactionPending === true &&
+        typeof currentConnectorStatus.transactionId === 'string'
+          ? ([connectorId, currentConnectorStatus] as const)
+          : undefined
+    }
+    if (pendingConnector != null) {
+      const [pendingConnectorId, pendingConnectorStatus] = pendingConnector
+      return buildRejectedResponse(
+        ReasonCodeEnumType.TxStarted,
+        `Connector ${pendingConnectorId.toString()} has a pending transaction not yet authorized`,
+        pendingConnectorStatus.transactionId as UUIDv4
+      )
+    }
+    if (this.hasEvseTransactionOwnership(currentEvseStatus)) {
+      return buildRejectedResponse(
+        ReasonCodeEnumType.TxInProgress,
+        `EVSE ${resolvedEvseId.toString()} gained transaction ownership while authorizing remote start`
+      )
+    }
+    if (!this.isRemoteStartConnectorEligible(currentEvseStatus, currentConnectorStatus)) {
+      return buildRejectedResponse(
+        ReasonCodeEnumType.TxInProgress,
+        `Connector ${connectorId.toString()} already has an active, pending, starting, ending, or locked transaction`
+      )
+    }
+    return undefined
   }
 
   /**
@@ -5266,6 +5227,73 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
     return false
   }
 
+  private async startRemoteTransaction (
+    chargingStation: ChargingStation,
+    commandPayload: OCPP20RequestStartTransactionRequest,
+    connectorId: number,
+    resolvedEvseId: number,
+    connectorStatus: ConnectorStatus
+  ): Promise<OCPP20RequestStartTransactionResponse> {
+    const { chargingProfile, groupIdToken, idToken, remoteStartId } = commandPayload
+    const transactionId = generateUUID()
+
+    try {
+      // E01.FR.07 + E01.FR.16 + E03.FR.01: ensure clean transaction state for new transaction
+      OCPP20ServiceUtils.resetTransactionSequenceNumber(
+        chargingStation,
+        connectorId,
+        resolvedEvseId
+      )
+      logger.debug(
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: Setting transaction state for connector ${connectorId.toString()}, transaction ID: ${transactionId}`
+      )
+      connectorStatus.transactionPending = true
+      connectorStatus.transactionId = transactionId
+      connectorStatus.transactionIdTag = idToken.idToken
+      connectorStatus.transactionGroupIdToken = groupIdToken?.idToken
+      connectorStatus.transactionStart = new Date()
+      connectorStatus.transactionEnergyActiveImportRegisterValue = 0
+      connectorStatus.remoteStartId = remoteStartId
+      logger.debug(
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: Transaction state set successfully for connector ${connectorId.toString()}`
+      )
+
+      if (chargingProfile != null) {
+        connectorStatus.chargingProfiles ??= []
+        connectorStatus.chargingProfiles.push(chargingProfile)
+        logger.debug(
+          `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: Charging profile stored for transaction ${transactionId}`
+        )
+      }
+
+      logger.info(
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: Remote start transaction ACCEPTED on #${connectorId.toString()} for idToken '${truncateId(idToken.idToken)}'`
+      )
+      this.pendingRemoteStartResponses.set(commandPayload, {
+        connectorId,
+        evseId: resolvedEvseId,
+        transactionId,
+      })
+
+      return {
+        status: RequestStartStopStatusEnumType.Accepted,
+        transactionId,
+      }
+    } catch (error) {
+      await this.resetConnectorOnStartTransactionError(
+        chargingStation,
+        connectorId,
+        resolvedEvseId,
+        transactionId
+      )
+      logger.error(
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: Error starting transaction:`,
+        ensureError(error)
+      )
+      return buildRejectedResponse(ReasonCodeEnumType.InternalError, 'Error starting transaction')
+    }
+  }
+
   /**
    * Terminates all active transactions on the charging station using OCPP 2.0.1 TransactionEventRequest
    * @param chargingStation - The charging station instance
@@ -5848,6 +5876,58 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
     }
 
     return true
+  }
+
+  private validateRemoteStartChargingProfile (
+    chargingStation: ChargingStation,
+    chargingProfile: NonNullable<OCPP20RequestStartTransactionRequest['chargingProfile']>,
+    resolvedEvseId: number
+  ): OCPP20RequestStartTransactionResponse | undefined {
+    // OCPP 2.0.1 §2.10: RequestStartTransaction requires chargingProfilePurpose = TxProfile
+    if (chargingProfile.chargingProfilePurpose !== OCPP20ChargingProfilePurposeEnumType.TxProfile) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: ChargingProfile must have purpose TxProfile for RequestStartTransaction, got ${chargingProfile.chargingProfilePurpose}`
+      )
+      return buildRejectedResponse(
+        ReasonCodeEnumType.InvalidProfile,
+        'ChargingProfile must have purpose TxProfile'
+      )
+    }
+
+    // OCPP 2.0.1 §2.10: transactionId MUST NOT be set in RequestStartTransaction
+    if (chargingProfile.transactionId != null) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: ChargingProfile transactionId must not be set for RequestStartTransaction`
+      )
+      return buildRejectedResponse(
+        ReasonCodeEnumType.InvalidProfile,
+        'ChargingProfile transactionId must not be set'
+      )
+    }
+    let isValidProfile: boolean
+    try {
+      isValidProfile = this.validateChargingProfile(
+        chargingStation,
+        chargingProfile,
+        resolvedEvseId
+      )
+    } catch (error) {
+      logger.error(
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: Charging profile validation error:`,
+        ensureError(error)
+      )
+      return buildRejectedResponse(
+        ReasonCodeEnumType.InternalError,
+        'Charging profile validation error'
+      )
+    }
+    if (!isValidProfile) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: Invalid charging profile`
+      )
+      return buildRejectedResponse(ReasonCodeEnumType.InvalidProfile, 'Invalid charging profile')
+    }
+    return undefined
   }
 
   private validateTriggerMessageEvse (
