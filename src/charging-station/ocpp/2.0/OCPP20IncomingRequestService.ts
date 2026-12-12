@@ -3992,14 +3992,6 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
     stationState.activeLogUploadStatus = undefined
   }
 
-  // eslint-disable-next-line perfectionist/sort-classes
-  private isResetLifecycleCurrent (
-    chargingStation: ChargingStation,
-    lifecycleSignal: AbortSignal
-  ): boolean {
-    return chargingStation.lifecycleAbortSignal === lifecycleSignal && !lifecycleSignal.aborted
-  }
-
   /**
    * Reset connector status on start transaction error
    * @param chargingStation - The charging station instance
