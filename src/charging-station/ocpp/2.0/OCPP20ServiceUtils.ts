@@ -1478,6 +1478,15 @@ const aggregateClockAlignedSamples = (
   return [...samples.values()]
 }
 
+interface BuiltTransactionEventRetryContext {
+  attempt: number
+  deliveryIsCurrent?: () => boolean
+  lifecycleAbortSignal?: AbortSignal
+  maximumAttempts: number
+  retryIntervalMs: number
+  retryTally: BuiltTransactionEventRetryTally
+}
+
 interface BuiltTransactionEventRetryTally {
   hadAmbiguousSentAttempt: boolean
   hadConfirmedRejectedAttempt: boolean
@@ -6254,13 +6263,16 @@ export class OCPP20ServiceUtils {
     chargingStation: ChargingStation,
     error: unknown,
     sendState: BuiltTransactionEventSendState,
-    retryTally: BuiltTransactionEventRetryTally,
-    attempt: number,
-    maximumAttempts: number,
-    retryIntervalMs: number,
-    lifecycleAbortSignal?: AbortSignal,
-    deliveryIsCurrent?: () => boolean
+    retryContext: BuiltTransactionEventRetryContext
   ): Promise<void> {
+    const {
+      attempt,
+      deliveryIsCurrent,
+      lifecycleAbortSignal,
+      maximumAttempts,
+      retryIntervalMs,
+      retryTally,
+    } = retryContext
     if (sendState.confirmedRejected) retryTally.hadConfirmedRejectedAttempt = true
     const webSocketOpen = chargingStation.isWebSocketConnectionOpened()
     const stationAccepted = chargingStation.inAcceptedState()
@@ -7556,12 +7568,14 @@ export class OCPP20ServiceUtils {
           chargingStation,
           error,
           sendState,
-          retryTally,
-          attempt,
-          maximumAttempts,
-          retryIntervalMs,
-          lifecycleAbortSignal,
-          deliveryIsCurrent
+          {
+            attempt,
+            deliveryIsCurrent,
+            lifecycleAbortSignal,
+            maximumAttempts,
+            retryIntervalMs,
+            retryTally,
+          }
         )
       }
     }
