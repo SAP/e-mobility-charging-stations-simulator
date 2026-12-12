@@ -806,6 +806,7 @@ const buildPreparedTransactionQueue = (
   const duplicatePublicKeys = new Map<string, string>()
   for (const candidate of persistedQueue) {
     const candidateTransactionId = getPersistedCandidateTransactionId(candidate)
+    const candidatePublicKey = getPersistedCandidateRawPublicKey(candidate)
     const queuedEvent =
       candidateTransactionId == null || invalidOwnerCohorts.has(candidateTransactionId)
         ? undefined
@@ -821,7 +822,7 @@ const buildPreparedTransactionQueue = (
         isRemovedActiveCarrierCandidate(
           candidate,
           candidateTransactionId,
-          getPersistedCandidateRawPublicKey(candidate),
+          candidatePublicKey,
           transactionId,
           invalidOwnerCohorts
         )
