@@ -529,15 +529,12 @@ const getOrCreateMeterValueAtTimestamp = (
   return meterValue
 }
 
-const transferRemovedIntervalEnergy = (
-  accounting: TransactionEventQueueAccounting,
-  connectorStatus: ConnectorStatus,
-  removedEvents: readonly QueuedTransactionEvent[],
-  inFlightEvent?: QueuedTransactionEvent,
-  protectedEvent?: QueuedTransactionEvent
-): void => {
+const groupRetainedEventsByTransaction = (
+  queue: readonly QueuedTransactionEvent[],
+  inFlightEvent?: QueuedTransactionEvent
+): Map<string, QueuedTransactionEvent[]> => {
   const retainedEventsByTransaction = new Map<string, QueuedTransactionEvent[]>()
-  for (const queuedEvent of accounting.queue) {
+  for (const queuedEvent of queue) {
     if (isImmutableTransactionEvent(queuedEvent, inFlightEvent)) continue
     const transactionId = queuedEvent.request.transactionInfo.transactionId
     const retainedEvents = retainedEventsByTransaction.get(transactionId) ?? []
@@ -547,77 +544,114 @@ const transferRemovedIntervalEnergy = (
   for (const retainedEvents of retainedEventsByTransaction.values()) {
     retainedEvents.sort((left, right) => left.seqNo - right.seqNo)
   }
+  return retainedEventsByTransaction
+}
 
-  const carryIntervalConsumption = (removedEvent: QueuedTransactionEvent): void => {
-    const transactionId = removedEvent.request.transactionInfo.transactionId
-    if (connectorStatus.transactionId?.toString() !== transactionId) return
-    const consumption = removedEvent.transactionEnergyActiveImportIntervalConsumption
-    if (consumption == null) return
-    connectorStatus.transactionEnergyActiveImportIntervalCarry ??= {}
-    for (const [key, value] of Object.entries(consumption)) {
-      connectorStatus.transactionEnergyActiveImportIntervalCarry[key] =
-        (connectorStatus.transactionEnergyActiveImportIntervalCarry[key] ?? 0) + value
+const mergeIntervalConsumption = (
+  target: Record<string, number>,
+  consumption: Record<string, number>
+): void => {
+  for (const [key, value] of Object.entries(consumption)) {
+    target[key] = (target[key] ?? 0) + value
+  }
+}
+
+const carryIntervalConsumptionToConnector = (
+  connectorStatus: ConnectorStatus,
+  removedEvent: QueuedTransactionEvent
+): void => {
+  const transactionId = removedEvent.request.transactionInfo.transactionId
+  if (connectorStatus.transactionId?.toString() !== transactionId) return
+  const consumption = removedEvent.transactionEnergyActiveImportIntervalConsumption
+  if (consumption == null) return
+  connectorStatus.transactionEnergyActiveImportIntervalCarry ??= {}
+  mergeIntervalConsumption(connectorStatus.transactionEnergyActiveImportIntervalCarry, consumption)
+}
+
+const findSuccessorEventIndex = (
+  retainedEvents: readonly QueuedTransactionEvent[],
+  seqNo: number
+): number => {
+  let left = 0
+  let right = retainedEvents.length
+  while (left < right) {
+    const middle = left + Math.floor((right - left) / 2)
+    if (retainedEvents[middle].seqNo <= seqNo) left = middle + 1
+    else right = middle
+  }
+  return left
+}
+
+const transferIntervalSampledValues = (
+  removedEvent: QueuedTransactionEvent,
+  replacementEvent: QueuedTransactionEvent
+): boolean => {
+  let changed = false
+  for (const meterValue of removedEvent.request.meterValue ?? []) {
+    for (const sampledValue of meterValue.sampledValue) {
+      if (
+        sampledValue.measurand !== OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL ||
+        typeof sampledValue.value !== 'number' ||
+        !Number.isFinite(sampledValue.value)
+      ) {
+        continue
+      }
+      const targetTimestamp =
+        sampledValue.signedMeterValue == null
+          ? replacementEvent.request.timestamp
+          : meterValue.timestamp
+      const replacementMeterValue = getOrCreateMeterValueAtTimestamp(
+        replacementEvent,
+        targetTimestamp
+      )
+      const identity = getSampledValueIdentity(sampledValue)
+      const replacementSample = replacementMeterValue.sampledValue.find(
+        value => getSampledValueIdentity(value) === identity
+      )
+      if (replacementSample != null && sampledValue.signedMeterValue == null) {
+        replacementSample.value += sampledValue.value
+      } else {
+        replacementMeterValue.sampledValue.push(clone(sampledValue))
+      }
+      changed = true
     }
   }
+  return changed
+}
 
+const transferRemovedIntervalEnergy = (
+  accounting: TransactionEventQueueAccounting,
+  connectorStatus: ConnectorStatus,
+  removedEvents: readonly QueuedTransactionEvent[],
+  inFlightEvent?: QueuedTransactionEvent,
+  protectedEvent?: QueuedTransactionEvent
+): void => {
+  const retainedEventsByTransaction = groupRetainedEventsByTransaction(
+    accounting.queue,
+    inFlightEvent
+  )
   for (const removedEvent of removedEvents) {
     if (removedEvent.request.eventType !== OCPP20TransactionEventEnumType.Updated) continue
     const transactionId = removedEvent.request.transactionInfo.transactionId
     const retainedEvents = retainedEventsByTransaction.get(transactionId)
     if (retainedEvents == null) {
-      carryIntervalConsumption(removedEvent)
+      carryIntervalConsumptionToConnector(connectorStatus, removedEvent)
       continue
     }
-    let left = 0
-    let right = retainedEvents.length
-    while (left < right) {
-      const middle = left + Math.floor((right - left) / 2)
-      if (retainedEvents[middle].seqNo <= removedEvent.seqNo) left = middle + 1
-      else right = middle
-    }
-    if (left >= retainedEvents.length) {
-      carryIntervalConsumption(removedEvent)
+    const successorIndex = findSuccessorEventIndex(retainedEvents, removedEvent.seqNo)
+    if (successorIndex >= retainedEvents.length) {
+      carryIntervalConsumptionToConnector(connectorStatus, removedEvent)
       continue
     }
-    const replacementEvent = retainedEvents[left]
-
-    let changed = false
-    for (const meterValue of removedEvent.request.meterValue ?? []) {
-      for (const sampledValue of meterValue.sampledValue) {
-        if (
-          sampledValue.measurand !== OCPP20MeasurandEnumType.ENERGY_ACTIVE_IMPORT_INTERVAL ||
-          typeof sampledValue.value !== 'number' ||
-          !Number.isFinite(sampledValue.value)
-        ) {
-          continue
-        }
-        const targetTimestamp =
-          sampledValue.signedMeterValue == null
-            ? replacementEvent.request.timestamp
-            : meterValue.timestamp
-        const replacementMeterValue = getOrCreateMeterValueAtTimestamp(
-          replacementEvent,
-          targetTimestamp
-        )
-        const identity = getSampledValueIdentity(sampledValue)
-        const replacementSample = replacementMeterValue.sampledValue.find(
-          value => getSampledValueIdentity(value) === identity
-        )
-        if (replacementSample != null && sampledValue.signedMeterValue == null) {
-          replacementSample.value += sampledValue.value
-        } else {
-          replacementMeterValue.sampledValue.push(clone(sampledValue))
-        }
-        changed = true
-      }
-    }
+    const replacementEvent = retainedEvents[successorIndex]
+    let changed = transferIntervalSampledValues(removedEvent, replacementEvent)
     const removedConsumption = removedEvent.transactionEnergyActiveImportIntervalConsumption
     if (removedConsumption != null) {
       replacementEvent.transactionEnergyActiveImportIntervalConsumption ??= {}
-      for (const [key, value] of Object.entries(removedConsumption)) {
-        replacementEvent.transactionEnergyActiveImportIntervalConsumption[key] =
-          (replacementEvent.transactionEnergyActiveImportIntervalConsumption[key] ?? 0) + value
-      }
+      mergeIntervalConsumption(
+        replacementEvent.transactionEnergyActiveImportIntervalConsumption,
+        removedConsumption
+      )
       changed = true
     }
     if (changed) refreshQueuedEventBytes(accounting, replacementEvent)
