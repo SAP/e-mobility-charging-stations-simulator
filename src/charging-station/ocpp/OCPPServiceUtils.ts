@@ -17,6 +17,7 @@ import {
   buildSampledValueFamilyKey,
   type BuildVersionedSampledValue,
   canonicalizeCustomData,
+  type CoherentSession,
   isCoherentModeActive,
   recordTransactionIntervalEmission,
   resolveInletToOutputEfficiency,
@@ -2275,6 +2276,1171 @@ export const buildClockAlignedConnectorMeterValue = (
   return meterValue
 }
 
+/**
+ * Shared append context threaded through the random/fixed measurand helpers of
+ * {@link buildIdentifiedMeterValue}. Groups the values every helper reads from
+ * the caller so each helper signature stays focused on its own knobs.
+ */
+interface MeterValueAppendContext {
+  buildVersionedSampledValue: BuildVersionedSampledValue
+  connectorId: number
+  connectorStatus: ConnectorStatus | undefined
+  context: MeterValueContext | undefined
+  debug: boolean
+  evseId: number | undefined
+  measurandsKey: ConfigurationKeyType | undefined
+  meterValue: { sampledValue: SampledValue[]; timestamp: Date }
+  snapshot: boolean
+}
+
+/**
+ * Flips the one-time public-key flag on the connector status for transactional,
+ * non-snapshot, non-suppressed signed builds. Shared by the coherent and
+ * random/fixed paths so the guard stays identical.
+ * @param connectorStatus - Connector status to mutate, if any.
+ * @param signingState - Dispatch signing state carrying the public-key-included flag.
+ * @param signingState.publicKeyIncluded - Whether a signed public key was emitted.
+ * @param snapshot - Whether this is a clock-aligned snapshot build.
+ * @param suppressSigning - Whether signing (and thus the flag) is suppressed.
+ * @param transactionId - Active transaction identifier, if any.
+ */
+const markPublicKeySentInTransaction = (
+  connectorStatus: ConnectorStatus | undefined,
+  signingState: { publicKeyIncluded: boolean },
+  snapshot: boolean,
+  suppressSigning: boolean,
+  transactionId: number | string | undefined
+): void => {
+  if (
+    !snapshot &&
+    !suppressSigning &&
+    transactionId != null &&
+    signingState.publicKeyIncluded &&
+    connectorStatus != null
+  ) {
+    connectorStatus.publicKeySentInTransaction = true
+  }
+}
+
+/**
+ * Stamps the transaction-begin energy timestamp when the build commits state.
+ * @param connectorStatus - Connector status to mutate, if any.
+ * @param commitState - Whether this build commits meter state.
+ * @param transactionBegin - Whether this is the transaction-begin reading.
+ * @param timestamp - Timestamp stamped on the transaction energy register.
+ */
+const commitTransactionBeginEnergyTimestamp = (
+  connectorStatus: ConnectorStatus | undefined,
+  commitState: boolean,
+  transactionBegin: boolean,
+  timestamp: Date
+): void => {
+  if (commitState && transactionBegin && connectorStatus != null) {
+    connectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt = timestamp
+  }
+}
+
+/**
+ * Builds the clock-aligned MeterValue straight from a resolved snapshot
+ * baseline, validating the emitted SampledValues against the station OCPP
+ * version. Mutates `signingConfig.timestamp` to the sample timestamp.
+ * @param chargingStation - Target charging station.
+ * @param options - Build configuration.
+ * @param options.baseline - Pre-aggregated physical samples to expand.
+ * @param options.buildSignedVersionedSampledValue - OCPP-version sampled-value builder.
+ * @param options.connectorId - Resolved connector identifier.
+ * @param options.context - MeterValue reading context.
+ * @param options.evseId - Resolved EVSE identifier.
+ * @param options.identity - Resolved meter-value identity.
+ * @param options.measurandsKey - Configuration key for the sampled measurands list.
+ * @param options.registerValuesWithoutPhases - Whether register values without phases are enabled.
+ * @param options.signingConfig - Signing configuration mutated in place, if any.
+ * @returns The expanded clock-aligned MeterValue.
+ */
+const buildClockAlignedBaselineMeterValue = (
+  chargingStation: ChargingStation,
+  options: {
+    baseline: OCPP20SampledValue[]
+    buildSignedVersionedSampledValue: BuildVersionedSampledValue
+    connectorId: number
+    context: MeterValueContext | undefined
+    evseId: number | undefined
+    identity: ResolvedMeterValueIdentity
+    measurandsKey: ConfigurationKeyType | undefined
+    registerValuesWithoutPhases: boolean
+    signingConfig: SampledValueSigningConfig | undefined
+  }
+): MeterValue => {
+  const {
+    baseline,
+    buildSignedVersionedSampledValue,
+    connectorId,
+    context,
+    evseId,
+    identity,
+    measurandsKey,
+    registerValuesWithoutPhases,
+    signingConfig,
+  } = options
+  const timestamp = identity.timestamp ?? new Date()
+  if (signingConfig != null) signingConfig.timestamp = timestamp
+  const sampledValue = expandClockAlignedSnapshotSamples(chargingStation, {
+    baseline,
+    buildVersionedSampledValue: buildSignedVersionedSampledValue,
+    connectorId,
+    context,
+    energyRegisterWhOverride: identity.energyRegisterWhOverride,
+    evseId,
+    idle: identity.idle ?? true,
+    measurandsKey,
+    preferBaseline: true,
+    registerValuesWithoutPhases,
+    sampledValueTemplates: identity.sampledValueTemplates,
+    transactional: identity.transactionId != null,
+  })
+  if (isOCPP20x(chargingStation.stationInfo?.ocppVersion)) {
+    if (!sampledValue.every(isOCPP20SampledValue)) {
+      throw new BaseError('Clock-aligned snapshot contains OCPP 1.6 SampledValues for OCPP 2.0.x')
+    }
+    return { sampledValue, timestamp }
+  }
+  if (!sampledValue.every(isOCPP16SampledValue)) {
+    throw new BaseError('Clock-aligned snapshot contains OCPP 2.0.x SampledValues for OCPP 1.6')
+  }
+  return { sampledValue, timestamp }
+}
+
+/**
+ * Builds the MeterValue for an active coherent session, covering both the
+ * committing and snapshot coherent builders, the optional clock-aligned
+ * voltage-control pass and the public-key flag. Mutates `signingConfig` and
+ * `connectorStatus` in place.
+ * @param chargingStation - Target charging station.
+ * @param options - Build configuration.
+ * @param options.buildSignedVersionedSampledValue - OCPP-version sampled-value builder.
+ * @param options.commitState - Whether this build commits meter state.
+ * @param options.connectorStatus - Connector status override, if any.
+ * @param options.context - MeterValue reading context.
+ * @param options.evseId - Resolved EVSE identifier.
+ * @param options.identity - Resolved meter-value identity.
+ * @param options.interval - Clock-aligned data interval in milliseconds.
+ * @param options.intervalBaselineKey - Interval baseline key for energy accounting.
+ * @param options.measurandsKey - Configuration key for the sampled measurands list.
+ * @param options.registerValuesWithoutPhases - Whether register values without phases are enabled.
+ * @param options.session - Active coherent session.
+ * @param options.signingConfig - Signing configuration mutated in place, if any.
+ * @param options.signingState - Dispatch signing state carrying the public-key-included flag.
+ * @param options.signingState.publicKeyIncluded - Whether a signed public key was emitted.
+ * @param options.snapshot - Whether this is a clock-aligned snapshot build.
+ * @param options.suppressSigning - Whether signing is suppressed.
+ * @param options.transactionBegin - Whether this is the transaction-begin reading.
+ * @returns The coherent MeterValue.
+ */
+const buildCoherentModeMeterValue = (
+  chargingStation: ChargingStation,
+  options: {
+    buildSignedVersionedSampledValue: BuildVersionedSampledValue
+    commitState: boolean
+    connectorStatus: ConnectorStatus | undefined
+    context: MeterValueContext | undefined
+    evseId: number | undefined
+    identity: ResolvedMeterValueIdentity
+    interval: number
+    intervalBaselineKey: string
+    measurandsKey: ConfigurationKeyType | undefined
+    registerValuesWithoutPhases: boolean
+    session: CoherentSession
+    signingConfig: SampledValueSigningConfig | undefined
+    signingState: { publicKeyIncluded: boolean }
+    snapshot: boolean
+    suppressSigning: boolean
+    transactionBegin: boolean
+  }
+): MeterValue => {
+  const {
+    buildSignedVersionedSampledValue,
+    commitState,
+    connectorStatus,
+    context,
+    evseId,
+    identity,
+    interval,
+    intervalBaselineKey,
+    measurandsKey,
+    registerValuesWithoutPhases,
+    session,
+    signingConfig,
+    signingState,
+    snapshot,
+    suppressSigning,
+    transactionBegin,
+  } = options
+  const timestamp = identity.timestamp ?? new Date()
+  if (signingConfig != null) signingConfig.timestamp = timestamp
+  const enabledMeasurands = resolveEnabledMeasurands(chargingStation, measurandsKey)
+  const advanceEnergy =
+    identity.snapshot === true ? identity.advanceEnergy === true : identity.advanceEnergy !== false
+  const coherentMeterValue = commitState
+    ? buildCoherentMeterValue(
+      chargingStation,
+      session,
+      buildSignedVersionedSampledValue,
+      {
+        intervalMs: interval,
+        nowMs: identity.timestamp?.getTime() ?? Date.now(),
+        rootSeed: resolveRootSeed(chargingStation.stationInfo),
+      },
+      {
+        commitEnergyRegisters: advanceEnergy,
+        connectorStatusOverride: connectorStatus,
+        context,
+        deferEnergyInterval: identity.deferEnergyInterval === true,
+        enabledMeasurands,
+        evseIdOverride: evseId,
+        explicitEnergyRegisterWhOverride: identity.energyRegisterWhOverride,
+        intervalBaselineKey,
+        registerValuesWithoutPhases,
+        timestamp,
+        useTransactionEnergyRegister:
+            identity.transactionId != null &&
+            chargingStation.stationInfo?.meteringPerTransaction === true,
+      }
+    )
+    : buildCoherentMeterValueSnapshot(chargingStation, session, buildSignedVersionedSampledValue, {
+      connectorStatusOverride: connectorStatus,
+      context,
+      enabledMeasurands,
+      energyRegisterWhOverride: identity.energyRegisterWhOverride,
+      evseIdOverride: evseId,
+      intervalBaselineKey,
+      registerValuesWithoutPhases,
+      timestamp,
+    })
+  commitTransactionBeginEnergyTimestamp(
+    connectorStatus,
+    commitState,
+    transactionBegin,
+    coherentMeterValue.timestamp
+  )
+  if (snapshot) {
+    const version = chargingStation.stationInfo?.ocppVersion
+    const controlledSampledValues = applyClockAlignedVoltageControls(
+      chargingStation,
+      coherentMeterValue.sampledValue,
+      buildSignedVersionedSampledValue,
+      context
+    )
+    const controlledMeterValue = {
+      ...coherentMeterValue,
+      sampledValue: controlledSampledValues,
+    } as MeterValue
+    if (version === OCPPVersion.VERSION_16) {
+      assertMeterValueBuilderResult(controlledMeterValue, OCPPVersion.VERSION_16)
+    } else {
+      assertMeterValueBuilderResult(controlledMeterValue, OCPPVersion.VERSION_201)
+    }
+    coherentMeterValue.sampledValue = controlledMeterValue.sampledValue
+  }
+  // Only transactional builds may flip the one-time public-key flag. A
+  // coherent session always carries a transactionId, but guard explicitly to
+  // stay symmetric with the random/fixed path below and robust to any future
+  // coherent-session model change.
+  markPublicKeySentInTransaction(
+    connectorStatus,
+    signingState,
+    snapshot,
+    suppressSigning,
+    identity.transactionId
+  )
+  return coherentMeterValue
+}
+
+/**
+ * Appends the SoC SampledValue for transactional builds; idle connectors skip it.
+ * @param chargingStation - Target charging station.
+ * @param context - Shared append context (see {@link MeterValueAppendContext}).
+ * @param transactionId - Active transaction identifier; SoC is skipped when null.
+ */
+const appendSocSampledValue = (
+  chargingStation: ChargingStation,
+  context: MeterValueAppendContext,
+  transactionId: number | string | undefined
+): void => {
+  if (transactionId == null) return
+  const socMeasurand = buildSocMeasurandValue(
+    chargingStation,
+    context.connectorId,
+    context.evseId,
+    context.measurandsKey,
+    context.snapshot
+  )
+  if (socMeasurand == null) return
+  const socSampledValue = context.buildVersionedSampledValue(
+    socMeasurand.template,
+    socMeasurand.value,
+    context.context
+  )
+  context.meterValue.sampledValue.push(socSampledValue)
+  validateMeasurandValue(chargingStation, {
+    connectorId: context.connectorId,
+    debug: context.debug,
+    maxValue: Constants.SOC_MAXIMUM_PERCENT,
+    measurand: socSampledValue.measurand,
+    minValue: socMeasurand.template.minimumValue ?? 0,
+    value: convertToInt(socSampledValue.value),
+  })
+}
+
+/**
+ * Appends the main and per-phase Voltage SampledValues, plus line-to-line when enabled.
+ * @param chargingStation - Target charging station.
+ * @param context - Shared append context (see {@link MeterValueAppendContext}).
+ */
+const appendVoltageMeasurandValues = (
+  chargingStation: ChargingStation,
+  context: MeterValueAppendContext
+): void => {
+  const voltageMeasurand = buildVoltageMeasurandValue(
+    chargingStation,
+    context.connectorId,
+    context.evseId,
+    context.measurandsKey,
+    context.snapshot
+  )
+  if (voltageMeasurand == null) return
+  addMainVoltageToMeterValue(
+    chargingStation,
+    context.meterValue,
+    voltageMeasurand,
+    context.buildVersionedSampledValue,
+    context.context
+  )
+  for (
+    let phase = 1;
+    chargingStation.getNumberOfPhases() === 3 && phase <= chargingStation.getNumberOfPhases();
+    phase++
+  ) {
+    addPhaseVoltageToMeterValue(chargingStation, {
+      buildVersionedSampledValue: context.buildVersionedSampledValue,
+      connectorId: context.connectorId,
+      connectorLocalFallback: context.snapshot,
+      context: context.context,
+      evseId: context.evseId,
+      mainVoltageData: voltageMeasurand,
+      measurandsKey: context.measurandsKey,
+      meterValue: context.meterValue,
+      nominalVoltage: chargingStation.getVoltageOut(),
+      noTemplateFallback: voltageMeasurand.value,
+      phaseLabel: LINE_TO_NEUTRAL_PHASES[phase - 1],
+    })
+    if (chargingStation.stationInfo?.phaseLineToLineVoltageMeterValues === true) {
+      const lineToLineLabel = LINE_TO_LINE_PHASES[phase - 1]
+      // `V_LL = sqrt(3) * V_LN` in a balanced 3-phase Y system; the
+      // sqrt(3) factor comes from the 30-degree phase separation, not
+      // from the phase count itself. Emitting L-L values makes physical
+      // sense only for `numberOfPhases === 3`; single-phase has no L-L
+      // pair, and `numberOfPhases === 2` is unsupported by contract.
+      const lineToLineNominalVoltage = roundTo(Math.sqrt(3) * chargingStation.getVoltageOut(), 2)
+      addPhaseVoltageToMeterValue(chargingStation, {
+        buildVersionedSampledValue: context.buildVersionedSampledValue,
+        connectorId: context.connectorId,
+        connectorLocalFallback: context.snapshot,
+        context: context.context,
+        evseId: context.evseId,
+        mainVoltageData: voltageMeasurand,
+        measurandsKey: context.measurandsKey,
+        meterValue: context.meterValue,
+        nominalVoltage: lineToLineNominalVoltage,
+        noTemplateFallback: undefined,
+        phaseLabel: lineToLineLabel,
+      })
+    }
+  }
+}
+
+/**
+ * Appends the aggregate and per-phase Power.Active.Import SampledValues with range validation.
+ * @param chargingStation - Target charging station.
+ * @param context - Shared append context (see {@link MeterValueAppendContext}).
+ * @param idle - Whether the connector is idle (no transaction).
+ */
+const appendPowerMeasurandValues = (
+  chargingStation: ChargingStation,
+  context: MeterValueAppendContext,
+  idle: boolean
+): void => {
+  const powerMeasurand = buildPowerMeasurandValue(
+    chargingStation,
+    context.connectorId,
+    context.evseId,
+    context.measurandsKey,
+    idle,
+    context.snapshot
+  )
+  if (powerMeasurand?.values.allPhases == null) return
+  const unitDivider =
+    powerMeasurand.template.unit === MeterValueUnit.KILO_WATT ? Constants.UNIT_DIVIDER_KILO : 1
+  const connectorMaximumAvailablePower = chargingStation.getConnectorMaximumAvailablePower(
+    context.connectorId,
+    context.evseId
+  )
+  const connectorMaximumPower = Math.round(connectorMaximumAvailablePower)
+  const connectorMinimumPower = idle ? 0 : Math.round(powerMeasurand.template.minimumValue ?? 0)
+  context.meterValue.sampledValue.push(
+    context.buildVersionedSampledValue(
+      powerMeasurand.template,
+      powerMeasurand.values.allPhases,
+      context.context
+    )
+  )
+  const sampledValuesIndex = context.meterValue.sampledValue.length - 1
+  validateMeasurandValue(chargingStation, {
+    connectorId: context.connectorId,
+    connectorStatus: context.connectorStatus,
+    debug: context.debug,
+    maxValue: connectorMaximumPower / unitDivider,
+    measurand: context.meterValue.sampledValue[sampledValuesIndex].measurand,
+    minValue: connectorMinimumPower / unitDivider,
+    value: convertToFloat(context.meterValue.sampledValue[sampledValuesIndex].value),
+  })
+  if (chargingStation.getNumberOfPhases() === 3) {
+    const connectorMaximumPowerPerPhase = Math.round(
+      connectorMaximumAvailablePower / chargingStation.getNumberOfPhases()
+    )
+    const connectorMinimumPowerPerPhase = Math.round(
+      connectorMinimumPower / chargingStation.getNumberOfPhases()
+    )
+    for (let phase = 1; phase <= chargingStation.getNumberOfPhases(); phase++) {
+      const phaseTemplate =
+        powerMeasurand.perPhaseTemplates[
+          `L${phase.toString()}` as keyof MeasurandPerPhaseSampledValueTemplates
+        ]
+      if (phaseTemplate != null) {
+        const phaseValue = LINE_TO_NEUTRAL_PHASES[phase - 1]
+        const phasePowerValue =
+          powerMeasurand.values[`L${phase.toString()}` as keyof MeasurandValues]
+        context.meterValue.sampledValue.push(
+          context.buildVersionedSampledValue(
+            phaseTemplate,
+            phasePowerValue,
+            context.context,
+            phaseValue
+          )
+        )
+        const sampledValuesPerPhaseIndex = context.meterValue.sampledValue.length - 1
+        validateMeasurandValue(chargingStation, {
+          connectorId: context.connectorId,
+          connectorStatus: context.connectorStatus,
+          debug: context.debug,
+          maxValue: connectorMaximumPowerPerPhase / unitDivider,
+          measurand: context.meterValue.sampledValue[sampledValuesPerPhaseIndex].measurand,
+          minValue: connectorMinimumPowerPerPhase / unitDivider,
+          value: convertToFloat(context.meterValue.sampledValue[sampledValuesPerPhaseIndex].value),
+        })
+      }
+    }
+  }
+}
+
+/**
+ * Appends the aggregate and per-phase Current.Import SampledValues with range validation.
+ * @param chargingStation - Target charging station.
+ * @param context - Shared append context (see {@link MeterValueAppendContext}).
+ * @param idle - Whether the connector is idle (no transaction).
+ */
+const appendCurrentMeasurandValues = (
+  chargingStation: ChargingStation,
+  context: MeterValueAppendContext,
+  idle: boolean
+): void => {
+  const currentMeasurand = buildCurrentMeasurandValue(
+    chargingStation,
+    context.connectorId,
+    context.evseId,
+    context.measurandsKey,
+    idle,
+    context.snapshot
+  )
+  if (currentMeasurand?.values.allPhases == null) return
+  const connectorMaximumAvailablePower = chargingStation.getConnectorMaximumAvailablePower(
+    context.connectorId,
+    context.evseId
+  )
+  const connectorMaximumAmperage =
+    chargingStation.stationInfo?.currentOutType === CurrentType.AC
+      ? ACElectricUtils.amperagePerPhaseFromPower(
+        chargingStation.getNumberOfPhases(),
+        connectorMaximumAvailablePower,
+        chargingStation.getVoltageOut()
+      )
+      : DCElectricUtils.amperage(connectorMaximumAvailablePower, chargingStation.getVoltageOut())
+  const connectorMinimumAmperage = idle ? 0 : (currentMeasurand.template.minimumValue ?? 0)
+  context.meterValue.sampledValue.push(
+    context.buildVersionedSampledValue(
+      currentMeasurand.template,
+      currentMeasurand.values.allPhases,
+      context.context
+    )
+  )
+  const sampledValuesIndex = context.meterValue.sampledValue.length - 1
+  validateMeasurandValue(chargingStation, {
+    connectorId: context.connectorId,
+    connectorStatus: context.connectorStatus,
+    debug: context.debug,
+    maxValue: connectorMaximumAmperage,
+    measurand: context.meterValue.sampledValue[sampledValuesIndex].measurand,
+    minValue: connectorMinimumAmperage,
+    value: convertToFloat(context.meterValue.sampledValue[sampledValuesIndex].value),
+  })
+  for (
+    let phase = 1;
+    chargingStation.getNumberOfPhases() === 3 && phase <= chargingStation.getNumberOfPhases();
+    phase++
+  ) {
+    const phaseValue = LINE_PHASES[phase - 1]
+    context.meterValue.sampledValue.push(
+      context.buildVersionedSampledValue(
+        currentMeasurand.perPhaseTemplates[
+          phaseValue as keyof MeasurandPerPhaseSampledValueTemplates
+        ] ?? currentMeasurand.template,
+        currentMeasurand.values[phaseValue as keyof MeasurandPerPhaseSampledValueTemplates],
+        context.context,
+        phaseValue
+      )
+    )
+    const sampledValuesPerPhaseIndex = context.meterValue.sampledValue.length - 1
+    validateMeasurandValue(chargingStation, {
+      connectorId: context.connectorId,
+      connectorStatus: context.connectorStatus,
+      debug: context.debug,
+      maxValue: connectorMaximumAmperage,
+      measurand: context.meterValue.sampledValue[sampledValuesPerPhaseIndex].measurand,
+      minValue: connectorMinimumAmperage,
+      phase: context.meterValue.sampledValue[sampledValuesPerPhaseIndex].phase,
+      value: convertToFloat(context.meterValue.sampledValue[sampledValuesPerPhaseIndex].value),
+    })
+  }
+}
+
+/**
+ * Resolves the energy-interval scalars driving {@link buildEnergyMeasurandValue}
+ * and the transaction-energy accumulation window.
+ * @param chargingStation - Target charging station.
+ * @param options - Interval inputs.
+ * @param options.energyElapsedInterval - Physical energy interval for this observation.
+ * @param options.energyNominalInterval - Physical energy integration interval in milliseconds.
+ * @param options.interval - Meter value sampling interval in milliseconds.
+ * @param options.previousEnergyUpdate - Last transaction-energy update timestamp.
+ * @param options.timestamp - This sample's timestamp.
+ * @param options.transactionBegin - Whether this is the transaction-begin reading.
+ * @param options.transactionId - Active transaction identifier, if any.
+ * @returns The resolved energy intervals and time scale.
+ */
+const resolveEnergyBuildIntervals = (
+  chargingStation: ChargingStation,
+  options: {
+    energyElapsedInterval: number | undefined
+    energyNominalInterval: number | undefined
+    interval: number
+    previousEnergyUpdate: Date | undefined
+    timestamp: Date
+    transactionBegin: boolean
+    transactionId: number | string | undefined
+  }
+): {
+  energyInterval: number
+  energyNominalInterval: number | undefined
+  energyValueTimeScale: number
+  transactionEnergyInterval: number
+} => {
+  const {
+    energyElapsedInterval,
+    energyNominalInterval,
+    interval,
+    previousEnergyUpdate,
+    timestamp,
+    transactionBegin,
+    transactionId,
+  } = options
+  let transactionEnergyInterval: number
+  if (transactionBegin) {
+    transactionEnergyInterval = 0
+  } else if (transactionId != null && previousEnergyUpdate != null) {
+    transactionEnergyInterval = Math.max(0, timestamp.getTime() - previousEnergyUpdate.getTime())
+  } else {
+    transactionEnergyInterval = interval
+  }
+  const energyInterval =
+    !transactionBegin && energyElapsedInterval != null
+      ? Math.max(0, energyElapsedInterval)
+      : transactionEnergyInterval
+  const resolvedEnergyNominalInterval =
+    energyNominalInterval ??
+    (isOCPP20x(chargingStation.stationInfo?.ocppVersion) && interval > 0 ? interval : undefined)
+  const energyValueTimeScale =
+    resolvedEnergyNominalInterval != null && resolvedEnergyNominalInterval > 0
+      ? energyInterval / resolvedEnergyNominalInterval
+      : 1
+  return {
+    energyInterval,
+    energyNominalInterval: resolvedEnergyNominalInterval,
+    energyValueTimeScale,
+    transactionEnergyInterval,
+  }
+}
+
+/**
+ * Commits the transaction-energy register mutations for a built energy sample:
+ * owns-energy accumulation, deferred-register advance and the snapshot register
+ * override bump. Mutates `connectorStatus` in place and returns the updated
+ * snapshot register override.
+ * @param chargingStation - Target charging station.
+ * @param options - Register-state inputs.
+ * @param options.advanceEnergy - Whether this sample owns energy accumulation.
+ * @param options.advanceEnergyDisabled - Whether energy accumulation is explicitly disabled.
+ * @param options.commitState - Whether this build commits meter state.
+ * @param options.connectorStatus - Connector status mutated in place, if any.
+ * @param options.energyValue - Built energy measurand value in Wh.
+ * @param options.evseId - Resolved EVSE identifier.
+ * @param options.previousEnergyUpdate - Last transaction-energy update timestamp.
+ * @param options.snapshot - Whether this is a clock-aligned snapshot build.
+ * @param options.snapshotEnergyRegisterWhOverride - Current snapshot register override.
+ * @param options.timestamp - This sample's timestamp.
+ * @param options.transactionBegin - Whether this is the transaction-begin reading.
+ * @param options.transactionEnergyValue - Transaction-energy value carried by this sample.
+ * @param options.transactionId - Active transaction identifier, if any.
+ * @returns The updated snapshot register override.
+ */
+const updateEnergyRegisterState = (
+  chargingStation: ChargingStation,
+  options: {
+    advanceEnergy: boolean
+    advanceEnergyDisabled: boolean
+    commitState: boolean
+    connectorStatus: ConnectorStatus | undefined
+    energyValue: number
+    evseId: number | undefined
+    previousEnergyUpdate: Date | undefined
+    snapshot: boolean
+    snapshotEnergyRegisterWhOverride: number | undefined
+    timestamp: Date
+    transactionBegin: boolean
+    transactionEnergyValue: number
+    transactionId: number | string | undefined
+  }
+): number | undefined => {
+  const {
+    advanceEnergy,
+    advanceEnergyDisabled,
+    commitState,
+    connectorStatus,
+    energyValue,
+    evseId,
+    previousEnergyUpdate,
+    snapshot,
+    snapshotEnergyRegisterWhOverride,
+    timestamp,
+    transactionBegin,
+    transactionEnergyValue,
+    transactionId,
+  } = options
+  const ownsEnergy =
+    commitState &&
+    !transactionBegin &&
+    transactionId != null &&
+    !advanceEnergyDisabled &&
+    (!snapshot || advanceEnergy)
+  if (ownsEnergy) {
+    updateConnectorEnergyValues(
+      chargingStation,
+      connectorStatus,
+      energyValue,
+      evseId,
+      transactionEnergyValue,
+      timestamp
+    )
+    if (
+      connectorStatus != null &&
+      (previousEnergyUpdate == null || timestamp > previousEnergyUpdate)
+    ) {
+      connectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt = timestamp
+    }
+  } else if (
+    commitState &&
+    advanceEnergyDisabled &&
+    connectorStatus?.transactionEnergyActiveImportRegisterLastUpdatedAt?.getTime() !==
+      timestamp.getTime() &&
+    !transactionBegin &&
+    transactionId != null &&
+    connectorStatus != null
+  ) {
+    connectorStatus.transactionEnergyActiveImportRegisterValue =
+      Math.max(0, connectorStatus.transactionEnergyActiveImportRegisterValue ?? 0) + energyValue
+    if (previousEnergyUpdate == null || timestamp > previousEnergyUpdate) {
+      connectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt = timestamp
+    }
+  }
+  if (ownsEnergy && snapshotEnergyRegisterWhOverride != null) {
+    return snapshotEnergyRegisterWhOverride + energyValue
+  }
+  return snapshotEnergyRegisterWhOverride
+}
+
+/**
+ * Resolves the interval energy Wh emitted for this sample.
+ * @param options - Interval-energy inputs.
+ * @param options.connectorStatus - Connector status read for the register value, if any.
+ * @param options.energyIntervalWhOverride - Authoritative interval energy for this sample.
+ * @param options.intervalBaselineKey - Interval baseline key for energy accounting.
+ * @param options.transactionEnergyValue - Fallback transaction-energy value.
+ * @param options.transactionId - Active transaction identifier, if any.
+ * @returns The interval energy in Wh.
+ */
+const resolveIntervalEnergyValue = (options: {
+  connectorStatus: ConnectorStatus | undefined
+  energyIntervalWhOverride: number | undefined
+  intervalBaselineKey: string
+  transactionEnergyValue: number
+  transactionId: number | string | undefined
+}): number => {
+  const {
+    connectorStatus,
+    energyIntervalWhOverride,
+    intervalBaselineKey,
+    transactionEnergyValue,
+    transactionId,
+  } = options
+  const intervalBaseline =
+    connectorStatus?.transactionEnergyActiveImportIntervalBaselines?.[intervalBaselineKey] ?? 0
+  const carriedIntervalEnergy =
+    connectorStatus?.transactionEnergyActiveImportIntervalCarry?.[intervalBaselineKey] ?? 0
+  return (
+    energyIntervalWhOverride ??
+    (connectorStatus != null && transactionId != null
+      ? Math.max(
+        0,
+        (connectorStatus.transactionEnergyActiveImportRegisterValue ?? 0) - intervalBaseline
+      ) + carriedIntervalEnergy
+      : transactionEnergyValue)
+  )
+}
+
+/**
+ * Pushes the energy-interval SampledValues built from the given templates.
+ * @param chargingStation - Target charging station.
+ * @param options - Interval-sample inputs.
+ * @param options.buildVersionedSampledValue - OCPP-version sampled-value builder.
+ * @param options.connectorId - Connector identifier.
+ * @param options.context - MeterValue reading context.
+ * @param options.energyWh - Interval energy in Wh.
+ * @param options.evseId - Resolved EVSE identifier.
+ * @param options.meterValue - MeterValue mutated in place.
+ * @param options.meterValue.sampledValue - SampledValues array appended in place.
+ * @param options.snapshot - Whether this is a clock-aligned snapshot build.
+ * @param options.templates - Templates driving the interval samples.
+ */
+const pushEnergyIntervalSamples = (
+  chargingStation: ChargingStation,
+  options: {
+    buildVersionedSampledValue: BuildVersionedSampledValue
+    connectorId: number
+    context: MeterValueContext | undefined
+    energyWh: number
+    evseId: number | undefined
+    meterValue: { sampledValue: SampledValue[] }
+    snapshot: boolean
+    templates: readonly SampledValueTemplate[]
+  }
+): void => {
+  const {
+    buildVersionedSampledValue,
+    connectorId,
+    context,
+    energyWh,
+    evseId,
+    meterValue,
+    snapshot,
+    templates,
+  } = options
+  meterValue.sampledValue.push(
+    ...buildEnergyIntervalSampledValues(chargingStation, {
+      buildVersionedSampledValue,
+      connectorId,
+      context,
+      energyWh,
+      evseId,
+      projectDcForLocation: !snapshot,
+      templates,
+    })
+  )
+}
+
+/**
+ * Appends the energy SampledValues: the interval family or the cumulative
+ * register, plus any enabled interval companion for the register branch.
+ * @param chargingStation - Target charging station.
+ * @param options - Energy-sample inputs.
+ * @param options.buildVersionedSampledValue - OCPP-version sampled-value builder.
+ * @param options.connectorId - Connector identifier.
+ * @param options.connectorStatus - Connector status read for the register value, if any.
+ * @param options.context - MeterValue reading context.
+ * @param options.energyMeasurand - Built energy measurand data.
+ * @param options.evseId - Resolved EVSE identifier.
+ * @param options.intervalEnergyValue - Interval energy in Wh.
+ * @param options.measurandsKey - Configuration key for the sampled measurands list.
+ * @param options.meterValue - MeterValue mutated in place.
+ * @param options.meterValue.sampledValue - SampledValues array appended in place.
+ * @param options.snapshot - Whether this is a clock-aligned snapshot build.
+ * @param options.snapshotEnergyRegisterWhOverride - Snapshot register override, if any.
+ */
+const appendEnergySampledValues = (
+  chargingStation: ChargingStation,
+  options: {
+    buildVersionedSampledValue: BuildVersionedSampledValue
+    connectorId: number
+    connectorStatus: ConnectorStatus | undefined
+    context: MeterValueContext | undefined
+    energyMeasurand: SingleValueMeasurandData
+    evseId: number | undefined
+    intervalEnergyValue: number
+    measurandsKey: ConfigurationKeyType | undefined
+    meterValue: { sampledValue: SampledValue[] }
+    snapshot: boolean
+    snapshotEnergyRegisterWhOverride: number | undefined
+  }
+): void => {
+  const {
+    buildVersionedSampledValue,
+    connectorId,
+    connectorStatus,
+    context,
+    energyMeasurand,
+    evseId,
+    intervalEnergyValue,
+    measurandsKey,
+    meterValue,
+    snapshot,
+    snapshotEnergyRegisterWhOverride,
+  } = options
+  const unitDivider =
+    energyMeasurand.template.unit === MeterValueUnit.KILO_WATT_HOUR
+      ? Constants.UNIT_DIVIDER_KILO
+      : 1
+  if (energyMeasurand.template.measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL) {
+    const intervalTemplates = resolveEnergyIntervalTemplates(
+      chargingStation,
+      connectorId,
+      evseId,
+      context
+    )
+    pushEnergyIntervalSamples(chargingStation, {
+      buildVersionedSampledValue,
+      connectorId,
+      context,
+      energyWh: intervalEnergyValue,
+      evseId,
+      meterValue,
+      snapshot,
+      templates: isNotEmptyArray(intervalTemplates)
+        ? intervalTemplates
+        : [energyMeasurand.template],
+    })
+  } else {
+    const registerEnergyWh = Math.max(
+      0,
+      snapshotEnergyRegisterWhOverride ??
+        (snapshot
+          ? (connectorStatus?.energyActiveImportRegisterValue ?? 0)
+          : chargingStation.getEnergyActiveImportRegisterByConnectorId(connectorId, false, evseId))
+    )
+    const energySampledValue = buildVersionedSampledValue(
+      energyMeasurand.template,
+      roundTo(
+        projectSnapshotDcOutputValue(
+          chargingStation,
+          connectorId,
+          evseId,
+          energyMeasurand.template.location,
+          MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER,
+          registerEnergyWh,
+          false
+        ) / unitDivider,
+        2
+      ),
+      context
+    )
+    meterValue.sampledValue.push(energySampledValue)
+    if (
+      resolveEnabledMeasurands(chargingStation, measurandsKey)?.has(
+        MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL
+      ) === true
+    ) {
+      const intervalEnergyTemplates = resolveEnergyIntervalTemplates(
+        chargingStation,
+        connectorId,
+        evseId,
+        context
+      )
+      pushEnergyIntervalSamples(chargingStation, {
+        buildVersionedSampledValue,
+        connectorId,
+        context,
+        energyWh: intervalEnergyValue,
+        evseId,
+        meterValue,
+        snapshot,
+        templates: intervalEnergyTemplates,
+      })
+    }
+  }
+}
+
+/**
+ * Validates the emitted interval energy against the connector power envelope.
+ * @param chargingStation - Target charging station.
+ * @param options - Validation inputs.
+ * @param options.connectorId - Connector identifier.
+ * @param options.debug - Enable debug logging for measurand validation.
+ * @param options.energyInterval - Energy interval used for validation.
+ * @param options.energyMeasurand - Built energy measurand data.
+ * @param options.energyNominalInterval - Physical energy integration interval in milliseconds.
+ * @param options.evseId - Resolved EVSE identifier.
+ * @param options.interval - Meter value sampling interval in milliseconds.
+ * @param options.intervalEnergyValue - Interval energy in Wh being validated.
+ * @param options.pendingIntervalEnergy - Pending interval energy in Wh, captured before the register commit.
+ */
+const validateEnergySampledValue = (
+  chargingStation: ChargingStation,
+  options: {
+    connectorId: number
+    debug: boolean
+    energyInterval: number
+    energyMeasurand: SingleValueMeasurandData
+    energyNominalInterval: number | undefined
+    evseId: number | undefined
+    interval: number
+    intervalEnergyValue: number
+    pendingIntervalEnergy: number
+  }
+): void => {
+  const {
+    connectorId,
+    debug,
+    energyInterval,
+    energyMeasurand,
+    energyNominalInterval,
+    evseId,
+    interval,
+    intervalEnergyValue,
+    pendingIntervalEnergy,
+  } = options
+  const connectorMaximumAvailablePower = chargingStation.getConnectorMaximumAvailablePower(
+    connectorId,
+    evseId
+  )
+  const validationInterval =
+    pendingIntervalEnergy > 0 ? (energyNominalInterval ?? interval) : energyInterval
+  const validationTimeScale =
+    energyNominalInterval != null && energyNominalInterval > 0
+      ? validationInterval / energyNominalInterval
+      : 1
+  const unitDivider =
+    energyMeasurand.template.unit === MeterValueUnit.KILO_WATT_HOUR
+      ? Constants.UNIT_DIVIDER_KILO
+      : 1
+  const connectorMaximumEnergyRounded = roundTo(
+    (connectorMaximumAvailablePower * validationInterval) / Constants.MS_PER_HOUR,
+    2
+  )
+  const connectorMinimumEnergyRounded = roundTo(
+    (energyMeasurand.template.minimumValue ?? 0) * unitDivider * validationTimeScale,
+    2
+  )
+  validateMeasurandValue(chargingStation, {
+    connectorId,
+    debug,
+    interval: energyInterval,
+    maxValue: connectorMaximumEnergyRounded,
+    measurand:
+      energyMeasurand.template.measurand ?? MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER,
+    minValue: connectorMinimumEnergyRounded,
+    value: intervalEnergyValue,
+  })
+}
+
+/**
+ * Records the transaction interval emission when an interval sample was emitted.
+ * @param chargingStation - Target charging station.
+ * @param connectorStatus - Connector status to record on, if any.
+ * @param meterValue - MeterValue carrying the emitted interval sample.
+ * @param meterValue.sampledValue - SampledValues carrying the emitted interval sample.
+ * @param meterValue.timestamp - Sample timestamp.
+ * @param intervalBaselineKey - Interval baseline key for energy accounting.
+ * @param emittedIntervalEnergyWh - Emitted interval energy in Wh, if any.
+ * @param evseId - Resolved EVSE identifier.
+ */
+const recordIntervalEmission = (
+  chargingStation: ChargingStation,
+  connectorStatus: ConnectorStatus | undefined,
+  meterValue: { sampledValue: SampledValue[]; timestamp: Date },
+  intervalBaselineKey: string,
+  emittedIntervalEnergyWh: number | undefined,
+  evseId: number | undefined
+): void => {
+  if (
+    connectorStatus == null ||
+    emittedIntervalEnergyWh == null ||
+    !meterValue.sampledValue.some(
+      sample => sample.measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL
+    )
+  ) {
+    return
+  }
+  recordTransactionIntervalEmission(
+    connectorStatus,
+    meterValue,
+    intervalBaselineKey,
+    emittedIntervalEnergyWh,
+    chargingStation.getNumberOfPhases(),
+    resolveInletToOutputEfficiency(
+      chargingStation.stationInfo?.currentOutType,
+      chargingStation.stationInfo?.conversionEfficiency,
+      evseId
+    )
+  )
+}
+
+/**
+ * Orchestrates the energy measurand for a built sample: transaction-energy
+ * value, register-state commit, interval-energy resolution, sampled-value
+ * emission and range validation. Returns the emitted interval energy and the
+ * updated snapshot register override consumed by the caller.
+ * @param chargingStation - Target charging station.
+ * @param context - Shared append context (see {@link MeterValueAppendContext}).
+ * @param options - Energy processing inputs.
+ * @param options.commitState - Whether this build commits meter state.
+ * @param options.energyInterval - Energy interval for this sample.
+ * @param options.energyMeasurand - Built energy measurand data.
+ * @param options.energyNominalInterval - Physical energy integration interval in milliseconds.
+ * @param options.identity - Resolved meter-value identity.
+ * @param options.interval - Meter value sampling interval in milliseconds.
+ * @param options.intervalBaselineKey - Interval baseline key for energy accounting.
+ * @param options.previousEnergyUpdate - Last transaction-energy update timestamp.
+ * @param options.snapshotEnergyRegisterWhOverride - Current snapshot register override.
+ * @param options.timestamp - This sample's timestamp.
+ * @param options.transactionBegin - Whether this is the transaction-begin reading.
+ * @param options.transactionEnergyInterval - Transaction-energy accumulation window.
+ * @returns The emitted interval energy and updated snapshot register override.
+ */
+const processEnergyMeasurand = (
+  chargingStation: ChargingStation,
+  context: MeterValueAppendContext,
+  options: {
+    commitState: boolean
+    energyInterval: number
+    energyMeasurand: SingleValueMeasurandData
+    energyNominalInterval: number | undefined
+    identity: ResolvedMeterValueIdentity
+    interval: number
+    intervalBaselineKey: string
+    previousEnergyUpdate: Date | undefined
+    snapshotEnergyRegisterWhOverride: number | undefined
+    timestamp: Date
+    transactionBegin: boolean
+    transactionEnergyInterval: number
+  }
+): {
+  emittedIntervalEnergyWh: number | undefined
+  snapshotEnergyRegisterWhOverride: number | undefined
+} => {
+  const {
+    commitState,
+    energyInterval,
+    energyMeasurand,
+    energyNominalInterval,
+    identity,
+    interval,
+    intervalBaselineKey,
+    previousEnergyUpdate,
+    snapshotEnergyRegisterWhOverride,
+    timestamp,
+    transactionBegin,
+    transactionEnergyInterval,
+  } = options
+  const transactionEnergyValue =
+    identity.energyElapsedInterval != null && energyInterval > 0
+      ? roundTo(energyMeasurand.value * Math.min(1, transactionEnergyInterval / energyInterval), 2)
+      : energyMeasurand.value
+  // Pending interval energy must be captured before the register commit below:
+  // the validation bound keys off the pre-commit pending energy.
+  const transactionEnergyBeforeBuild =
+    context.connectorStatus?.transactionEnergyActiveImportRegisterValue ?? 0
+  const intervalBaseline =
+    context.connectorStatus?.transactionEnergyActiveImportIntervalBaselines?.[
+      intervalBaselineKey
+    ] ?? 0
+  const carriedIntervalEnergy =
+    context.connectorStatus?.transactionEnergyActiveImportIntervalCarry?.[intervalBaselineKey] ?? 0
+  const pendingIntervalEnergy =
+    Math.max(0, transactionEnergyBeforeBuild - intervalBaseline) + carriedIntervalEnergy
+  // Aligned snapshots may own accumulation when periodic TxUpdated samples
+  // do not include the cumulative energy register.
+  const updatedSnapshotEnergyRegisterWhOverride = updateEnergyRegisterState(chargingStation, {
+    advanceEnergy: identity.advanceEnergy === true,
+    advanceEnergyDisabled: identity.advanceEnergy === false,
+    commitState,
+    connectorStatus: context.connectorStatus,
+    energyValue: energyMeasurand.value,
+    evseId: context.evseId,
+    previousEnergyUpdate,
+    snapshot: context.snapshot,
+    snapshotEnergyRegisterWhOverride,
+    timestamp,
+    transactionBegin,
+    transactionEnergyValue,
+    transactionId: identity.transactionId,
+  })
+  const intervalEnergyValue = resolveIntervalEnergyValue({
+    connectorStatus: context.connectorStatus,
+    energyIntervalWhOverride: identity.energyIntervalWhOverride,
+    intervalBaselineKey,
+    transactionEnergyValue,
+    transactionId: identity.transactionId,
+  })
+  appendEnergySampledValues(chargingStation, {
+    buildVersionedSampledValue: context.buildVersionedSampledValue,
+    connectorId: context.connectorId,
+    connectorStatus: context.connectorStatus,
+    context: context.context,
+    energyMeasurand,
+    evseId: context.evseId,
+    intervalEnergyValue,
+    measurandsKey: context.measurandsKey,
+    meterValue: context.meterValue,
+    snapshot: context.snapshot,
+    snapshotEnergyRegisterWhOverride: updatedSnapshotEnergyRegisterWhOverride,
+  })
+  const emittedIntervalEnergyWh =
+    commitState && identity.transactionId != null && identity.deferEnergyInterval !== true
+      ? intervalEnergyValue
+      : undefined
+  validateEnergySampledValue(chargingStation, {
+    connectorId: context.connectorId,
+    debug: context.debug,
+    energyInterval,
+    energyMeasurand,
+    energyNominalInterval,
+    evseId: context.evseId,
+    interval,
+    intervalEnergyValue,
+    pendingIntervalEnergy,
+  })
+  return {
+    emittedIntervalEnergyWh,
+    snapshotEnergyRegisterWhOverride: updatedSnapshotEnergyRegisterWhOverride,
+  }
+}
+
 const buildIdentifiedMeterValue = (
   chargingStation: ChargingStation,
   identity: ResolvedMeterValueIdentity,
@@ -2318,32 +3484,17 @@ const buildIdentifiedMeterValue = (
     OCPP20OptionalVariableName.RegisterValuesWithoutPhases
   )
   if (snapshot && identity.sampledValueBaseline != null) {
-    const timestamp = identity.timestamp ?? new Date()
-    if (signingConfig != null) signingConfig.timestamp = timestamp
-    const sampledValue = expandClockAlignedSnapshotSamples(chargingStation, {
+    return buildClockAlignedBaselineMeterValue(chargingStation, {
       baseline: identity.sampledValueBaseline,
-      buildVersionedSampledValue: buildSignedVersionedSampledValue,
+      buildSignedVersionedSampledValue,
       connectorId,
       context,
-      energyRegisterWhOverride: identity.energyRegisterWhOverride,
       evseId,
-      idle: identity.idle ?? true,
+      identity,
       measurandsKey,
-      preferBaseline: true,
       registerValuesWithoutPhases,
-      sampledValueTemplates: identity.sampledValueTemplates,
-      transactional: identity.transactionId != null,
+      signingConfig,
     })
-    if (isOCPP20x(chargingStation.stationInfo?.ocppVersion)) {
-      if (!sampledValue.every(isOCPP20SampledValue)) {
-        throw new BaseError('Clock-aligned snapshot contains OCPP 1.6 SampledValues for OCPP 2.0.x')
-      }
-      return { sampledValue, timestamp }
-    }
-    if (!sampledValue.every(isOCPP16SampledValue)) {
-      throw new BaseError('Clock-aligned snapshot contains OCPP 2.0.x SampledValues for OCPP 1.6')
-    }
-    return { sampledValue, timestamp }
   }
   const connectorStatus = chargingStation.getConnectorStatus(connectorId, evseId)
   const transactionBegin = context === MeterValueContext.TRANSACTION_BEGIN
@@ -2351,91 +3502,24 @@ const buildIdentifiedMeterValue = (
     ? (measurandsKey ?? 'default')
     : 'default'
   if (isCoherentModeActive(coherentSession)) {
-    const timestamp = identity.timestamp ?? new Date()
-    if (signingConfig != null) signingConfig.timestamp = timestamp
-    const enabledMeasurands = resolveEnabledMeasurands(chargingStation, measurandsKey)
-    const advanceEnergy =
-      identity.snapshot === true
-        ? identity.advanceEnergy === true
-        : identity.advanceEnergy !== false
-    const coherentMeterValue = commitState
-      ? buildCoherentMeterValue(
-        chargingStation,
-        coherentSession,
-        buildSignedVersionedSampledValue,
-        {
-          intervalMs: interval,
-          nowMs: identity.timestamp?.getTime() ?? Date.now(),
-          rootSeed: resolveRootSeed(chargingStation.stationInfo),
-        },
-        {
-          commitEnergyRegisters: advanceEnergy,
-          connectorStatusOverride: connectorStatus,
-          context,
-          deferEnergyInterval: identity.deferEnergyInterval === true,
-          enabledMeasurands,
-          evseIdOverride: evseId,
-          explicitEnergyRegisterWhOverride: identity.energyRegisterWhOverride,
-          intervalBaselineKey,
-          registerValuesWithoutPhases,
-          timestamp,
-          useTransactionEnergyRegister:
-              identity.transactionId != null &&
-              chargingStation.stationInfo?.meteringPerTransaction === true,
-        }
-      )
-      : buildCoherentMeterValueSnapshot(
-        chargingStation,
-        coherentSession,
-        buildSignedVersionedSampledValue,
-        {
-          connectorStatusOverride: connectorStatus,
-          context,
-          enabledMeasurands,
-          energyRegisterWhOverride: identity.energyRegisterWhOverride,
-          evseIdOverride: evseId,
-          intervalBaselineKey,
-          registerValuesWithoutPhases,
-          timestamp,
-        }
-      )
-    if (commitState && transactionBegin && connectorStatus != null) {
-      connectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt =
-        coherentMeterValue.timestamp
-    }
-    if (snapshot) {
-      const version = chargingStation.stationInfo?.ocppVersion
-      const controlledSampledValues = applyClockAlignedVoltageControls(
-        chargingStation,
-        coherentMeterValue.sampledValue,
-        buildSignedVersionedSampledValue,
-        context
-      )
-      const controlledMeterValue = {
-        ...coherentMeterValue,
-        sampledValue: controlledSampledValues,
-      } as MeterValue
-      if (version === OCPPVersion.VERSION_16) {
-        assertMeterValueBuilderResult(controlledMeterValue, OCPPVersion.VERSION_16)
-      } else {
-        assertMeterValueBuilderResult(controlledMeterValue, OCPPVersion.VERSION_201)
-      }
-      coherentMeterValue.sampledValue = controlledMeterValue.sampledValue
-    }
-    // Only transactional builds may flip the one-time public-key flag. A
-    // coherent session always carries a transactionId, but guard explicitly to
-    // stay symmetric with the random/fixed path below and robust to any future
-    // coherent-session model change.
-    if (
-      !snapshot &&
-      !suppressSigning &&
-      identity.transactionId != null &&
-      signingState.publicKeyIncluded &&
-      connectorStatus != null
-    ) {
-      connectorStatus.publicKeySentInTransaction = true
-    }
-    return coherentMeterValue
+    return buildCoherentModeMeterValue(chargingStation, {
+      buildSignedVersionedSampledValue,
+      commitState,
+      connectorStatus,
+      context,
+      evseId,
+      identity,
+      interval,
+      intervalBaselineKey,
+      measurandsKey,
+      registerValuesWithoutPhases,
+      session: coherentSession,
+      signingConfig,
+      signingState,
+      snapshot,
+      suppressSigning,
+      transactionBegin,
+    })
   }
   const buildVersionedSampledValue = snapshot
     ? buildUnsignedVersionedSampledValue
@@ -2445,261 +3529,38 @@ const buildIdentifiedMeterValue = (
   if (signingConfig != null) {
     signingConfig.timestamp = meterValue.timestamp
   }
+  const appendContext: MeterValueAppendContext = {
+    buildVersionedSampledValue,
+    connectorId,
+    connectorStatus,
+    context,
+    debug,
+    evseId,
+    measurandsKey,
+    meterValue,
+    snapshot,
+  }
   // SoC only has transaction semantics in the simulator. An idle connector
   // has no EV state to report.
-  if (identity.transactionId != null) {
-    const socMeasurand = buildSocMeasurandValue(
-      chargingStation,
-      connectorId,
-      evseId,
-      measurandsKey,
-      snapshot
-    )
-    if (socMeasurand != null) {
-      const socSampledValue = buildVersionedSampledValue(
-        socMeasurand.template,
-        socMeasurand.value,
-        context
-      )
-      meterValue.sampledValue.push(socSampledValue)
-      validateMeasurandValue(chargingStation, {
-        connectorId,
-        debug,
-        maxValue: Constants.SOC_MAXIMUM_PERCENT,
-        measurand: socSampledValue.measurand,
-        minValue: socMeasurand.template.minimumValue ?? 0,
-        value: convertToInt(socSampledValue.value),
-      })
-    }
-  }
-  // Voltage measurand
-  const voltageMeasurand = buildVoltageMeasurandValue(
-    chargingStation,
-    connectorId,
-    evseId,
-    measurandsKey,
-    snapshot
-  )
-  if (voltageMeasurand != null) {
-    addMainVoltageToMeterValue(
-      chargingStation,
-      meterValue,
-      voltageMeasurand,
-      buildVersionedSampledValue,
-      context
-    )
-    for (
-      let phase = 1;
-      chargingStation.getNumberOfPhases() === 3 && phase <= chargingStation.getNumberOfPhases();
-      phase++
-    ) {
-      addPhaseVoltageToMeterValue(chargingStation, {
-        buildVersionedSampledValue,
-        connectorId,
-        connectorLocalFallback: snapshot,
-        context,
-        evseId,
-        mainVoltageData: voltageMeasurand,
-        measurandsKey,
-        meterValue,
-        nominalVoltage: chargingStation.getVoltageOut(),
-        noTemplateFallback: voltageMeasurand.value,
-        phaseLabel: LINE_TO_NEUTRAL_PHASES[phase - 1],
-      })
-      if (chargingStation.stationInfo?.phaseLineToLineVoltageMeterValues === true) {
-        const lineToLineLabel = LINE_TO_LINE_PHASES[phase - 1]
-        // `V_LL = sqrt(3) * V_LN` in a balanced 3-phase Y system; the
-        // sqrt(3) factor comes from the 30-degree phase separation, not
-        // from the phase count itself. Emitting L-L values makes physical
-        // sense only for `numberOfPhases === 3`; single-phase has no L-L
-        // pair, and `numberOfPhases === 2` is unsupported by contract.
-        const lineToLineNominalVoltage = roundTo(Math.sqrt(3) * chargingStation.getVoltageOut(), 2)
-        addPhaseVoltageToMeterValue(chargingStation, {
-          buildVersionedSampledValue,
-          connectorId,
-          connectorLocalFallback: snapshot,
-          context,
-          evseId,
-          mainVoltageData: voltageMeasurand,
-          measurandsKey,
-          meterValue,
-          nominalVoltage: lineToLineNominalVoltage,
-          noTemplateFallback: undefined,
-          phaseLabel: lineToLineLabel,
-        })
-      }
-    }
-  }
-  // Power.Active.Import measurand
+  appendSocSampledValue(chargingStation, appendContext, identity.transactionId)
+  appendVoltageMeasurandValues(chargingStation, appendContext)
   const idle = identity.transactionId == null
-  const powerMeasurand = buildPowerMeasurandValue(
-    chargingStation,
-    connectorId,
-    evseId,
-    measurandsKey,
-    idle,
-    snapshot
-  )
-  if (powerMeasurand?.values.allPhases != null) {
-    const unitDivider =
-      powerMeasurand.template.unit === MeterValueUnit.KILO_WATT ? Constants.UNIT_DIVIDER_KILO : 1
-    const connectorMaximumAvailablePower = chargingStation.getConnectorMaximumAvailablePower(
-      connectorId,
-      evseId
-    )
-    const connectorMaximumPower = Math.round(connectorMaximumAvailablePower)
-    const connectorMinimumPower = idle ? 0 : Math.round(powerMeasurand.template.minimumValue ?? 0)
-
-    meterValue.sampledValue.push(
-      buildVersionedSampledValue(powerMeasurand.template, powerMeasurand.values.allPhases, context)
-    )
-    const sampledValuesIndex = meterValue.sampledValue.length - 1
-    validateMeasurandValue(chargingStation, {
-      connectorId,
-      connectorStatus,
-      debug,
-      maxValue: connectorMaximumPower / unitDivider,
-      measurand: meterValue.sampledValue[sampledValuesIndex].measurand,
-      minValue: connectorMinimumPower / unitDivider,
-      value: convertToFloat(meterValue.sampledValue[sampledValuesIndex].value),
-    })
-    if (chargingStation.getNumberOfPhases() === 3) {
-      const connectorMaximumPowerPerPhase = Math.round(
-        connectorMaximumAvailablePower / chargingStation.getNumberOfPhases()
-      )
-      const connectorMinimumPowerPerPhase = Math.round(
-        connectorMinimumPower / chargingStation.getNumberOfPhases()
-      )
-      for (let phase = 1; phase <= chargingStation.getNumberOfPhases(); phase++) {
-        const phaseTemplate =
-          powerMeasurand.perPhaseTemplates[
-            `L${phase.toString()}` as keyof MeasurandPerPhaseSampledValueTemplates
-          ]
-        if (phaseTemplate != null) {
-          const phaseValue = LINE_TO_NEUTRAL_PHASES[phase - 1]
-          const phasePowerValue =
-            powerMeasurand.values[`L${phase.toString()}` as keyof MeasurandValues]
-          meterValue.sampledValue.push(
-            buildVersionedSampledValue(phaseTemplate, phasePowerValue, context, phaseValue)
-          )
-          const sampledValuesPerPhaseIndex = meterValue.sampledValue.length - 1
-          validateMeasurandValue(chargingStation, {
-            connectorId,
-            connectorStatus,
-            debug,
-            maxValue: connectorMaximumPowerPerPhase / unitDivider,
-            measurand: meterValue.sampledValue[sampledValuesPerPhaseIndex].measurand,
-            minValue: connectorMinimumPowerPerPhase / unitDivider,
-            value: convertToFloat(meterValue.sampledValue[sampledValuesPerPhaseIndex].value),
-          })
-        }
-      }
-    }
-  }
-  // Current.Import measurand
-  const currentMeasurand = buildCurrentMeasurandValue(
-    chargingStation,
-    connectorId,
-    evseId,
-    measurandsKey,
-    idle,
-    snapshot
-  )
-  if (currentMeasurand?.values.allPhases != null) {
-    const connectorMaximumAvailablePower = chargingStation.getConnectorMaximumAvailablePower(
-      connectorId,
-      evseId
-    )
-    const connectorMaximumAmperage =
-      chargingStation.stationInfo?.currentOutType === CurrentType.AC
-        ? ACElectricUtils.amperagePerPhaseFromPower(
-          chargingStation.getNumberOfPhases(),
-          connectorMaximumAvailablePower,
-          chargingStation.getVoltageOut()
-        )
-        : DCElectricUtils.amperage(connectorMaximumAvailablePower, chargingStation.getVoltageOut())
-    const connectorMinimumAmperage = idle ? 0 : (currentMeasurand.template.minimumValue ?? 0)
-
-    meterValue.sampledValue.push(
-      buildVersionedSampledValue(
-        currentMeasurand.template,
-        currentMeasurand.values.allPhases,
-        context
-      )
-    )
-    const sampledValuesIndex = meterValue.sampledValue.length - 1
-    validateMeasurandValue(chargingStation, {
-      connectorId,
-      connectorStatus,
-      debug,
-      maxValue: connectorMaximumAmperage,
-      measurand: meterValue.sampledValue[sampledValuesIndex].measurand,
-      minValue: connectorMinimumAmperage,
-      value: convertToFloat(meterValue.sampledValue[sampledValuesIndex].value),
-    })
-    for (
-      let phase = 1;
-      chargingStation.getNumberOfPhases() === 3 && phase <= chargingStation.getNumberOfPhases();
-      phase++
-    ) {
-      const phaseValue = LINE_PHASES[phase - 1]
-      meterValue.sampledValue.push(
-        buildVersionedSampledValue(
-          currentMeasurand.perPhaseTemplates[
-            phaseValue as keyof MeasurandPerPhaseSampledValueTemplates
-          ] ?? currentMeasurand.template,
-          currentMeasurand.values[phaseValue as keyof MeasurandPerPhaseSampledValueTemplates],
-          context,
-          phaseValue
-        )
-      )
-      const sampledValuesPerPhaseIndex = meterValue.sampledValue.length - 1
-      validateMeasurandValue(chargingStation, {
-        connectorId,
-        connectorStatus,
-        debug,
-        maxValue: connectorMaximumAmperage,
-        measurand: meterValue.sampledValue[sampledValuesPerPhaseIndex].measurand,
-        minValue: connectorMinimumAmperage,
-        phase: meterValue.sampledValue[sampledValuesPerPhaseIndex].phase,
-        value: convertToFloat(meterValue.sampledValue[sampledValuesPerPhaseIndex].value),
-      })
-    }
-  }
+  appendPowerMeasurandValues(chargingStation, appendContext, idle)
+  appendCurrentMeasurandValues(chargingStation, appendContext, idle)
   // Energy.Active.Import.Register measurand (default)
-  const advanceEnergy = identity.advanceEnergy === true
-  const ownsEnergy =
-    commitState &&
-    !transactionBegin &&
-    identity.transactionId != null &&
-    identity.advanceEnergy !== false &&
-    (!snapshot || advanceEnergy)
-  let snapshotEnergyRegisterWhOverride = identity.energyRegisterWhOverride
   const previousEnergyUpdate =
     connectorStatus?.transactionEnergyActiveImportRegisterLastUpdatedAt ??
     connectorStatus?.transactionStart
-  let transactionEnergyInterval: number
-  if (transactionBegin) {
-    transactionEnergyInterval = 0
-  } else if (identity.transactionId != null && previousEnergyUpdate != null) {
-    transactionEnergyInterval = Math.max(
-      0,
-      meterValue.timestamp.getTime() - previousEnergyUpdate.getTime()
-    )
-  } else {
-    transactionEnergyInterval = interval
-  }
-  const energyInterval =
-    !transactionBegin && identity.energyElapsedInterval != null
-      ? Math.max(0, identity.energyElapsedInterval)
-      : transactionEnergyInterval
-  const energyNominalInterval =
-    identity.energyNominalInterval ??
-    (isOCPP20x(chargingStation.stationInfo?.ocppVersion) && interval > 0 ? interval : undefined)
-  const energyValueTimeScale =
-    energyNominalInterval != null && energyNominalInterval > 0
-      ? energyInterval / energyNominalInterval
-      : 1
+  const { energyInterval, energyNominalInterval, energyValueTimeScale, transactionEnergyInterval } =
+    resolveEnergyBuildIntervals(chargingStation, {
+      energyElapsedInterval: identity.energyElapsedInterval,
+      energyNominalInterval: identity.energyNominalInterval,
+      interval,
+      previousEnergyUpdate,
+      timestamp: meterValue.timestamp,
+      transactionBegin,
+      transactionId: identity.transactionId,
+    })
   const energyMeasurand = buildEnergyMeasurandValue(chargingStation, {
     allowPhaseFallback: true,
     connectorId,
@@ -2710,175 +3571,25 @@ const buildIdentifiedMeterValue = (
     snapshotOnly: transactionBegin || (snapshot && identity.advanceEnergy == null),
     timeScale: energyValueTimeScale,
   })
+  let snapshotEnergyRegisterWhOverride = identity.energyRegisterWhOverride
   let emittedIntervalEnergyWh: number | undefined
   if (energyMeasurand != null) {
-    const transactionEnergyBeforeBuild =
-      connectorStatus?.transactionEnergyActiveImportRegisterValue ?? 0
-    const intervalBaseline =
-      connectorStatus?.transactionEnergyActiveImportIntervalBaselines?.[intervalBaselineKey] ?? 0
-    const carriedIntervalEnergy =
-      connectorStatus?.transactionEnergyActiveImportIntervalCarry?.[intervalBaselineKey] ?? 0
-    const pendingIntervalEnergy =
-      Math.max(0, transactionEnergyBeforeBuild - intervalBaseline) + carriedIntervalEnergy
-    const deferEnergyInterval = identity.deferEnergyInterval === true
-    const transactionEnergyValue =
-      identity.energyElapsedInterval != null && energyInterval > 0
-        ? roundTo(
-          energyMeasurand.value * Math.min(1, transactionEnergyInterval / energyInterval),
-          2
-        )
-        : energyMeasurand.value
-    // Aligned snapshots may own accumulation when periodic TxUpdated samples
-    // do not include the cumulative energy register.
-    if (ownsEnergy) {
-      updateConnectorEnergyValues(
-        chargingStation,
-        connectorStatus,
-        energyMeasurand.value,
-        evseId,
-        transactionEnergyValue,
-        meterValue.timestamp
-      )
-      if (
-        connectorStatus != null &&
-        (previousEnergyUpdate == null || meterValue.timestamp > previousEnergyUpdate)
-      ) {
-        connectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt = meterValue.timestamp
-      }
-    } else if (
-      commitState &&
-      identity.advanceEnergy === false &&
-      connectorStatus?.transactionEnergyActiveImportRegisterLastUpdatedAt?.getTime() !==
-        meterValue.timestamp.getTime() &&
-      !transactionBegin &&
-      identity.transactionId != null &&
-      connectorStatus != null
-    ) {
-      connectorStatus.transactionEnergyActiveImportRegisterValue =
-        Math.max(0, connectorStatus.transactionEnergyActiveImportRegisterValue ?? 0) +
-        energyMeasurand.value
-      if (previousEnergyUpdate == null || meterValue.timestamp > previousEnergyUpdate) {
-        connectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt = meterValue.timestamp
-      }
-    }
-    if (ownsEnergy && snapshotEnergyRegisterWhOverride != null) {
-      snapshotEnergyRegisterWhOverride += energyMeasurand.value
-    }
-    const intervalEnergyValue =
-      identity.energyIntervalWhOverride ??
-      (connectorStatus != null && identity.transactionId != null
-        ? Math.max(
-          0,
-          (connectorStatus.transactionEnergyActiveImportRegisterValue ?? 0) - intervalBaseline
-        ) + carriedIntervalEnergy
-        : transactionEnergyValue)
-    const unitDivider =
-      energyMeasurand.template.unit === MeterValueUnit.KILO_WATT_HOUR
-        ? Constants.UNIT_DIVIDER_KILO
-        : 1
-    if (energyMeasurand.template.measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL) {
-      const intervalTemplates = resolveEnergyIntervalTemplates(
-        chargingStation,
-        connectorId,
-        evseId,
-        context
-      )
-      const intervalSampledValues = buildEnergyIntervalSampledValues(chargingStation, {
-        buildVersionedSampledValue,
-        connectorId,
-        context,
-        energyWh: intervalEnergyValue,
-        evseId,
-        projectDcForLocation: !snapshot,
-        templates: isNotEmptyArray(intervalTemplates)
-          ? intervalTemplates
-          : [energyMeasurand.template],
-      })
-      meterValue.sampledValue.push(...intervalSampledValues)
-    } else {
-      const registerEnergyWh = Math.max(
-        0,
-        snapshotEnergyRegisterWhOverride ??
-          (snapshot
-            ? (connectorStatus?.energyActiveImportRegisterValue ?? 0)
-            : chargingStation.getEnergyActiveImportRegisterByConnectorId(
-              connectorId,
-              false,
-              evseId
-            ))
-      )
-      const energySampledValue = buildVersionedSampledValue(
-        energyMeasurand.template,
-        roundTo(
-          projectSnapshotDcOutputValue(
-            chargingStation,
-            connectorId,
-            evseId,
-            energyMeasurand.template.location,
-            MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER,
-            registerEnergyWh,
-            false
-          ) / unitDivider,
-          2
-        ),
-        context
-      )
-      meterValue.sampledValue.push(energySampledValue)
-      if (
-        resolveEnabledMeasurands(chargingStation, measurandsKey)?.has(
-          MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL
-        ) === true
-      ) {
-        const intervalEnergyTemplates = resolveEnergyIntervalTemplates(
-          chargingStation,
-          connectorId,
-          evseId,
-          context
-        )
-        meterValue.sampledValue.push(
-          ...buildEnergyIntervalSampledValues(chargingStation, {
-            buildVersionedSampledValue,
-            connectorId,
-            context,
-            energyWh: intervalEnergyValue,
-            evseId,
-            projectDcForLocation: !snapshot,
-            templates: intervalEnergyTemplates,
-          })
-        )
-      }
-    }
-    if (commitState && identity.transactionId != null && !deferEnergyInterval) {
-      emittedIntervalEnergyWh = intervalEnergyValue
-    }
-    const connectorMaximumAvailablePower = chargingStation.getConnectorMaximumAvailablePower(
-      connectorId,
-      evseId
-    )
-    const validationInterval =
-      pendingIntervalEnergy > 0 ? (energyNominalInterval ?? interval) : energyInterval
-    const validationTimeScale =
-      energyNominalInterval != null && energyNominalInterval > 0
-        ? validationInterval / energyNominalInterval
-        : 1
-    const connectorMaximumEnergyRounded = roundTo(
-      (connectorMaximumAvailablePower * validationInterval) / Constants.MS_PER_HOUR,
-      2
-    )
-    const connectorMinimumEnergyRounded = roundTo(
-      (energyMeasurand.template.minimumValue ?? 0) * unitDivider * validationTimeScale,
-      2
-    )
-    validateMeasurandValue(chargingStation, {
-      connectorId,
-      debug,
-      interval: energyInterval,
-      maxValue: connectorMaximumEnergyRounded,
-      measurand:
-        energyMeasurand.template.measurand ?? MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER,
-      minValue: connectorMinimumEnergyRounded,
-      value: intervalEnergyValue,
+    const energyResult = processEnergyMeasurand(chargingStation, appendContext, {
+      commitState,
+      energyInterval,
+      energyMeasurand,
+      energyNominalInterval,
+      identity,
+      interval,
+      intervalBaselineKey,
+      previousEnergyUpdate,
+      snapshotEnergyRegisterWhOverride,
+      timestamp: meterValue.timestamp,
+      transactionBegin,
+      transactionEnergyInterval,
     })
+    emittedIntervalEnergyWh = energyResult.emittedIntervalEnergyWh
+    snapshotEnergyRegisterWhOverride = energyResult.snapshotEnergyRegisterWhOverride
   }
   // Snapshot builds re-project the full configured template identity set
   // (location/unit/context/format families, fixed-value measurands,
@@ -2899,40 +3610,29 @@ const buildIdentifiedMeterValue = (
       transactional: identity.transactionId != null,
     })
   }
-  if (
-    connectorStatus != null &&
-    emittedIntervalEnergyWh != null &&
-    meterValue.sampledValue.some(
-      sample => sample.measurand === MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_INTERVAL
-    )
-  ) {
-    recordTransactionIntervalEmission(
-      connectorStatus,
-      meterValue,
-      intervalBaselineKey,
-      emittedIntervalEnergyWh,
-      chargingStation.getNumberOfPhases(),
-      resolveInletToOutputEfficiency(
-        chargingStation.stationInfo?.currentOutType,
-        chargingStation.stationInfo?.conversionEfficiency,
-        evseId
-      )
-    )
-  }
+  recordIntervalEmission(
+    chargingStation,
+    connectorStatus,
+    meterValue,
+    intervalBaselineKey,
+    emittedIntervalEnergyWh,
+    evseId
+  )
   // Transactional snapshots defer this flag until their request is delivered.
   // Other transactional builds preserve the existing eager-commit behavior.
-  if (
-    !snapshot &&
-    !suppressSigning &&
-    identity.transactionId != null &&
-    signingState.publicKeyIncluded &&
-    connectorStatus != null
-  ) {
-    connectorStatus.publicKeySentInTransaction = true
-  }
-  if (commitState && transactionBegin && connectorStatus != null) {
-    connectorStatus.transactionEnergyActiveImportRegisterLastUpdatedAt = meterValue.timestamp
-  }
+  markPublicKeySentInTransaction(
+    connectorStatus,
+    signingState,
+    snapshot,
+    suppressSigning,
+    identity.transactionId
+  )
+  commitTransactionBeginEnergyTimestamp(
+    connectorStatus,
+    commitState,
+    transactionBegin,
+    meterValue.timestamp
+  )
   return meterValue as MeterValue
 }
 
