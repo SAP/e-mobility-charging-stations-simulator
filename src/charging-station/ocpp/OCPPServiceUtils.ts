@@ -3200,51 +3200,40 @@ const appendEnergySampledValues = (
  * @param chargingStation - Target charging station.
  * @param options - Validation inputs.
  * @param options.connectorId - Connector identifier.
- * @param options.connectorStatus - Connector status read for pending interval energy, if any.
  * @param options.debug - Enable debug logging for measurand validation.
  * @param options.energyInterval - Energy interval used for validation.
  * @param options.energyMeasurand - Built energy measurand data.
  * @param options.energyNominalInterval - Physical energy integration interval in milliseconds.
  * @param options.evseId - Resolved EVSE identifier.
  * @param options.interval - Meter value sampling interval in milliseconds.
- * @param options.intervalBaselineKey - Interval baseline key for energy accounting.
  * @param options.intervalEnergyValue - Interval energy in Wh being validated.
+ * @param options.pendingIntervalEnergy - Pending interval energy in Wh, captured before the register commit.
  */
 const validateEnergySampledValue = (
   chargingStation: ChargingStation,
   options: {
     connectorId: number
-    connectorStatus: ConnectorStatus | undefined
     debug: boolean
     energyInterval: number
     energyMeasurand: SingleValueMeasurandData
     energyNominalInterval: number | undefined
     evseId: number | undefined
     interval: number
-    intervalBaselineKey: string
     intervalEnergyValue: number
+    pendingIntervalEnergy: number
   }
 ): void => {
   const {
     connectorId,
-    connectorStatus,
     debug,
     energyInterval,
     energyMeasurand,
     energyNominalInterval,
     evseId,
     interval,
-    intervalBaselineKey,
     intervalEnergyValue,
+    pendingIntervalEnergy,
   } = options
-  const transactionEnergyBeforeBuild =
-    connectorStatus?.transactionEnergyActiveImportRegisterValue ?? 0
-  const intervalBaseline =
-    connectorStatus?.transactionEnergyActiveImportIntervalBaselines?.[intervalBaselineKey] ?? 0
-  const carriedIntervalEnergy =
-    connectorStatus?.transactionEnergyActiveImportIntervalCarry?.[intervalBaselineKey] ?? 0
-  const pendingIntervalEnergy =
-    Math.max(0, transactionEnergyBeforeBuild - intervalBaseline) + carriedIntervalEnergy
   const connectorMaximumAvailablePower = chargingStation.getConnectorMaximumAvailablePower(
     connectorId,
     evseId
@@ -3382,6 +3371,18 @@ const processEnergyMeasurand = (
     identity.energyElapsedInterval != null && energyInterval > 0
       ? roundTo(energyMeasurand.value * Math.min(1, transactionEnergyInterval / energyInterval), 2)
       : energyMeasurand.value
+  // Pending interval energy must be captured before the register commit below:
+  // the validation bound keys off the pre-commit pending energy.
+  const transactionEnergyBeforeBuild =
+    context.connectorStatus?.transactionEnergyActiveImportRegisterValue ?? 0
+  const intervalBaseline =
+    context.connectorStatus?.transactionEnergyActiveImportIntervalBaselines?.[
+      intervalBaselineKey
+    ] ?? 0
+  const carriedIntervalEnergy =
+    context.connectorStatus?.transactionEnergyActiveImportIntervalCarry?.[intervalBaselineKey] ?? 0
+  const pendingIntervalEnergy =
+    Math.max(0, transactionEnergyBeforeBuild - intervalBaseline) + carriedIntervalEnergy
   // Aligned snapshots may own accumulation when periodic TxUpdated samples
   // do not include the cumulative energy register.
   const updatedSnapshotEnergyRegisterWhOverride = updateEnergyRegisterState(chargingStation, {
@@ -3425,15 +3426,14 @@ const processEnergyMeasurand = (
       : undefined
   validateEnergySampledValue(chargingStation, {
     connectorId: context.connectorId,
-    connectorStatus: context.connectorStatus,
     debug: context.debug,
     energyInterval,
     energyMeasurand,
     energyNominalInterval,
     evseId: context.evseId,
     interval,
-    intervalBaselineKey,
     intervalEnergyValue,
+    pendingIntervalEnergy,
   })
   return {
     emittedIntervalEnergyWh,
