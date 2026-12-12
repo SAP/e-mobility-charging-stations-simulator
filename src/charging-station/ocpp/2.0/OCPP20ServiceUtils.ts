@@ -20,6 +20,7 @@ import {
   removeBoundedTransactionEvent,
   resetConnectorStatus,
   restoreRejectedTransactionEventIntervalCarry,
+  type SessionTransactionId,
   setTransactionEventQueueInFlight,
   setTransactionEventQueueStaged,
   shiftBoundedTransactionEvent,
@@ -168,6 +169,17 @@ interface QueuedTransactionEventDeliveryAttempt {
   publicKeyDeliveryToken: PublicKeyDeliveryToken | undefined
 }
 
+interface QueuedTransactionEventDeliveryContext {
+  readonly chargingStation: ChargingStation
+  readonly connectorStatus: ConnectorStatus
+  readonly eventConnectorId: number
+  readonly eventEvseId: number | undefined
+  readonly lifecycleAbortSignal: AbortSignal | undefined
+  readonly queue: QueuedTransactionEvent[]
+  readonly queuedEvent: QueuedTransactionEvent
+  readonly responseTimeoutMs: number
+}
+
 interface QueuedTransactionEventDrainState {
   queueChanged: boolean
 }
@@ -188,6 +200,24 @@ interface SendTransactionEventContext {
   readonly transactionId: string
   transactionMeterValueDelivery: TransactionMeterValueDelivery | undefined
   readonly triggerReason: OCPP20TriggerReasonEnumType
+}
+
+interface SharedEnergyObservationContext {
+  readonly chargingStation: ChargingStation
+  readonly coherentSession: CoherentSession | undefined
+  readonly connectorId: number
+  readonly connectors: [number, ConnectorStatus][]
+  readonly context: OCPP20ReadingContextEnumType | undefined
+  readonly energyNominalInterval: number | undefined
+  readonly evseId: number | undefined
+  readonly evseStatus: EvseStatus | undefined
+  readonly interval: number
+  readonly measurandsKey: ConfigurationKeyType | undefined
+  readonly meterValueTimestamp: Date
+  readonly observationInterval: number
+  readonly previousSharedEnergyUpdate: Date | undefined
+  readonly sharedEnergyInterval: number
+  readonly usesSharedEvseRegister: boolean
 }
 
 interface StopTransactionOperation {
@@ -817,15 +847,18 @@ const canContributeToSharedObservation = (
     hasOngoingTransaction(connectorStatus))
 
 const resolveSharedEnergyOwnerConnectorId = (
-  chargingStation: ChargingStation,
-  connectors: [number, ConnectorStatus][],
-  connectorId: number,
-  context: OCPP20ReadingContextEnumType | undefined,
-  coherentSession: CoherentSession | undefined,
+  observation: SharedEnergyObservationContext,
   hasCoherentTransaction: boolean,
-  isNewLegacySharedObservation: boolean,
-  usesSharedEvseRegister: boolean
+  isNewLegacySharedObservation: boolean
 ): number | undefined => {
+  const {
+    chargingStation,
+    coherentSession,
+    connectorId,
+    connectors,
+    context,
+    usesSharedEvseRegister,
+  } = observation
   if (!usesSharedEvseRegister) return undefined
   if (hasCoherentTransaction) {
     if (coherentSession != null || context !== OCPP20ReadingContextEnumType.SAMPLE_CLOCK) {
@@ -845,17 +878,21 @@ const resolveSharedEnergyOwnerConnectorId = (
 }
 
 const buildLegacySharedEnergyObservation = (
-  chargingStation: ChargingStation,
-  connectors: [number, ConnectorStatus][],
-  evseId: number | undefined,
-  context: OCPP20ReadingContextEnumType | undefined,
-  meterValueTimestamp: Date,
-  energyNominalInterval: number | undefined,
-  interval: number,
-  measurandsKey: ConfigurationKeyType | undefined,
+  observation: SharedEnergyObservationContext,
   sharedEnergyRegisterWh: number | undefined,
   ownerSession: CoherentSession | undefined
 ): void => {
+  const {
+    chargingStation,
+    connectors,
+    context,
+    energyNominalInterval,
+    evseId,
+    interval,
+    measurandsKey,
+    meterValueTimestamp,
+    observationInterval,
+  } = observation
   if (ownerSession == null) return
   const legacyOwner = connectors.find(([, status]) => {
     return (
@@ -870,7 +907,6 @@ const buildLegacySharedEnergyObservation = (
     0,
     legacyConnectorStatus.transactionEnergyActiveImportRegisterValue ?? 0
   )
-  const observationInterval = energyNominalInterval ?? interval
   const legacyObservationInterval = getTransactionObservationInterval(
     legacyConnectorStatus,
     meterValueTimestamp,
@@ -924,17 +960,20 @@ const buildLegacySharedEnergyObservation = (
 }
 
 const distributeCoherentPendingSharedEnergy = (
-  chargingStation: ChargingStation,
-  connectors: [number, ConnectorStatus][],
-  connectorId: number,
-  evseId: number | undefined,
-  context: OCPP20ReadingContextEnumType | undefined,
-  observationInterval: number,
+  observation: SharedEnergyObservationContext,
   ownerSession: CoherentSession | undefined,
   sharedEnergyOwnerConnectorId: number | undefined,
-  meterValueTimestamp: Date,
   sharedEnergyRegisterWh: number | undefined
 ): number | undefined => {
+  const {
+    chargingStation,
+    connectorId,
+    connectors,
+    context,
+    evseId,
+    meterValueTimestamp,
+    observationInterval,
+  } = observation
   const sampledAtMs = meterValueTimestamp.getTime()
   for (const [otherConnectorId, otherConnectorStatus] of connectors) {
     if (
@@ -983,20 +1022,18 @@ const distributeCoherentPendingSharedEnergy = (
 }
 
 const computeSharedObservationEnergyDelta = (
-  connectors: [number, ConnectorStatus][],
-  usesSharedEvseRegister: boolean,
-  context: OCPP20ReadingContextEnumType | undefined,
-  connectorId: number,
+  observation: SharedEnergyObservationContext,
   sharedEnergyOwnerConnectorId: number | undefined,
   connectorStatus: ConnectorStatus | undefined,
-  meterValueTimestamp: Date,
   sharedRegisterBeforeRequestedBuild: number | undefined
-): number | undefined =>
-  usesSharedEvseRegister &&
-  context !== OCPP20ReadingContextEnumType.TRANSACTION_BEGIN &&
-  connectorId === sharedEnergyOwnerConnectorId &&
-  connectorStatus?.transactionEnergyActiveImportRegisterLastUpdatedAt?.getTime() ===
-    meterValueTimestamp.getTime()
+): number | undefined => {
+  const { connectorId, connectors, context, meterValueTimestamp, usesSharedEvseRegister } =
+    observation
+  return usesSharedEvseRegister &&
+    context !== OCPP20ReadingContextEnumType.TRANSACTION_BEGIN &&
+    connectorId === sharedEnergyOwnerConnectorId &&
+    connectorStatus?.transactionEnergyActiveImportRegisterLastUpdatedAt?.getTime() ===
+      meterValueTimestamp.getTime()
     ? Math.max(
       0,
       connectors.reduce(
@@ -1005,20 +1042,24 @@ const computeSharedObservationEnergyDelta = (
       ) - (sharedRegisterBeforeRequestedBuild ?? 0)
     )
     : undefined
+}
 
 const recordSharedObservationEnergy = (
-  chargingStation: ChargingStation,
-  connectors: [number, ConnectorStatus][],
-  connectorId: number,
-  evseStatus: EvseStatus | undefined,
-  context: OCPP20ReadingContextEnumType | undefined,
-  sharedObservationEnergyWh: number | undefined,
-  sharedEnergyInterval: number,
-  previousSharedEnergyUpdate: Date | undefined,
-  meterValueTimestamp: Date,
-  observationInterval: number,
-  coherentSession: CoherentSession | undefined
+  observation: SharedEnergyObservationContext,
+  sharedObservationEnergyWh: number | undefined
 ): void => {
+  const {
+    chargingStation,
+    coherentSession,
+    connectorId,
+    connectors,
+    context,
+    evseStatus,
+    meterValueTimestamp,
+    observationInterval,
+    previousSharedEnergyUpdate,
+    sharedEnergyInterval,
+  } = observation
   if (sharedObservationEnergyWh == null) return
   if (evseStatus != null && sharedObservationEnergyWh > 0) {
     evseStatus.energyActiveImportRegisterValue =
@@ -2130,15 +2171,28 @@ export class OCPP20ServiceUtils {
       !hasCoherentTransaction &&
       (evseStatus?.energyActiveImportRegisterLastUpdatedAt == null ||
         meterValueTimestamp > evseStatus.energyActiveImportRegisterLastUpdatedAt)
-    const sharedEnergyOwnerConnectorId = resolveSharedEnergyOwnerConnectorId(
+    const observationInterval = energyNominalInterval ?? interval
+    const observation: SharedEnergyObservationContext = {
       chargingStation,
-      connectors,
-      connectorId,
-      context,
       coherentSession,
+      connectorId,
+      connectors,
+      context,
+      energyNominalInterval,
+      evseId,
+      evseStatus,
+      interval,
+      measurandsKey,
+      meterValueTimestamp,
+      observationInterval,
+      previousSharedEnergyUpdate,
+      sharedEnergyInterval,
+      usesSharedEvseRegister,
+    }
+    const sharedEnergyOwnerConnectorId = resolveSharedEnergyOwnerConnectorId(
+      observation,
       hasCoherentTransaction,
-      isNewLegacySharedObservation,
-      usesSharedEvseRegister
+      isNewLegacySharedObservation
     )
     let sharedEnergyRegisterWh = usesSharedEvseRegister
       ? connectors.reduce(
@@ -2146,7 +2200,6 @@ export class OCPP20ServiceUtils {
         0
       )
       : undefined
-    const observationInterval = energyNominalInterval ?? interval
     if (
       usesSharedEvseRegister &&
       connectorId === sharedEnergyOwnerConnectorId &&
@@ -2159,28 +2212,11 @@ export class OCPP20ServiceUtils {
         ownerTransactionId != null
           ? chargingStation.getCoherentSession(ownerTransactionId)
           : undefined
-      buildLegacySharedEnergyObservation(
-        chargingStation,
-        connectors,
-        evseId,
-        context,
-        meterValueTimestamp,
-        energyNominalInterval,
-        interval,
-        measurandsKey,
-        sharedEnergyRegisterWh,
-        ownerSession
-      )
+      buildLegacySharedEnergyObservation(observation, sharedEnergyRegisterWh, ownerSession)
       sharedEnergyRegisterWh = distributeCoherentPendingSharedEnergy(
-        chargingStation,
-        connectors,
-        connectorId,
-        evseId,
-        context,
-        observationInterval,
+        observation,
         ownerSession,
         sharedEnergyOwnerConnectorId,
-        meterValueTimestamp,
         sharedEnergyRegisterWh
       )
     }
@@ -2210,28 +2246,12 @@ export class OCPP20ServiceUtils {
     })
     assertMeterValueBuilderResult(meterValue, OCPPVersion.VERSION_201)
     const sharedObservationEnergyWh = computeSharedObservationEnergyDelta(
-      connectors,
-      usesSharedEvseRegister,
-      context,
-      connectorId,
+      observation,
       sharedEnergyOwnerConnectorId,
       connectorStatus,
-      meterValueTimestamp,
       sharedRegisterBeforeRequestedBuild
     )
-    recordSharedObservationEnergy(
-      chargingStation,
-      connectors,
-      connectorId,
-      evseStatus,
-      context,
-      sharedObservationEnergyWh,
-      sharedEnergyInterval,
-      previousSharedEnergyUpdate,
-      meterValueTimestamp,
-      observationInterval,
-      coherentSession
-    )
+    recordSharedObservationEnergy(observation, sharedObservationEnergyWh)
     return meterValue
   }
 
@@ -4403,7 +4423,7 @@ export class OCPP20ServiceUtils {
     state: ClockAlignedEvseSweepState,
     connectorId: number,
     connectorStatus: ConnectorStatus,
-    transactionId: number | string | undefined,
+    transactionId: SessionTransactionId,
     stationBaseline: OCPP20SampledValue[] | undefined,
     evseAlignedPhysicalIntervalEnergyWh: number | undefined
   ): Parameters<typeof buildClockAlignedConnectorMeterValue>[1] {
@@ -5244,17 +5264,18 @@ export class OCPP20ServiceUtils {
   }
 
   private static async deliverQueuedTransactionEvent (
-    chargingStation: ChargingStation,
-    connectorStatus: ConnectorStatus,
-    queue: QueuedTransactionEvent[],
-    queuedEvent: QueuedTransactionEvent,
-    eventConnectorId: number,
-    eventEvseId: number | undefined,
-    responseTimeoutMs: number,
+    context: QueuedTransactionEventDeliveryContext,
     deliveryAttempt: QueuedTransactionEventDeliveryAttempt,
-    drainState: QueuedTransactionEventDrainState,
-    lifecycleAbortSignal?: AbortSignal
+    drainState: QueuedTransactionEventDrainState
   ): Promise<boolean> {
+    const {
+      chargingStation,
+      connectorStatus,
+      eventConnectorId,
+      eventEvseId,
+      lifecycleAbortSignal,
+      queuedEvent,
+    } = context
     if (
       requiresEndedMeterValuesWriteAheadRebuild(queuedEvent) &&
       !(await OCPP20ServiceUtils.rebuildQueuedEndedMeterValuesWriteAhead(
@@ -5291,26 +5312,11 @@ export class OCPP20ServiceUtils {
         return true
       }
     }
-    await OCPP20ServiceUtils.sendQueuedTransactionEventInFlight(
-      chargingStation,
-      connectorStatus,
-      queuedEvent,
-      eventConnectorId,
-      eventEvseId,
-      responseTimeoutMs,
-      deliveryAttempt,
-      lifecycleAbortSignal
-    )
+    await OCPP20ServiceUtils.sendQueuedTransactionEventInFlight(context, deliveryAttempt)
     return OCPP20ServiceUtils.settleDeliveredQueuedTransactionEvent(
-      chargingStation,
-      connectorStatus,
-      queue,
-      queuedEvent,
-      eventConnectorId,
-      eventEvseId,
+      context,
       deliveryAttempt,
-      drainState,
-      lifecycleAbortSignal
+      drainState
     )
   }
 
@@ -5380,19 +5386,22 @@ export class OCPP20ServiceUtils {
         attempted: false,
         publicKeyDeliveryToken: undefined,
       }
+      const context: QueuedTransactionEventDeliveryContext = {
+        chargingStation,
+        connectorStatus,
+        eventConnectorId,
+        eventEvseId,
+        lifecycleAbortSignal,
+        queue,
+        queuedEvent,
+        responseTimeoutMs,
+      }
       try {
         if (
           await OCPP20ServiceUtils.deliverQueuedTransactionEvent(
-            chargingStation,
-            connectorStatus,
-            queue,
-            queuedEvent,
-            eventConnectorId,
-            eventEvseId,
-            responseTimeoutMs,
+            context,
             deliveryAttempt,
-            drainState,
-            lifecycleAbortSignal
+            drainState
           )
         ) {
           break
@@ -5400,16 +5409,10 @@ export class OCPP20ServiceUtils {
       } catch (error) {
         if (
           await OCPP20ServiceUtils.recoverQueuedTransactionEventDelivery(
-            chargingStation,
-            connectorStatus,
-            queue,
-            queuedEvent,
-            eventConnectorId,
-            eventEvseId,
+            context,
             deliveryAttempt,
             drainState,
-            error,
-            lifecycleAbortSignal
+            error
           )
         ) {
           break
@@ -7260,17 +7263,20 @@ export class OCPP20ServiceUtils {
   }
 
   private static async recoverQueuedTransactionEventDelivery (
-    chargingStation: ChargingStation,
-    connectorStatus: ConnectorStatus,
-    queue: QueuedTransactionEvent[],
-    queuedEvent: QueuedTransactionEvent,
-    eventConnectorId: number,
-    eventEvseId: number | undefined,
+    context: QueuedTransactionEventDeliveryContext,
     deliveryAttempt: QueuedTransactionEventDeliveryAttempt,
     drainState: QueuedTransactionEventDrainState,
-    error: unknown,
-    lifecycleAbortSignal?: AbortSignal
+    error: unknown
   ): Promise<boolean> {
+    const {
+      chargingStation,
+      connectorStatus,
+      eventConnectorId,
+      eventEvseId,
+      lifecycleAbortSignal,
+      queue,
+      queuedEvent,
+    } = context
     if (!OCPP20ServiceUtils.isLifecycleGenerationCurrent(chargingStation, lifecycleAbortSignal)) {
       return true
     }
@@ -8204,12 +8210,14 @@ export class OCPP20ServiceUtils {
         request,
         requestParams,
         responseTimeoutMs,
-        retryTally,
-        attempt,
-        maximumAttempts,
-        retryIntervalMs,
-        lifecycleAbortSignal,
-        deliveryIsCurrent
+        {
+          attempt,
+          deliveryIsCurrent,
+          lifecycleAbortSignal,
+          maximumAttempts,
+          retryIntervalMs,
+          retryTally,
+        }
       )
       if (response != null) {
         return response
@@ -8231,12 +8239,7 @@ export class OCPP20ServiceUtils {
    * @param request - Immutable TransactionEvent payload to send
    * @param requestParams - Transport behavior overrides
    * @param responseTimeoutMs - Response timeout for this attempt
-   * @param retryTally - Ambiguity and rejection state accumulated across attempts
-   * @param attempt - Current 1-based attempt number
-   * @param maximumAttempts - Total attempts allowed
-   * @param retryIntervalMs - Delay before the next retry
-   * @param lifecycleAbortSignal - Lifecycle generation governing this delivery
-   * @param deliveryIsCurrent - Whether the delivery still owns its transaction context
+   * @param retryContext - Retry policy, attempt tally, and lifecycle ownership for this attempt
    * @returns The response on success, `undefined` when a retry should follow
    */
   private static async sendBuiltTransactionEventAttempt (
@@ -8244,13 +8247,9 @@ export class OCPP20ServiceUtils {
     request: OCPP20TransactionEventRequest,
     requestParams: RequestParams,
     responseTimeoutMs: number,
-    retryTally: BuiltTransactionEventRetryTally,
-    attempt: number,
-    maximumAttempts: number,
-    retryIntervalMs: number,
-    lifecycleAbortSignal?: AbortSignal,
-    deliveryIsCurrent?: () => boolean
+    retryContext: BuiltTransactionEventRetryContext
   ): Promise<OCPP20TransactionEventResponse | undefined> {
+    const { deliveryIsCurrent, lifecycleAbortSignal, retryTally } = retryContext
     if (isAbortSignalAborted(lifecycleAbortSignal) || deliveryIsCurrent?.() === false) {
       throw new TransactionEventDeliveryError(
         'aborted',
@@ -8303,14 +8302,7 @@ export class OCPP20ServiceUtils {
         chargingStation,
         error,
         sendState,
-        {
-          attempt,
-          deliveryIsCurrent,
-          lifecycleAbortSignal,
-          maximumAttempts,
-          retryIntervalMs,
-          retryTally,
-        }
+        retryContext
       )
     }
     return undefined
@@ -8348,15 +8340,18 @@ export class OCPP20ServiceUtils {
   }
 
   private static async sendQueuedTransactionEventInFlight (
-    chargingStation: ChargingStation,
-    connectorStatus: ConnectorStatus,
-    queuedEvent: QueuedTransactionEvent,
-    eventConnectorId: number,
-    eventEvseId: number | undefined,
-    responseTimeoutMs: number,
-    deliveryAttempt: QueuedTransactionEventDeliveryAttempt,
-    lifecycleAbortSignal?: AbortSignal
+    context: QueuedTransactionEventDeliveryContext,
+    deliveryAttempt: QueuedTransactionEventDeliveryAttempt
   ): Promise<void> {
+    const {
+      chargingStation,
+      connectorStatus,
+      eventConnectorId,
+      eventEvseId,
+      lifecycleAbortSignal,
+      queuedEvent,
+      responseTimeoutMs,
+    } = context
     OCPP20ServiceUtils.replayedTransactionEventRequests.add(queuedEvent.request)
     OCPP20ServiceUtils.replayedTransactionEventOwners.set(queuedEvent.request, {
       connectorId: eventConnectorId,
@@ -8653,16 +8648,19 @@ export class OCPP20ServiceUtils {
   }
 
   private static async settleDeliveredQueuedTransactionEvent (
-    chargingStation: ChargingStation,
-    connectorStatus: ConnectorStatus,
-    queue: QueuedTransactionEvent[],
-    queuedEvent: QueuedTransactionEvent,
-    eventConnectorId: number,
-    eventEvseId: number | undefined,
+    context: QueuedTransactionEventDeliveryContext,
     deliveryAttempt: QueuedTransactionEventDeliveryAttempt,
-    drainState: QueuedTransactionEventDrainState,
-    lifecycleAbortSignal?: AbortSignal
+    drainState: QueuedTransactionEventDrainState
   ): Promise<boolean> {
+    const {
+      chargingStation,
+      connectorStatus,
+      eventConnectorId,
+      eventEvseId,
+      lifecycleAbortSignal,
+      queue,
+      queuedEvent,
+    } = context
     if (!OCPP20ServiceUtils.isLifecycleGenerationCurrent(chargingStation, lifecycleAbortSignal)) {
       return true
     }
