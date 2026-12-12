@@ -7504,65 +7504,20 @@ export class OCPP20ServiceUtils {
       hadConfirmedRejectedAttempt: false,
     }
     for (let attempt = 1; attempt <= maximumAttempts; attempt++) {
-      if (isAbortSignalAborted(lifecycleAbortSignal) || deliveryIsCurrent?.() === false) {
-        throw new TransactionEventDeliveryError(
-          'aborted',
-          new OCPPError(
-            ErrorType.GENERIC_ERROR,
-            'TransactionEvent delivery aborted before send',
-            OCPP20RequestCommand.TRANSACTION_EVENT
-          ),
-          retryTally.hadConfirmedRejectedAttempt && !retryTally.hadAmbiguousSentAttempt,
-          !retryTally.hadConfirmedRejectedAttempt && !retryTally.hadAmbiguousSentAttempt
-        )
-      }
-      const sendState: BuiltTransactionEventSendState = {
-        confirmedRejected: false,
-        responseReceived: false,
-        sent: false,
-        transportErrorAmbiguous: false,
-        transportErrorReported: false,
-      }
-      try {
-        return await /* NOSONAR -- sequential by design */ chargingStation.ocppRequestService.requestHandler<
-          OCPP20TransactionEventRequest,
-          OCPP20TransactionEventResponse
-        >(chargingStation, OCPP20RequestCommand.TRANSACTION_EVENT, request, {
-          ...requestParams,
-          onError: (error, isCallError) => {
-            if (isCallError) sendState.confirmedRejected = true
-            requestParams.onError?.(error, isCallError)
-          },
-          onMessageSent: () => {
-            sendState.sent = true
-            requestParams.onMessageSent?.()
-          },
-          onResponseReceived: () => {
-            sendState.responseReceived = true
-            requestParams.onResponseReceived?.()
-          },
-          onTransportError: (error, deliveryAmbiguous) => {
-            sendState.transportErrorAmbiguous ||= deliveryAmbiguous
-            sendState.transportErrorReported = true
-            requestParams.onTransportError?.(error, deliveryAmbiguous)
-          },
-          rawPayload: true,
-          responseTimeoutMs,
-          skipBufferingOnError: requestParams.skipBufferingOnError ?? false,
-          throwError: true,
-        })
-      } catch (error) {
-        await OCPP20ServiceUtils.handleBuiltTransactionEventSendFailure(
-          chargingStation,
-          error,
-          sendState,
-          retryTally,
-          attempt,
-          maximumAttempts,
-          retryIntervalMs,
-          lifecycleAbortSignal,
-          deliveryIsCurrent
-        )
+      const response = await OCPP20ServiceUtils.sendBuiltTransactionEventAttempt(
+        chargingStation,
+        request,
+        requestParams,
+        responseTimeoutMs,
+        retryTally,
+        attempt,
+        maximumAttempts,
+        retryIntervalMs,
+        lifecycleAbortSignal,
+        deliveryIsCurrent
+      )
+      if (response != null) {
+        return response
       }
     }
     throw new TransactionEventDeliveryError(
@@ -7573,6 +7528,95 @@ export class OCPP20ServiceUtils {
         OCPP20RequestCommand.TRANSACTION_EVENT
       )
     )
+  }
+
+  /**
+   * Sends one attempt of the TransactionEvent retry sequence.
+   * @param chargingStation - Target charging station
+   * @param request - Immutable TransactionEvent payload to send
+   * @param requestParams - Transport behavior overrides
+   * @param responseTimeoutMs - Response timeout for this attempt
+   * @param retryTally - Ambiguity and rejection state accumulated across attempts
+   * @param attempt - Current 1-based attempt number
+   * @param maximumAttempts - Total attempts allowed
+   * @param retryIntervalMs - Delay before the next retry
+   * @param lifecycleAbortSignal - Lifecycle generation governing this delivery
+   * @param deliveryIsCurrent - Whether the delivery still owns its transaction context
+   * @returns The response on success, `undefined` when a retry should follow
+   */
+  private static async sendBuiltTransactionEventAttempt (
+    chargingStation: ChargingStation,
+    request: OCPP20TransactionEventRequest,
+    requestParams: RequestParams,
+    responseTimeoutMs: number,
+    retryTally: BuiltTransactionEventRetryTally,
+    attempt: number,
+    maximumAttempts: number,
+    retryIntervalMs: number,
+    lifecycleAbortSignal?: AbortSignal,
+    deliveryIsCurrent?: () => boolean
+  ): Promise<OCPP20TransactionEventResponse | undefined> {
+    if (isAbortSignalAborted(lifecycleAbortSignal) || deliveryIsCurrent?.() === false) {
+      throw new TransactionEventDeliveryError(
+        'aborted',
+        new OCPPError(
+          ErrorType.GENERIC_ERROR,
+          'TransactionEvent delivery aborted before send',
+          OCPP20RequestCommand.TRANSACTION_EVENT
+        ),
+        retryTally.hadConfirmedRejectedAttempt && !retryTally.hadAmbiguousSentAttempt,
+        !retryTally.hadConfirmedRejectedAttempt && !retryTally.hadAmbiguousSentAttempt
+      )
+    }
+    const sendState: BuiltTransactionEventSendState = {
+      confirmedRejected: false,
+      responseReceived: false,
+      sent: false,
+      transportErrorAmbiguous: false,
+      transportErrorReported: false,
+    }
+    try {
+      return await chargingStation.ocppRequestService.requestHandler<
+        OCPP20TransactionEventRequest,
+        OCPP20TransactionEventResponse
+      >(chargingStation, OCPP20RequestCommand.TRANSACTION_EVENT, request, {
+        ...requestParams,
+        onError: (error, isCallError) => {
+          if (isCallError) sendState.confirmedRejected = true
+          requestParams.onError?.(error, isCallError)
+        },
+        onMessageSent: () => {
+          sendState.sent = true
+          requestParams.onMessageSent?.()
+        },
+        onResponseReceived: () => {
+          sendState.responseReceived = true
+          requestParams.onResponseReceived?.()
+        },
+        onTransportError: (error, deliveryAmbiguous) => {
+          sendState.transportErrorAmbiguous ||= deliveryAmbiguous
+          sendState.transportErrorReported = true
+          requestParams.onTransportError?.(error, deliveryAmbiguous)
+        },
+        rawPayload: true,
+        responseTimeoutMs,
+        skipBufferingOnError: requestParams.skipBufferingOnError ?? false,
+        throwError: true,
+      })
+    } catch (error) {
+      await OCPP20ServiceUtils.handleBuiltTransactionEventSendFailure(
+        chargingStation,
+        error,
+        sendState,
+        retryTally,
+        attempt,
+        maximumAttempts,
+        retryIntervalMs,
+        lifecycleAbortSignal,
+        deliveryIsCurrent
+      )
+    }
+    return undefined
   }
 
   private static async sendClockAlignedPendingMeterValuesRequest (
