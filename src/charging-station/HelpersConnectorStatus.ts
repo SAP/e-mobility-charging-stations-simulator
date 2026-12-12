@@ -299,6 +299,17 @@ export type PersistedTransactionEventRequestValidator = (
   request: OCPP20TransactionEventRequest
 ) => boolean
 
+interface PersistedTransactionQueuePreparationContext {
+  readonly inletToOutputEfficiency: number
+  readonly invalidOwnerCohorts: Set<string>
+  readonly legacyOwnerCohorts: Set<string>
+  readonly numberOfPhases: number
+  readonly ownerConnectorId: number
+  readonly ownerEvseId: number
+  readonly transactionId: string | undefined
+  readonly validateRequest: PersistedTransactionEventRequestValidator
+}
+
 const hasValidQueuedEventStructure = (candidate: unknown): boolean =>
   isJsonObject(candidate) &&
   isJsonObject(candidate.request) &&
@@ -787,19 +798,22 @@ const resolveDuplicatePreparedEvent = (
 
 const buildPreparedTransactionQueue = (
   persistedQueue: unknown[],
-  transactionId: string | undefined,
-  invalidOwnerCohorts: Set<string>,
-  legacyOwnerCohorts: Set<string>,
-  validateRequest: PersistedTransactionEventRequestValidator,
-  ownerEvseId: number,
-  ownerConnectorId: number,
-  numberOfPhases: number,
-  inletToOutputEfficiency: number
+  params: PersistedTransactionQueuePreparationContext
 ): {
   duplicatePublicKeys: Map<string, string>
   preparedQueue: QueuedTransactionEvent[]
   removedActivePublicKeyCarrier: boolean
 } => {
+  const {
+    inletToOutputEfficiency,
+    invalidOwnerCohorts,
+    legacyOwnerCohorts,
+    numberOfPhases,
+    ownerConnectorId,
+    ownerEvseId,
+    transactionId,
+    validateRequest,
+  } = params
   let removedActivePublicKeyCarrier = false
   const preparedQueue: QueuedTransactionEvent[] = []
   const preparedEventIndexes = new Map<string, number>()
@@ -948,17 +962,16 @@ const finalizePersistedTransactionEventQueue = (
     duplicatePublicKeys,
     preparedQueue,
     removedActivePublicKeyCarrier: discardedCarrierRemoved,
-  } = buildPreparedTransactionQueue(
-    persistedQueue,
-    transactionId,
+  } = buildPreparedTransactionQueue(persistedQueue, {
+    inletToOutputEfficiency,
     invalidOwnerCohorts,
     legacyOwnerCohorts,
-    validateRequest,
-    ownerEvseId,
-    ownerConnectorId,
     numberOfPhases,
-    inletToOutputEfficiency
-  )
+    ownerConnectorId,
+    ownerEvseId,
+    transactionId,
+    validateRequest,
+  })
   let removedActivePublicKeyCarrier = discardedCarrierRemoved
   if (applyPersistedQueuePublicKeyReplacements(preparedQueue, duplicatePublicKeys, transactionId)) {
     removedActivePublicKeyCarrier = true

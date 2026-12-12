@@ -184,9 +184,9 @@ import { resetTransactionEventQueueRuntimeState } from './TransactionEventQueueU
 
 const moduleName = 'ChargingStation'
 
+export type SessionTransactionId = number | string | undefined
 type ParsedMessage = ErrorResponse | OutgoingRequest | Response
 type ReceivedMessage = ErrorResponse | IncomingRequest | Response
-type SessionTransactionId = number | string | undefined
 const MAX_BUFFERED_RESPONSE_CALLBACK_BYTES = 1024 * 1024
 const MAX_BUFFERED_RESPONSE_CALLBACK_COUNT = 1024
 const TRANSACTION_EVENT_QUEUE_CHECKPOINT_INTERVAL_MS = 60_000

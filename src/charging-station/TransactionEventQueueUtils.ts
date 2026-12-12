@@ -1071,6 +1071,15 @@ interface QueueLimits {
   targetLength: number
 }
 
+interface TransactionEventEnqueueContext {
+  readonly accounting: TransactionEventQueueAccounting
+  readonly connectorStatus: ConnectorStatus
+  readonly eventKey: string
+  readonly insertionIndex: number
+  readonly queuedEventBytes: number
+  readonly queuedEventWithMetadata: QueuedTransactionEvent
+}
+
 const getQueueLimits = (isUpdatedEvent: boolean): QueueLimits =>
   isUpdatedEvent
     ? {
@@ -1183,15 +1192,18 @@ const remapSimulatedRuntimeMarkers = (
 }
 
 const buildSimulatedEnqueueContext = (
-  connectorStatus: ConnectorStatus,
-  queue: QueuedTransactionEvent[],
-  accounting: TransactionEventQueueAccounting,
-  insertionIndex: number,
-  queuedEventWithMetadata: QueuedTransactionEvent,
-  queuedEventBytes: number,
-  eventKey: string,
+  context: TransactionEventEnqueueContext,
   projectedBytes: number
 ): { simulatedConnectorStatus: ConnectorStatus; simulatedQueuedEvent: QueuedTransactionEvent } => {
+  const {
+    accounting,
+    connectorStatus,
+    eventKey,
+    insertionIndex,
+    queuedEventBytes,
+    queuedEventWithMetadata,
+  } = context
+  const { queue } = accounting
   const simulatedQueue = queue.map(event => clone(event))
   const simulatedQueuedEvent = clone(queuedEventWithMetadata)
   simulatedQueue.splice(insertionIndex, 0, simulatedQueuedEvent)
@@ -1276,26 +1288,16 @@ const applyQueuedEventInsertion = (
 }
 
 const checkEnqueueCapacity = (
-  connectorStatus: ConnectorStatus,
-  queue: QueuedTransactionEvent[],
-  accounting: TransactionEventQueueAccounting,
-  insertionIndex: number,
-  queuedEventWithMetadata: QueuedTransactionEvent,
-  queuedEventBytes: number,
-  eventKey: string,
+  context: TransactionEventEnqueueContext,
   limits: QueueLimits,
   rejectionRequired: boolean
 ): EnqueueCapacityCheckResult => {
+  const { accounting, connectorStatus, queuedEventBytes } = context
+  const { queue } = accounting
   const projectedBytes = accounting.bytes + queuedEventBytes + (isEmpty(queue) ? 0 : 1)
   if (queue.length + 1 <= limits.maxLength && projectedBytes <= limits.maxBytes) return {}
   const { simulatedConnectorStatus, simulatedQueuedEvent } = buildSimulatedEnqueueContext(
-    connectorStatus,
-    queue,
-    accounting,
-    insertionIndex,
-    queuedEventWithMetadata,
-    queuedEventBytes,
-    eventKey,
+    context,
     projectedBytes
   )
   const simulatedBound = boundTransactionEventQueueToLimits(
@@ -1361,13 +1363,14 @@ export const enqueueBoundedTransactionEvent = (
   const queuedEventBytes = getQueuedTransactionEventBytes(queuedEventWithMetadata)
   const rejectionRequired = !isLifecycleEvent || queuedEventBytes + 2 > limits.maxBytes
   const capacity = checkEnqueueCapacity(
-    connectorStatus,
-    queue,
-    accounting,
-    insertionIndex,
-    queuedEventWithMetadata,
-    queuedEventBytes,
-    eventKey,
+    {
+      accounting,
+      connectorStatus,
+      eventKey,
+      insertionIndex,
+      queuedEventBytes,
+      queuedEventWithMetadata,
+    },
     limits,
     rejectionRequired
   )

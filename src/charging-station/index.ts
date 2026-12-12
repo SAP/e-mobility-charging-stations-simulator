@@ -7,7 +7,7 @@ export {
   STATE_FILE_VERSION,
   writeStateFile,
 } from './BootstrapStateUtils.js'
-export type { ChargingStation } from './ChargingStation.js'
+export type { ChargingStation, SessionTransactionId } from './ChargingStation.js'
 export {
   addConfigurationKey,
   buildConfigKey,

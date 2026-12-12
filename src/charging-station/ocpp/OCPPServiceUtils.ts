@@ -8,6 +8,7 @@ import {
   buildConfigKey,
   type ChargingStation,
   getConfigurationKey,
+  type SessionTransactionId,
 } from '../../charging-station/index.js'
 import {
   advanceStationEnergyRegister,
@@ -1177,7 +1178,7 @@ const resolveOCPP20SigningConfig = (
   chargingStation: ChargingStation,
   context: MeterValueContext | undefined,
   signReadingsComponent: OCPP20ComponentName,
-  transactionId: number | string | undefined,
+  transactionId: SessionTransactionId,
   connectorId: number,
   evseId: number
 ): SampledValueSigningConfig | undefined => {
@@ -1838,15 +1839,15 @@ const resolveSnapshotSource = (
   (phaseFamily === 'Aggregate' || phaseFamily === 'Line' ? aggregateSource : undefined)
 
 const collectSnapshotPhasedPowerByLine = (
-  baseline: OCPP20SampledValue[],
+  expansion: SnapshotExpansionContext,
   template: SampledValueTemplate,
   measurand: MeterValueMeasurand,
   resolvedIdentity: SampledValueFields,
   canUseLocationAgnostic: boolean,
   source: OCPP20SampledValue | undefined,
-  phaseFamily: SnapshotPhaseFamily,
-  preferBaseline: boolean
+  phaseFamily: SnapshotPhaseFamily
 ): Map<number, OCPP20SampledValue> => {
+  const { baseline, preferBaseline } = expansion
   const phasedPowerByLine = new Map<number, OCPP20SampledValue>()
   const shouldCollectPhasedPower =
     source == null &&
@@ -2160,14 +2161,13 @@ const buildSnapshotSampledValue = (
   )
   const source = resolveSnapshotSource(exactSource, aggregateSource, phaseFamily)
   const phasedPowerByLine = collectSnapshotPhasedPowerByLine(
-    baseline,
+    expansion,
     template,
     measurand,
     resolvedIdentity,
     canUseLocationAgnostic,
     source,
-    phaseFamily,
-    preferBaseline
+    phaseFamily
   )
   const phasedPower =
     phasedPowerByLine.size >= numberOfPhases
