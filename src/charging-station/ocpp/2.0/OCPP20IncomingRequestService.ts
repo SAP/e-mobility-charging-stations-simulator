@@ -1940,6 +1940,28 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
     }
   }
 
+  private checkRemoteStartPendingTransaction (
+    chargingStation: ChargingStation,
+    requestedEvseStatus: EvseStatus | undefined
+  ): OCPP20RequestStartTransactionResponse | undefined {
+    if (requestedEvseStatus == null) return undefined
+    const pendingConnector = [...requestedEvseStatus.connectors.entries()].find(
+      ([, connectorStatus]) =>
+        connectorStatus.transactionPending === true &&
+        typeof connectorStatus.transactionId === 'string'
+    )
+    if (pendingConnector == null) return undefined
+    const [connectorId, connectorStatus] = pendingConnector
+    logger.warn(
+      `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: Connector ${connectorId.toString()} has a pending transaction not yet authorized`
+    )
+    return buildRejectedResponse(
+      ReasonCodeEnumType.TxStarted,
+      `Connector ${connectorId.toString()} has a pending transaction not yet authorized`,
+      connectorStatus.transactionId as UUIDv4
+    )
+  }
+
   private clearActiveFirmwareUpdate (chargingStation: ChargingStation, requestId: number): void {
     const stationState = this.getStationState(chargingStation)
     if (stationState == null) {
@@ -3281,54 +3303,22 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: Remote start transaction request received on EVSE ${evseId?.toString() ?? 'undefined'} with idToken '${truncateId(idToken.idToken)}' and remoteStartId ${remoteStartId.toString()}`
     )
 
-    let requestedEvseStatus: EvseStatus | undefined
-    if (evseId != null) {
-      requestedEvseStatus = chargingStation.getEvseStatus(evseId)
-      if (requestedEvseStatus == null) {
-        const errorMsg = `EVSE ${evseId.toString()} does not exist on charging station`
-        logger.warn(
-          `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: ${errorMsg}`
-        )
-        throw new OCPPError(
-          ErrorType.PROPERTY_CONSTRAINT_VIOLATION,
-          errorMsg,
-          OCPP20IncomingRequestCommand.REQUEST_START_TRANSACTION,
-          commandPayload
-        )
-      }
-      const pendingConnector = [...requestedEvseStatus.connectors.entries()].find(
-        ([, connectorStatus]) =>
-          connectorStatus.transactionPending === true &&
-          typeof connectorStatus.transactionId === 'string'
-      )
-      if (pendingConnector != null) {
-        const [connectorId, connectorStatus] = pendingConnector
-        logger.warn(
-          `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: Connector ${connectorId.toString()} has a pending transaction not yet authorized`
-        )
-        return buildRejectedResponse(
-          ReasonCodeEnumType.TxStarted,
-          `Connector ${connectorId.toString()} has a pending transaction not yet authorized`,
-          connectorStatus.transactionId as UUIDv4
-        )
-      }
+    const requestedEvseStatus = this.validateRemoteStartRequestedEvse(
+      chargingStation,
+      evseId,
+      commandPayload
+    )
+    const pendingTransactionRejection = this.checkRemoteStartPendingTransaction(
+      chargingStation,
+      requestedEvseStatus
+    )
+    if (pendingTransactionRejection != null) {
+      return pendingTransactionRejection
     }
 
     const target = this.selectRemoteStartConnector(chargingStation, evseId)
     if (target == null) {
-      const hasAvailableConnector =
-        requestedEvseStatus != null &&
-        [...requestedEvseStatus.connectors.values()].some(connectorStatus =>
-          this.isRemoteStartConnectorAvailable(requestedEvseStatus, connectorStatus)
-        )
-      const evseSuffix = evseId != null ? ` on EVSE ${evseId.toString()}` : ''
-      logger.warn(
-        `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: No eligible connector for remote start${evseSuffix}`
-      )
-      return buildRejectedResponse(
-        hasAvailableConnector ? ReasonCodeEnumType.TxInProgress : ReasonCodeEnumType.NotFound,
-        `No eligible connector found for remote start${evseSuffix}`
-      )
+      return this.rejectRemoteStartNoEligibleConnector(chargingStation, evseId, requestedEvseStatus)
     }
     const {
       connectorId,
@@ -3956,6 +3946,26 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
     } catch {
       return false
     }
+  }
+
+  private rejectRemoteStartNoEligibleConnector (
+    chargingStation: ChargingStation,
+    evseId: number | undefined,
+    requestedEvseStatus: EvseStatus | undefined
+  ): OCPP20RequestStartTransactionResponse {
+    const hasAvailableConnector =
+      requestedEvseStatus != null &&
+      [...requestedEvseStatus.connectors.values()].some(connectorStatus =>
+        this.isRemoteStartConnectorAvailable(requestedEvseStatus, connectorStatus)
+      )
+    const evseSuffix = evseId != null ? ` on EVSE ${evseId.toString()}` : ''
+    logger.warn(
+      `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: No eligible connector for remote start${evseSuffix}`
+    )
+    return buildRejectedResponse(
+      hasAvailableConnector ? ReasonCodeEnumType.TxInProgress : ReasonCodeEnumType.NotFound,
+      `No eligible connector found for remote start${evseSuffix}`
+    )
   }
 
   private releaseReportDataReservation (
@@ -5920,6 +5930,28 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
       return buildRejectedResponse(ReasonCodeEnumType.InvalidProfile, 'Invalid charging profile')
     }
     return undefined
+  }
+
+  private validateRemoteStartRequestedEvse (
+    chargingStation: ChargingStation,
+    evseId: number | undefined,
+    commandPayload: OCPP20RequestStartTransactionRequest
+  ): EvseStatus | undefined {
+    if (evseId == null) return undefined
+    const requestedEvseStatus = chargingStation.getEvseStatus(evseId)
+    if (requestedEvseStatus == null) {
+      const errorMsg = `EVSE ${evseId.toString()} does not exist on charging station`
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestStartTransaction: ${errorMsg}`
+      )
+      throw new OCPPError(
+        ErrorType.PROPERTY_CONSTRAINT_VIOLATION,
+        errorMsg,
+        OCPP20IncomingRequestCommand.REQUEST_START_TRANSACTION,
+        commandPayload
+      )
+    }
+    return requestedEvseStatus
   }
 
   private validateTriggerMessageEvse (
