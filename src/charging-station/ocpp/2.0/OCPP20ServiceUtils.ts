@@ -161,6 +161,15 @@ const GRID_METER_INAPPLICABLE_MEASURANDS: Partial<Record<OCPP20MeasurandEnumType
   [OCPP20MeasurandEnumType.STATE_OF_CHARGE]: true,
 }
 
+interface QueuedTransactionEventDeliveryAttempt {
+  attempted: boolean
+  publicKeyDeliveryToken: PublicKeyDeliveryToken | undefined
+}
+
+interface QueuedTransactionEventDrainState {
+  queueChanged: boolean
+}
+
 interface SendTransactionEventContext {
   readonly chargingStation: ChargingStation
   readonly connectorId: number
@@ -457,6 +466,28 @@ const isPreserveIntervalEnergyOnUpdatedFailure = (
   (deliveryError.outcome === 'pre-send-failed' ||
     (deliveryError.outcome === 'exhausted' &&
       (deliveryError.confirmedRejected || deliveryError.definitelyUnsent)))
+
+const isQueuedTransactionEventDeliveryBlocked = (queuedEvent: QueuedTransactionEvent): boolean =>
+  isTransactionEventQueueBlocked(queuedEvent) || isTransactionEventQueueStaged(queuedEvent)
+
+const isQueuedTransactionEventDeliveryEligible = (
+  queuedEvent: QueuedTransactionEvent,
+  eligibleEvents: ReadonlySet<QueuedTransactionEvent> | undefined
+): boolean => eligibleEvents == null || eligibleEvents.has(queuedEvent)
+
+const queuedTransactionEventHasRawSignedMeterValuePublicKey = (
+  queuedEvent: QueuedTransactionEvent
+): boolean =>
+  queuedEvent.request.meterValue?.some(meterValue =>
+    meterValue.sampledValue.some(sampledValue =>
+      isNotEmptyString(getRawSignedMeterValuePublicKey(sampledValue))
+    )
+  ) === true
+
+const requiresEndedMeterValuesWriteAheadRebuild = (queuedEvent: QueuedTransactionEvent): boolean =>
+  queuedEvent.request.eventType === OCPP20TransactionEventEnumType.Ended &&
+  queuedEvent.meterValuePredecessorsPending === true &&
+  queuedEvent.deliveryAttempted !== true
 
 const getTransactionObservationInterval = (
   connectorStatus: ConnectorStatus,
@@ -5125,6 +5156,43 @@ export class OCPP20ServiceUtils {
     }
   }
 
+  private static async cleanupEndedQueuedTransactionEvent (
+    chargingStation: ChargingStation,
+    connectorStatus: ConnectorStatus,
+    eventConnectorId: number,
+    eventEvseId: number | undefined,
+    transactionId: string,
+    drainState: QueuedTransactionEventDrainState,
+    lifecycleAbortSignal?: AbortSignal
+  ): Promise<boolean> {
+    const transactionFinalized = await OCPP20ServiceUtils.cleanupEndedTransaction(
+      chargingStation,
+      eventConnectorId,
+      connectorStatus,
+      eventEvseId,
+      transactionId
+    )
+    if (!OCPP20ServiceUtils.isLifecycleGenerationCurrent(chargingStation, lifecycleAbortSignal)) {
+      return true
+    }
+    if (!transactionFinalized) chargingStation.saveTransactionEventQueues()
+    drainState.queueChanged = false
+    return false
+  }
+
+  private static clearQueuedTransactionEventInFlightStateIfCurrent (
+    chargingStation: ChargingStation,
+    connectorStatus: ConnectorStatus,
+    queuedEvent: QueuedTransactionEvent,
+    lifecycleAbortSignal?: AbortSignal
+  ): void {
+    if (OCPP20ServiceUtils.isLifecycleGenerationCurrent(chargingStation, lifecycleAbortSignal)) {
+      clearTransactionEventQueueInFlight(connectorStatus, queuedEvent)
+      OCPP20ServiceUtils.replayedTransactionEventOwners.delete(queuedEvent.request)
+      OCPP20ServiceUtils.replayedTransactionEventRequests.delete(queuedEvent.request)
+    }
+  }
+
   private static completeTransactionEventDelivery (state: TransactionEventDeliveryState): void {
     OCPP20ServiceUtils.removeStagedTransactionEvent(state)
     retainPublicKeyDelivery(state.publicKeyDeliveryToken)
@@ -5517,6 +5585,77 @@ export class OCPP20ServiceUtils {
     }
   }
 
+  private static async deliverQueuedTransactionEvent (
+    chargingStation: ChargingStation,
+    connectorStatus: ConnectorStatus,
+    queue: QueuedTransactionEvent[],
+    queuedEvent: QueuedTransactionEvent,
+    eventConnectorId: number,
+    eventEvseId: number | undefined,
+    responseTimeoutMs: number,
+    deliveryAttempt: QueuedTransactionEventDeliveryAttempt,
+    drainState: QueuedTransactionEventDrainState,
+    lifecycleAbortSignal?: AbortSignal
+  ): Promise<boolean> {
+    if (
+      requiresEndedMeterValuesWriteAheadRebuild(queuedEvent) &&
+      !(await OCPP20ServiceUtils.rebuildQueuedEndedMeterValuesWriteAhead(
+        chargingStation,
+        connectorStatus,
+        queuedEvent,
+        eventConnectorId,
+        eventEvseId,
+        lifecycleAbortSignal
+      ))
+    ) {
+      return true
+    }
+    deliveryAttempt.publicKeyDeliveryToken = claimPublicKeyDelivery(
+      connectorStatus,
+      queuedEvent.request.transactionInfo.transactionId,
+      queuedEvent.request,
+      queuedTransactionEventHasRawSignedMeterValuePublicKey(queuedEvent)
+    )
+    logger.debug(
+      `${chargingStation.logPrefix()} ${moduleName}.sendQueuedTransactionEvents: Sending queued event with seqNo=${queuedEvent.seqNo.toString()}`
+    )
+    deliveryAttempt.attempted = markTransactionEventQueueDeliveryAttempted(
+      connectorStatus,
+      queuedEvent
+    )
+    if (deliveryAttempt.attempted) {
+      try {
+        await chargingStation.persistTransactionEventQueues()
+      } catch (error: unknown) {
+        throw new TransactionEventDeliveryError('write-ahead-failed', error, false, true)
+      }
+      if (!OCPP20ServiceUtils.isLifecycleGenerationCurrent(chargingStation, lifecycleAbortSignal)) {
+        return true
+      }
+    }
+    await OCPP20ServiceUtils.sendQueuedTransactionEventInFlight(
+      chargingStation,
+      connectorStatus,
+      queuedEvent,
+      eventConnectorId,
+      eventEvseId,
+      responseTimeoutMs,
+      deliveryAttempt,
+      lifecycleAbortSignal
+    )
+    return OCPP20ServiceUtils.settleDeliveredQueuedTransactionEvent(
+      chargingStation,
+      connectorStatus,
+      queue,
+      queuedEvent,
+      eventConnectorId,
+      eventEvseId,
+      deliveryAttempt,
+      drainState,
+      lifecycleAbortSignal
+    )
+  }
+
   private static discardStaleTransactionEvent (state: TransactionEventDeliveryState): boolean {
     const { chargingStation, connectorStatus, eventType, transactionId } = state.context
     if (
@@ -5551,7 +5690,6 @@ export class OCPP20ServiceUtils {
     logger.info(
       `${chargingStation.logPrefix()} ${moduleName}.sendQueuedTransactionEvents: Sending ${queue.length.toString()} queued TransactionEvents for connector ${connectorId.toString()}`
     )
-
     const responseTimeoutMs = OCPP20ServiceUtils.readVariableAsIntervalMs(
       chargingStation,
       OCPP20ComponentName.OCPPCommCtrlr,
@@ -5559,7 +5697,7 @@ export class OCPP20ServiceUtils {
       Constants.DEFAULT_MESSAGE_TIMEOUT_SECONDS,
       'Default'
     )
-    let queueChanged = false
+    const drainState: QueuedTransactionEventDrainState = { queueChanged: false }
     while (isNotEmptyArray<QueuedTransactionEvent>(queue)) {
       if (!OCPP20ServiceUtils.isLifecycleGenerationCurrent(chargingStation, lifecycleAbortSignal)) {
         break
@@ -5568,259 +5706,63 @@ export class OCPP20ServiceUtils {
       const eventConnectorId = queuedEvent.ownerConnectorId ?? connectorId
       const eventEvseId = queuedEvent.ownerEvseId ?? evseId
       if (
-        isTransactionEventQueueBlocked(queuedEvent) ||
-        isTransactionEventQueueStaged(queuedEvent)
+        isQueuedTransactionEventDeliveryBlocked(queuedEvent) ||
+        !isQueuedTransactionEventDeliveryEligible(queuedEvent, eligibleEvents)
       ) {
         break
       }
-      if (eligibleEvents != null && !eligibleEvents.has(queuedEvent)) break
-      let publicKeyDeliveryToken: PublicKeyDeliveryToken | undefined
-      let deliveryAttemptedByThisInvocation = false
-      const exhaustedStartedTransactionId = connectorStatus.transactionStartedExhaustedTransactionId
-      if (
-        queuedEvent.request.eventType === OCPP20TransactionEventEnumType.Started &&
-        exhaustedStartedTransactionId != null &&
-        exhaustedStartedTransactionId !== queuedEvent.request.transactionInfo.transactionId
-      ) {
-        OCPP20ServiceUtils.restoreNextQueuedStartedTransaction(
-          chargingStation,
-          eventConnectorId,
-          connectorStatus,
-          exhaustedStartedTransactionId,
-          eventEvseId
-        )
-        delete connectorStatus.transactionStartedExhaustedTransactionId
+      OCPP20ServiceUtils.restoreExhaustedStartedTransactionIfNeeded(
+        chargingStation,
+        connectorStatus,
+        queuedEvent,
+        eventConnectorId,
+        eventEvseId
+      )
+      const deliveryAttempt: QueuedTransactionEventDeliveryAttempt = {
+        attempted: false,
+        publicKeyDeliveryToken: undefined,
       }
-      const wasQueuedStartedEvent =
-        queuedEvent.request.eventType === OCPP20TransactionEventEnumType.Started
       try {
         if (
-          queuedEvent.request.eventType === OCPP20TransactionEventEnumType.Ended &&
-          queuedEvent.meterValuePredecessorsPending === true &&
-          queuedEvent.deliveryAttempted !== true
-        ) {
-          OCPP20ServiceUtils.rebuildQueuedEndedMeterValues(
+          await OCPP20ServiceUtils.deliverQueuedTransactionEvent(
             chargingStation,
-            eventConnectorId,
             connectorStatus,
+            queue,
             queuedEvent,
-            eventEvseId
+            eventConnectorId,
+            eventEvseId,
+            responseTimeoutMs,
+            deliveryAttempt,
+            drainState,
+            lifecycleAbortSignal
           )
-          try {
-            await chargingStation.persistTransactionEventQueues()
-          } catch (error: unknown) {
-            throw new TransactionEventDeliveryError('write-ahead-failed', error, false, true)
-          }
-          if (
-            !OCPP20ServiceUtils.isLifecycleGenerationCurrent(chargingStation, lifecycleAbortSignal)
-          ) {
-            break
-          }
-        }
-        publicKeyDeliveryToken = claimPublicKeyDelivery(
-          connectorStatus,
-          queuedEvent.request.transactionInfo.transactionId,
-          queuedEvent.request,
-          queuedEvent.request.meterValue?.some(meterValue =>
-            meterValue.sampledValue.some(sampledValue =>
-              isNotEmptyString(getRawSignedMeterValuePublicKey(sampledValue))
-            )
-          ) === true
-        )
-        logger.debug(
-          `${chargingStation.logPrefix()} ${moduleName}.sendQueuedTransactionEvents: Sending queued event with seqNo=${queuedEvent.seqNo.toString()}`
-        )
-        deliveryAttemptedByThisInvocation = markTransactionEventQueueDeliveryAttempted(
-          connectorStatus,
-          queuedEvent
-        )
-        if (deliveryAttemptedByThisInvocation) {
-          try {
-            await chargingStation.persistTransactionEventQueues()
-          } catch (error: unknown) {
-            throw new TransactionEventDeliveryError('write-ahead-failed', error, false, true)
-          }
-          if (
-            !OCPP20ServiceUtils.isLifecycleGenerationCurrent(chargingStation, lifecycleAbortSignal)
-          ) {
-            break
-          }
-        }
-        OCPP20ServiceUtils.replayedTransactionEventRequests.add(queuedEvent.request)
-        OCPP20ServiceUtils.replayedTransactionEventOwners.set(queuedEvent.request, {
-          connectorId: eventConnectorId,
-          evseId: eventEvseId ?? eventConnectorId,
-        })
-        setTransactionEventQueueInFlight(connectorStatus, queuedEvent)
-        try {
-          await OCPP20ServiceUtils.sendBuiltTransactionEvent(
-            chargingStation,
-            queuedEvent.request,
-            {
-              responseTimeoutMs,
-              skipBufferingOnError: true,
-            },
-            lifecycleAbortSignal,
-            undefined,
-            !deliveryAttemptedByThisInvocation && queuedEvent.deliveryAttempted === true
-          )
-        } finally {
-          if (
-            OCPP20ServiceUtils.isLifecycleGenerationCurrent(chargingStation, lifecycleAbortSignal)
-          ) {
-            clearTransactionEventQueueInFlight(connectorStatus, queuedEvent)
-            OCPP20ServiceUtils.replayedTransactionEventOwners.delete(queuedEvent.request)
-            OCPP20ServiceUtils.replayedTransactionEventRequests.delete(queuedEvent.request)
-          }
-        }
-        if (
-          !OCPP20ServiceUtils.isLifecycleGenerationCurrent(chargingStation, lifecycleAbortSignal)
         ) {
           break
-        }
-        retainPublicKeyDelivery(publicKeyDeliveryToken)
-        if (queue[0] === queuedEvent) {
-          shiftBoundedTransactionEvent(connectorStatus)
-          OCPP20ServiceUtils.settleQueuedTransactionMeterValueDelivery(queuedEvent, false)
-          queueChanged = true
-          if (queuedEvent.request.eventType === OCPP20TransactionEventEnumType.Ended) {
-            const transactionFinalized = await OCPP20ServiceUtils.cleanupEndedTransaction(
-              chargingStation,
-              eventConnectorId,
-              connectorStatus,
-              eventEvseId,
-              queuedEvent.request.transactionInfo.transactionId
-            )
-            if (
-              !OCPP20ServiceUtils.isLifecycleGenerationCurrent(
-                chargingStation,
-                lifecycleAbortSignal
-              )
-            ) {
-              break
-            }
-            if (!transactionFinalized) chargingStation.saveTransactionEventQueues()
-            queueChanged = false
-          } else if (
-            await OCPP20ServiceUtils.reconcileExhaustedStartedTransaction(
-              chargingStation,
-              eventConnectorId,
-              connectorStatus,
-              queuedEvent.request.transactionInfo.transactionId,
-              eventEvseId
-            )
-          ) {
-            queueChanged = false
-          }
         }
       } catch (error) {
         if (
-          !OCPP20ServiceUtils.isLifecycleGenerationCurrent(chargingStation, lifecycleAbortSignal)
+          await OCPP20ServiceUtils.recoverQueuedTransactionEventDelivery(
+            chargingStation,
+            connectorStatus,
+            queue,
+            queuedEvent,
+            eventConnectorId,
+            eventEvseId,
+            deliveryAttempt,
+            drainState,
+            error,
+            lifecycleAbortSignal
+          )
         ) {
           break
         }
-        if (isDefinitelyUnsentPreSendOrWriteAheadFailure(error)) {
-          const rollbackPersisted =
-            await OCPP20ServiceUtils.rollbackDefinitelyUnsentTransactionEvent(
-              chargingStation,
-              connectorStatus,
-              queuedEvent,
-              publicKeyDeliveryToken,
-              deliveryAttemptedByThisInvocation,
-              lifecycleAbortSignal
-            )
-          if (!rollbackPersisted) break
-          retainPublicKeyDelivery(publicKeyDeliveryToken)
-          if (error.outcome === 'write-ahead-failed') continue
-        }
-        if (isPreserveForReplayDeliveryError(error)) {
-          logger.error(
-            `${chargingStation.logPrefix()} ${moduleName}.sendQueuedTransactionEvents: Delivery interrupted for queued TransactionEvent with seqNo=${queuedEvent.seqNo.toString()}, preserving it and the remaining queue:`,
-            error
-          )
-          retainPublicKeyDelivery(publicKeyDeliveryToken)
-          // Release every eager (queued-before-delivery) awaiter now that the queue is safely
-          // buffered for a later replay: the autonomous aligned emitter must not block on a
-          // reconnect that may never happen. Events stay queued and deliver on reconnect.
-          for (const preservedEvent of connectorStatus.transactionEventQueue ?? []) {
-            if (preservedEvent.request.eventType === OCPP20TransactionEventEnumType.Updated) {
-              OCPP20ServiceUtils.settleQueuedTransactionMeterValueDelivery(preservedEvent, false)
-            }
-          }
-          chargingStation.saveTransactionEventQueues()
-          queueChanged = false
-          break
-        }
-        const deliveryError = error as TransactionEventDeliveryError
-        const preserveIntervalEnergy = isPreserveIntervalEnergyOnUpdatedFailure(
-          queuedEvent,
-          deliveryError
-        )
-        if (queue[0] === queuedEvent) {
-          const failedTransactionId = queuedEvent.request.transactionInfo.transactionId
-          shiftBoundedTransactionEvent(connectorStatus, preserveIntervalEnergy)
-          OCPP20ServiceUtils.settleQueuedTransactionMeterValueDelivery(queuedEvent, true)
-          OCPP20ServiceUtils.transferRejectedTransactionEventPublicKey(
-            connectorStatus,
-            queuedEvent.request,
-            publicKeyDeliveryToken
-          )
-          queueChanged = true
-          const disposalReason =
-            deliveryError.outcome === 'pre-send-failed'
-              ? 'after a local pre-send failure'
-              : 'after configured delivery attempts'
-          logger.error(
-            `${chargingStation.logPrefix()} ${moduleName}.sendQueuedTransactionEvents: Discarding queued TransactionEvent with seqNo=${queuedEvent.seqNo.toString()} ${disposalReason}:`,
-            error
-          )
-          if (queuedEvent.request.eventType === OCPP20TransactionEventEnumType.Ended) {
-            const transactionFinalized = await OCPP20ServiceUtils.cleanupEndedTransaction(
-              chargingStation,
-              eventConnectorId,
-              connectorStatus,
-              eventEvseId,
-              failedTransactionId
-            )
-            if (
-              !OCPP20ServiceUtils.isLifecycleGenerationCurrent(
-                chargingStation,
-                lifecycleAbortSignal
-              )
-            ) {
-              break
-            }
-            if (!transactionFinalized) chargingStation.saveTransactionEventQueues()
-            queueChanged = false
-          } else if (
-            await OCPP20ServiceUtils.reconcileExhaustedStartedTransaction(
-              chargingStation,
-              eventConnectorId,
-              connectorStatus,
-              failedTransactionId,
-              eventEvseId,
-              wasQueuedStartedEvent
-            )
-          ) {
-            if (
-              !OCPP20ServiceUtils.isLifecycleGenerationCurrent(
-                chargingStation,
-                lifecycleAbortSignal
-              )
-            ) {
-              break
-            }
-            queueChanged = false
-          }
-        }
-        continue
       }
     }
-    if (
-      queueChanged &&
-      OCPP20ServiceUtils.isLifecycleGenerationCurrent(chargingStation, lifecycleAbortSignal)
-    ) {
-      chargingStation.saveTransactionEventQueues()
+    if (drainState.queueChanged) {
+      OCPP20ServiceUtils.saveQueuedTransactionEventQueuesIfLifecycleCurrent(
+        chargingStation,
+        lifecycleAbortSignal
+      )
     }
   }
 
@@ -6668,6 +6610,29 @@ export class OCPP20ServiceUtils {
     })
   }
 
+  private static preserveQueuedTransactionEventsForReplay (
+    chargingStation: ChargingStation,
+    connectorStatus: ConnectorStatus,
+    queuedEvent: QueuedTransactionEvent,
+    publicKeyDeliveryToken: PublicKeyDeliveryToken | undefined,
+    error: unknown
+  ): void {
+    logger.error(
+      `${chargingStation.logPrefix()} ${moduleName}.sendQueuedTransactionEvents: Delivery interrupted for queued TransactionEvent with seqNo=${queuedEvent.seqNo.toString()}, preserving it and the remaining queue:`,
+      error
+    )
+    retainPublicKeyDelivery(publicKeyDeliveryToken)
+    // Release every eager (queued-before-delivery) awaiter now that the queue is safely
+    // buffered for a later replay: the autonomous aligned emitter must not block on a
+    // reconnect that may never happen. Events stay queued and deliver on reconnect.
+    for (const preservedEvent of connectorStatus.transactionEventQueue ?? []) {
+      if (preservedEvent.request.eventType === OCPP20TransactionEventEnumType.Updated) {
+        OCPP20ServiceUtils.settleQueuedTransactionMeterValueDelivery(preservedEvent, false)
+      }
+    }
+    chargingStation.saveTransactionEventQueues()
+  }
+
   private static queueTransactionEventBehindActiveDelivery (
     state: TransactionEventDeliveryState
   ): boolean {
@@ -6788,11 +6753,7 @@ export class OCPP20ServiceUtils {
   ): OCPP20TransactionEventRequest {
     const transactionId = queuedEvent.request.transactionInfo.transactionId
     const endedEventCarriedPublicKey =
-      queuedEvent.request.meterValue?.some(meterValue =>
-        meterValue.sampledValue.some(sampledValue =>
-          isNotEmptyString(getRawSignedMeterValuePublicKey(sampledValue))
-        )
-      ) === true
+      queuedTransactionEventHasRawSignedMeterValuePublicKey(queuedEvent)
     if (endedEventCarriedPublicKey && connectorStatus.transactionId?.toString() === transactionId) {
       connectorStatus.publicKeySentInTransaction = false
     }
@@ -6827,6 +6788,29 @@ export class OCPP20ServiceUtils {
     delete queuedEvent.meterValuePredecessorsPending
     invalidateTransactionEventQueueAccounting(connectorStatus)
     return request
+  }
+
+  private static async rebuildQueuedEndedMeterValuesWriteAhead (
+    chargingStation: ChargingStation,
+    connectorStatus: ConnectorStatus,
+    queuedEvent: QueuedTransactionEvent,
+    eventConnectorId: number,
+    eventEvseId: number | undefined,
+    lifecycleAbortSignal?: AbortSignal
+  ): Promise<boolean> {
+    OCPP20ServiceUtils.rebuildQueuedEndedMeterValues(
+      chargingStation,
+      eventConnectorId,
+      connectorStatus,
+      queuedEvent,
+      eventEvseId
+    )
+    try {
+      await chargingStation.persistTransactionEventQueues()
+    } catch (error: unknown) {
+      throw new TransactionEventDeliveryError('write-ahead-failed', error, false, true)
+    }
+    return OCPP20ServiceUtils.isLifecycleGenerationCurrent(chargingStation, lifecycleAbortSignal)
   }
 
   private static async reconcileExhaustedStartedTransaction (
@@ -6959,6 +6943,96 @@ export class OCPP20ServiceUtils {
       resetConnectorStatus(connectorStatus)
       chargingStation.destroyCoherentSession(transactionId)
     }
+  }
+
+  private static async recoverQueuedTransactionEventDelivery (
+    chargingStation: ChargingStation,
+    connectorStatus: ConnectorStatus,
+    queue: QueuedTransactionEvent[],
+    queuedEvent: QueuedTransactionEvent,
+    eventConnectorId: number,
+    eventEvseId: number | undefined,
+    deliveryAttempt: QueuedTransactionEventDeliveryAttempt,
+    drainState: QueuedTransactionEventDrainState,
+    error: unknown,
+    lifecycleAbortSignal?: AbortSignal
+  ): Promise<boolean> {
+    if (!OCPP20ServiceUtils.isLifecycleGenerationCurrent(chargingStation, lifecycleAbortSignal)) {
+      return true
+    }
+    if (isDefinitelyUnsentPreSendOrWriteAheadFailure(error)) {
+      const rollbackPersisted = await OCPP20ServiceUtils.rollbackDefinitelyUnsentTransactionEvent(
+        chargingStation,
+        connectorStatus,
+        queuedEvent,
+        deliveryAttempt.publicKeyDeliveryToken,
+        deliveryAttempt.attempted,
+        lifecycleAbortSignal
+      )
+      if (!rollbackPersisted) return true
+      retainPublicKeyDelivery(deliveryAttempt.publicKeyDeliveryToken)
+      if (error.outcome === 'write-ahead-failed') return false
+    }
+    if (isPreserveForReplayDeliveryError(error)) {
+      OCPP20ServiceUtils.preserveQueuedTransactionEventsForReplay(
+        chargingStation,
+        connectorStatus,
+        queuedEvent,
+        deliveryAttempt.publicKeyDeliveryToken,
+        error
+      )
+      drainState.queueChanged = false
+      return true
+    }
+    const deliveryError = error as TransactionEventDeliveryError
+    if (queue[0] !== queuedEvent) return false
+    const failedTransactionId = queuedEvent.request.transactionInfo.transactionId
+    shiftBoundedTransactionEvent(
+      connectorStatus,
+      isPreserveIntervalEnergyOnUpdatedFailure(queuedEvent, deliveryError)
+    )
+    OCPP20ServiceUtils.settleQueuedTransactionMeterValueDelivery(queuedEvent, true)
+    OCPP20ServiceUtils.transferRejectedTransactionEventPublicKey(
+      connectorStatus,
+      queuedEvent.request,
+      deliveryAttempt.publicKeyDeliveryToken
+    )
+    drainState.queueChanged = true
+    const disposalReason =
+      deliveryError.outcome === 'pre-send-failed'
+        ? 'after a local pre-send failure'
+        : 'after configured delivery attempts'
+    logger.error(
+      `${chargingStation.logPrefix()} ${moduleName}.sendQueuedTransactionEvents: Discarding queued TransactionEvent with seqNo=${queuedEvent.seqNo.toString()} ${disposalReason}:`,
+      deliveryError
+    )
+    if (queuedEvent.request.eventType === OCPP20TransactionEventEnumType.Ended) {
+      return OCPP20ServiceUtils.cleanupEndedQueuedTransactionEvent(
+        chargingStation,
+        connectorStatus,
+        eventConnectorId,
+        eventEvseId,
+        failedTransactionId,
+        drainState,
+        lifecycleAbortSignal
+      )
+    }
+    if (
+      await OCPP20ServiceUtils.reconcileExhaustedStartedTransaction(
+        chargingStation,
+        eventConnectorId,
+        connectorStatus,
+        failedTransactionId,
+        eventEvseId,
+        queuedEvent.request.eventType === OCPP20TransactionEventEnumType.Started
+      )
+    ) {
+      if (!OCPP20ServiceUtils.isLifecycleGenerationCurrent(chargingStation, lifecycleAbortSignal)) {
+        return true
+      }
+      drainState.queueChanged = false
+    }
+    return false
   }
 
   private static registrationAllowsClockAlignedSend (
@@ -7112,6 +7186,30 @@ export class OCPP20ServiceUtils {
       OCPP20ServiceUtils.resetTransactionSequenceNumber(chargingStation, connectorId)
     }
     return transactionId
+  }
+
+  private static restoreExhaustedStartedTransactionIfNeeded (
+    chargingStation: ChargingStation,
+    connectorStatus: ConnectorStatus,
+    queuedEvent: QueuedTransactionEvent,
+    eventConnectorId: number,
+    eventEvseId: number | undefined
+  ): void {
+    const exhaustedStartedTransactionId = connectorStatus.transactionStartedExhaustedTransactionId
+    if (
+      queuedEvent.request.eventType === OCPP20TransactionEventEnumType.Started &&
+      exhaustedStartedTransactionId != null &&
+      exhaustedStartedTransactionId !== queuedEvent.request.transactionInfo.transactionId
+    ) {
+      OCPP20ServiceUtils.restoreNextQueuedStartedTransaction(
+        chargingStation,
+        eventConnectorId,
+        connectorStatus,
+        exhaustedStartedTransactionId,
+        eventEvseId
+      )
+      delete connectorStatus.transactionStartedExhaustedTransactionId
+    }
   }
 
   private static restoreNextQueuedStartedTransaction (
@@ -7413,6 +7511,15 @@ export class OCPP20ServiceUtils {
     context.transactionMeterValueDelivery = undefined
   }
 
+  private static saveQueuedTransactionEventQueuesIfLifecycleCurrent (
+    chargingStation: ChargingStation,
+    lifecycleAbortSignal?: AbortSignal
+  ): void {
+    if (OCPP20ServiceUtils.isLifecycleGenerationCurrent(chargingStation, lifecycleAbortSignal)) {
+      chargingStation.saveTransactionEventQueues()
+    }
+  }
+
   private static scheduleTransactionEventQueueDrain (
     chargingStation: ChargingStation,
     connectorId: number,
@@ -7604,6 +7711,44 @@ export class OCPP20ServiceUtils {
       triggerMessage: pending.triggerMessage,
     })
     settlePendingClockAlignedRequest(chargingStation, sendState, pending, false)
+  }
+
+  private static async sendQueuedTransactionEventInFlight (
+    chargingStation: ChargingStation,
+    connectorStatus: ConnectorStatus,
+    queuedEvent: QueuedTransactionEvent,
+    eventConnectorId: number,
+    eventEvseId: number | undefined,
+    responseTimeoutMs: number,
+    deliveryAttempt: QueuedTransactionEventDeliveryAttempt,
+    lifecycleAbortSignal?: AbortSignal
+  ): Promise<void> {
+    OCPP20ServiceUtils.replayedTransactionEventRequests.add(queuedEvent.request)
+    OCPP20ServiceUtils.replayedTransactionEventOwners.set(queuedEvent.request, {
+      connectorId: eventConnectorId,
+      evseId: eventEvseId ?? eventConnectorId,
+    })
+    setTransactionEventQueueInFlight(connectorStatus, queuedEvent)
+    try {
+      await OCPP20ServiceUtils.sendBuiltTransactionEvent(
+        chargingStation,
+        queuedEvent.request,
+        {
+          responseTimeoutMs,
+          skipBufferingOnError: true,
+        },
+        lifecycleAbortSignal,
+        undefined,
+        !deliveryAttempt.attempted && queuedEvent.deliveryAttempted === true
+      )
+    } finally {
+      OCPP20ServiceUtils.clearQueuedTransactionEventInFlightStateIfCurrent(
+        chargingStation,
+        connectorStatus,
+        queuedEvent,
+        lifecycleAbortSignal
+      )
+    }
   }
 
   /**
@@ -7871,6 +8016,50 @@ export class OCPP20ServiceUtils {
       connectorStatus.availability === AvailabilityType.Operative
         ? OCPP20ConnectorStatusEnumType.Available
         : OCPP20ConnectorStatusEnumType.Unavailable
+  }
+
+  private static async settleDeliveredQueuedTransactionEvent (
+    chargingStation: ChargingStation,
+    connectorStatus: ConnectorStatus,
+    queue: QueuedTransactionEvent[],
+    queuedEvent: QueuedTransactionEvent,
+    eventConnectorId: number,
+    eventEvseId: number | undefined,
+    deliveryAttempt: QueuedTransactionEventDeliveryAttempt,
+    drainState: QueuedTransactionEventDrainState,
+    lifecycleAbortSignal?: AbortSignal
+  ): Promise<boolean> {
+    if (!OCPP20ServiceUtils.isLifecycleGenerationCurrent(chargingStation, lifecycleAbortSignal)) {
+      return true
+    }
+    retainPublicKeyDelivery(deliveryAttempt.publicKeyDeliveryToken)
+    if (queue[0] !== queuedEvent) return false
+    shiftBoundedTransactionEvent(connectorStatus)
+    OCPP20ServiceUtils.settleQueuedTransactionMeterValueDelivery(queuedEvent, false)
+    drainState.queueChanged = true
+    if (queuedEvent.request.eventType === OCPP20TransactionEventEnumType.Ended) {
+      return OCPP20ServiceUtils.cleanupEndedQueuedTransactionEvent(
+        chargingStation,
+        connectorStatus,
+        eventConnectorId,
+        eventEvseId,
+        queuedEvent.request.transactionInfo.transactionId,
+        drainState,
+        lifecycleAbortSignal
+      )
+    }
+    if (
+      await OCPP20ServiceUtils.reconcileExhaustedStartedTransaction(
+        chargingStation,
+        eventConnectorId,
+        connectorStatus,
+        queuedEvent.request.transactionInfo.transactionId,
+        eventEvseId
+      )
+    ) {
+      drainState.queueChanged = false
+    }
+    return false
   }
 
   private static settleQueuedTransactionMeterValueDelivery (
