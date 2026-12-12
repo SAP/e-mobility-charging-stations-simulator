@@ -1054,6 +1054,282 @@ export const boundTransactionEventQueue = (
     MAX_UPDATED_TRANSACTION_EVENT_QUEUE_BYTES
   )
 
+interface EnqueueCapacityCheckResult {
+  rejection?: EnqueuedTransactionEventQueue
+  rollbackState?: EnqueueRollbackState
+}
+
+interface EnqueueRollbackState {
+  intervalCarry?: Record<string, number>
+  queueSnapshot: readonly { queuedEvent: QueuedTransactionEvent; value: QueuedTransactionEvent }[]
+}
+
+interface QueueLimits {
+  maxBytes: number
+  maxLength: number
+  targetBytes: number
+  targetLength: number
+}
+
+const getQueueLimits = (isUpdatedEvent: boolean): QueueLimits =>
+  isUpdatedEvent
+    ? {
+        maxBytes: MAX_UPDATED_TRANSACTION_EVENT_QUEUE_BYTES,
+        maxLength: MAX_UPDATED_TRANSACTION_EVENT_QUEUE_LENGTH,
+        targetBytes: MAX_UPDATED_TRANSACTION_EVENT_QUEUE_BYTES,
+        targetLength: MAX_UPDATED_TRANSACTION_EVENT_QUEUE_LENGTH,
+      }
+    : {
+        maxBytes: Constants.MAX_TRANSACTION_EVENT_QUEUE_BYTES,
+        maxLength: Constants.MAX_TRANSACTION_EVENT_QUEUE_LENGTH,
+        targetBytes: MAX_UPDATED_TRANSACTION_EVENT_QUEUE_BYTES,
+        targetLength: MAX_UPDATED_TRANSACTION_EVENT_QUEUE_LENGTH,
+      }
+
+const incrementEndedEventCount = (
+  endedEventCounts: Map<string, number>,
+  queuedEvent: QueuedTransactionEvent
+): void => {
+  if (queuedEvent.request.eventType !== OCPP20TransactionEventEnumType.Ended) return
+  const transactionId = queuedEvent.request.transactionInfo.transactionId
+  endedEventCounts.set(transactionId, (endedEventCounts.get(transactionId) ?? 0) + 1)
+}
+
+const findTransactionEventInsertionIndex = (
+  queue: QueuedTransactionEvent[],
+  transactionId: string,
+  seqNo: number
+): number => {
+  let insertionIndex = queue.length
+  const lastEvent = queue.at(-1)
+  if (
+    lastEvent != null &&
+    (lastEvent.request.transactionInfo.transactionId !== transactionId || lastEvent.seqNo >= seqNo)
+  ) {
+    for (let index = queue.length - 1; index >= 0; index--) {
+      const existingEvent = queue[index]
+      if (existingEvent.request.transactionInfo.transactionId !== transactionId) continue
+      insertionIndex = existingEvent.seqNo < seqNo ? index + 1 : index
+      if (existingEvent.seqNo < seqNo) break
+    }
+  }
+  return insertionIndex
+}
+
+const deleteEmptyQueueState = (
+  connectorStatus: ConnectorStatus,
+  hadQueue: boolean,
+  queue: QueuedTransactionEvent[]
+): void => {
+  if (!hadQueue && isEmpty(queue)) {
+    delete connectorStatus.transactionEventQueue
+    transactionEventQueueAccounting.delete(connectorStatus)
+  }
+}
+
+const createCapacityRejectionResult = (
+  bytes: number,
+  queue: readonly QueuedTransactionEvent[]
+): EnqueuedTransactionEventQueue => ({
+  bytes,
+  capacityRejected: true,
+  changed: false,
+  inserted: false,
+  overLimit:
+    queue.length > Constants.MAX_TRANSACTION_EVENT_QUEUE_LENGTH ||
+    bytes > Constants.MAX_TRANSACTION_EVENT_QUEUE_BYTES,
+  removedEvents: [],
+})
+
+const buildSimulatedEventBytesMap = (
+  queue: QueuedTransactionEvent[],
+  simulatedQueue: QueuedTransactionEvent[],
+  insertionIndex: number,
+  accounting: TransactionEventQueueAccounting,
+  queuedEventBytes: number
+): Map<QueuedTransactionEvent, number> => {
+  const simulatedEventBytes = new Map<QueuedTransactionEvent, number>()
+  for (const [index, simulatedEvent] of simulatedQueue.entries()) {
+    if (index === insertionIndex) {
+      simulatedEventBytes.set(simulatedEvent, queuedEventBytes)
+    } else {
+      const sourceIndex = index < insertionIndex ? index : index - 1
+      simulatedEventBytes.set(simulatedEvent, accounting.eventBytes.get(queue[sourceIndex]) ?? 0)
+    }
+  }
+  return simulatedEventBytes
+}
+
+const remapSimulatedRuntimeMarkers = (
+  connectorStatus: ConnectorStatus,
+  simulatedConnectorStatus: ConnectorStatus,
+  queue: QueuedTransactionEvent[],
+  simulatedQueue: QueuedTransactionEvent[],
+  insertionIndex: number
+): void => {
+  const inFlightEvent = inFlightTransactionEvents.get(connectorStatus)
+  if (inFlightEvent != null) {
+    const inFlightIndex = queue.indexOf(inFlightEvent)
+    if (inFlightIndex >= 0) {
+      const simulatedIndex = inFlightIndex < insertionIndex ? inFlightIndex : inFlightIndex + 1
+      inFlightTransactionEvents.set(simulatedConnectorStatus, simulatedQueue[simulatedIndex])
+    }
+  }
+  for (const [index, event] of queue.entries()) {
+    if (!stagedTransactionEventQueueEntries.has(event)) continue
+    const simulatedIndex = index < insertionIndex ? index : index + 1
+    stagedTransactionEventQueueEntries.add(simulatedQueue[simulatedIndex])
+  }
+}
+
+const buildSimulatedEnqueueContext = (
+  connectorStatus: ConnectorStatus,
+  queue: QueuedTransactionEvent[],
+  accounting: TransactionEventQueueAccounting,
+  insertionIndex: number,
+  queuedEventWithMetadata: QueuedTransactionEvent,
+  queuedEventBytes: number,
+  eventKey: string,
+  projectedBytes: number
+): { simulatedConnectorStatus: ConnectorStatus; simulatedQueuedEvent: QueuedTransactionEvent } => {
+  const simulatedQueue = queue.map(event => clone(event))
+  const simulatedQueuedEvent = clone(queuedEventWithMetadata)
+  simulatedQueue.splice(insertionIndex, 0, simulatedQueuedEvent)
+  const simulatedConnectorStatus: ConnectorStatus = {
+    ...connectorStatus,
+    ...(connectorStatus.transactionEnergyActiveImportIntervalCarry != null && {
+      transactionEnergyActiveImportIntervalCarry: {
+        ...connectorStatus.transactionEnergyActiveImportIntervalCarry,
+      },
+    }),
+    transactionEventQueue: simulatedQueue,
+  }
+  const simulatedEndedEventCounts = new Map(accounting.endedEventCounts)
+  incrementEndedEventCount(simulatedEndedEventCounts, queuedEventWithMetadata)
+  transactionEventQueueAccounting.set(simulatedConnectorStatus, {
+    bytes: projectedBytes,
+    endedEventCounts: simulatedEndedEventCounts,
+    eventBytes: buildSimulatedEventBytesMap(
+      queue,
+      simulatedQueue,
+      insertionIndex,
+      accounting,
+      queuedEventBytes
+    ),
+    eventKeys: new Set([...accounting.eventKeys, eventKey]),
+    first: simulatedQueue[0],
+    last: simulatedQueue.at(-1),
+    queue: simulatedQueue,
+    stagedEndedEventCounts: new Map(accounting.stagedEndedEventCounts),
+  })
+  remapSimulatedRuntimeMarkers(
+    connectorStatus,
+    simulatedConnectorStatus,
+    queue,
+    simulatedQueue,
+    insertionIndex
+  )
+  return { simulatedConnectorStatus, simulatedQueuedEvent }
+}
+
+const restoreRejectedEnqueueState = (
+  connectorStatus: ConnectorStatus,
+  queue: QueuedTransactionEvent[],
+  queuedEvent: QueuedTransactionEvent,
+  rollbackState: EnqueueRollbackState | undefined
+): void => {
+  if (rollbackState == null) {
+    const candidateIndex = queue.indexOf(queuedEvent)
+    if (candidateIndex >= 0) queue.splice(candidateIndex, 1)
+    return
+  }
+  for (const { queuedEvent: existingEvent, value } of rollbackState.queueSnapshot) {
+    for (const key of Object.keys(existingEvent)) Reflect.deleteProperty(existingEvent, key)
+    Object.assign(existingEvent, value)
+  }
+  queue.splice(
+    0,
+    queue.length,
+    ...rollbackState.queueSnapshot.map(({ queuedEvent: existingEvent }) => existingEvent)
+  )
+  if (rollbackState.intervalCarry == null) {
+    delete connectorStatus.transactionEnergyActiveImportIntervalCarry
+  } else {
+    connectorStatus.transactionEnergyActiveImportIntervalCarry = rollbackState.intervalCarry
+  }
+}
+
+const applyQueuedEventInsertion = (
+  accounting: TransactionEventQueueAccounting,
+  queuedEvent: QueuedTransactionEvent,
+  queuedEventBytes: number,
+  eventKey: string,
+  insertionIndex: number
+): void => {
+  queuedEvent.deliveryAttempted ??= false
+  accounting.queue.splice(insertionIndex, 0, queuedEvent)
+  accounting.eventBytes.set(queuedEvent, queuedEventBytes)
+  accounting.eventKeys.add(eventKey)
+  incrementEndedEventCount(accounting.endedEventCounts, queuedEvent)
+  accounting.bytes += queuedEventBytes + (accounting.queue.length === 1 ? 0 : 1)
+  refreshAccountingEdges(accounting)
+}
+
+const checkEnqueueCapacity = (
+  connectorStatus: ConnectorStatus,
+  queue: QueuedTransactionEvent[],
+  accounting: TransactionEventQueueAccounting,
+  insertionIndex: number,
+  queuedEventWithMetadata: QueuedTransactionEvent,
+  queuedEventBytes: number,
+  eventKey: string,
+  limits: QueueLimits,
+  rejectionRequired: boolean
+): EnqueueCapacityCheckResult => {
+  const projectedBytes = accounting.bytes + queuedEventBytes + (isEmpty(queue) ? 0 : 1)
+  if (queue.length + 1 <= limits.maxLength && projectedBytes <= limits.maxBytes) return {}
+  const { simulatedConnectorStatus, simulatedQueuedEvent } = buildSimulatedEnqueueContext(
+    connectorStatus,
+    queue,
+    accounting,
+    insertionIndex,
+    queuedEventWithMetadata,
+    queuedEventBytes,
+    eventKey,
+    projectedBytes
+  )
+  const simulatedBound = boundTransactionEventQueueToLimits(
+    simulatedConnectorStatus,
+    simulatedQueuedEvent,
+    limits.maxLength,
+    limits.maxBytes,
+    limits.targetLength,
+    limits.targetBytes
+  )
+  if (simulatedBound.overLimit && rejectionRequired) {
+    return { rejection: createCapacityRejectionResult(accounting.bytes, queue) }
+  }
+  // Rollback state is consumed only when the real insertion is rejected below.
+  // Skip the full deep clone for lifecycle cores that do not require the
+  // candidate to exceed the byte cap on its own so the saturated append path
+  // stays allocation-light.
+  if (rejectionRequired) {
+    return {
+      rollbackState: {
+        intervalCarry:
+          connectorStatus.transactionEnergyActiveImportIntervalCarry == null
+            ? undefined
+            : { ...connectorStatus.transactionEnergyActiveImportIntervalCarry },
+        queueSnapshot: queue.map(existingEvent => ({
+          queuedEvent: existingEvent,
+          value: clone(existingEvent),
+        })),
+      },
+    }
+  }
+  return {}
+}
+
 /**
  * Inserts one event in transaction sequence order and applies permitted queue compaction.
  * Cached byte and identity accounting makes the common append path O(1).
@@ -1072,191 +1348,47 @@ export const enqueueBoundedTransactionEvent = (
   const { queue } = accounting
   const transactionId = queuedEvent.request.transactionInfo.transactionId
   const isUpdatedEvent = queuedEvent.request.eventType === OCPP20TransactionEventEnumType.Updated
-  const maxLength = isUpdatedEvent
-    ? MAX_UPDATED_TRANSACTION_EVENT_QUEUE_LENGTH
-    : Constants.MAX_TRANSACTION_EVENT_QUEUE_LENGTH
-  const maxBytes = isUpdatedEvent
-    ? MAX_UPDATED_TRANSACTION_EVENT_QUEUE_BYTES
-    : Constants.MAX_TRANSACTION_EVENT_QUEUE_BYTES
-  const targetLength = isUpdatedEvent ? maxLength : MAX_UPDATED_TRANSACTION_EVENT_QUEUE_LENGTH
-  const targetBytes = isUpdatedEvent ? maxBytes : MAX_UPDATED_TRANSACTION_EVENT_QUEUE_BYTES
+  const limits = getQueueLimits(isUpdatedEvent)
   const eventKey = getQueuedTransactionEventKey(transactionId, queuedEvent.seqNo)
   if (accounting.eventKeys.has(eventKey)) {
-    const bounded = boundTransactionEventQueue(connectorStatus)
-    return { ...bounded, inserted: false }
+    return { ...boundTransactionEventQueue(connectorStatus), inserted: false }
   }
-
-  let insertionIndex = queue.length
-  const lastEvent = queue.at(-1)
-  if (
-    lastEvent != null &&
-    (lastEvent.request.transactionInfo.transactionId !== transactionId ||
-      lastEvent.seqNo >= queuedEvent.seqNo)
-  ) {
-    for (let index = queue.length - 1; index >= 0; index--) {
-      const existingEvent = queue[index]
-      if (existingEvent.request.transactionInfo.transactionId !== transactionId) continue
-      insertionIndex = existingEvent.seqNo < queuedEvent.seqNo ? index + 1 : index
-      if (existingEvent.seqNo < queuedEvent.seqNo) break
-    }
-  }
-
+  const insertionIndex = findTransactionEventInsertionIndex(queue, transactionId, queuedEvent.seqNo)
   const queuedEventWithMetadata =
     queuedEvent.deliveryAttempted == null
       ? { ...queuedEvent, deliveryAttempted: false }
       : queuedEvent
   const queuedEventBytes = getQueuedTransactionEventBytes(queuedEventWithMetadata)
-  const candidateExceedsByteLimit = queuedEventBytes + 2 > maxBytes
-  const projectedBytes = accounting.bytes + queuedEventBytes + (isEmpty(queue) ? 0 : 1)
-  let rollbackQueueSnapshot:
-    readonly { queuedEvent: QueuedTransactionEvent; value: QueuedTransactionEvent }[] | undefined
-  let rollbackIntervalCarry: Record<string, number> | undefined
-  if (queue.length + 1 > maxLength || projectedBytes > maxBytes) {
-    const simulatedQueue = queue.map(event => clone(event))
-    const simulatedQueuedEvent = clone(queuedEventWithMetadata)
-    simulatedQueue.splice(insertionIndex, 0, simulatedQueuedEvent)
-    const simulatedConnectorStatus = {
-      ...connectorStatus,
-      ...(connectorStatus.transactionEnergyActiveImportIntervalCarry != null && {
-        transactionEnergyActiveImportIntervalCarry: {
-          ...connectorStatus.transactionEnergyActiveImportIntervalCarry,
-        },
-      }),
-      transactionEventQueue: simulatedQueue,
-    }
-    const simulatedEventBytes = new Map<QueuedTransactionEvent, number>()
-    for (const [index, simulatedEvent] of simulatedQueue.entries()) {
-      if (index === insertionIndex) {
-        simulatedEventBytes.set(simulatedEvent, queuedEventBytes)
-      } else {
-        const sourceIndex = index < insertionIndex ? index : index - 1
-        simulatedEventBytes.set(simulatedEvent, accounting.eventBytes.get(queue[sourceIndex]) ?? 0)
-      }
-    }
-    const simulatedEndedEventCounts = new Map(accounting.endedEventCounts)
-    if (queuedEvent.request.eventType === OCPP20TransactionEventEnumType.Ended) {
-      simulatedEndedEventCounts.set(
-        transactionId,
-        (simulatedEndedEventCounts.get(transactionId) ?? 0) + 1
-      )
-    }
-    transactionEventQueueAccounting.set(simulatedConnectorStatus, {
-      bytes: projectedBytes,
-      endedEventCounts: simulatedEndedEventCounts,
-      eventBytes: simulatedEventBytes,
-      eventKeys: new Set([...accounting.eventKeys, eventKey]),
-      first: simulatedQueue[0],
-      last: simulatedQueue.at(-1),
-      queue: simulatedQueue,
-      stagedEndedEventCounts: new Map(accounting.stagedEndedEventCounts),
-    })
-    const inFlightEvent = inFlightTransactionEvents.get(connectorStatus)
-    if (inFlightEvent != null) {
-      const inFlightIndex = queue.indexOf(inFlightEvent)
-      if (inFlightIndex >= 0) {
-        const simulatedIndex = inFlightIndex < insertionIndex ? inFlightIndex : inFlightIndex + 1
-        inFlightTransactionEvents.set(simulatedConnectorStatus, simulatedQueue[simulatedIndex])
-      }
-    }
-    for (const [index, event] of queue.entries()) {
-      if (!stagedTransactionEventQueueEntries.has(event)) continue
-      const simulatedIndex = index < insertionIndex ? index : index + 1
-      stagedTransactionEventQueueEntries.add(simulatedQueue[simulatedIndex])
-    }
-    const simulatedBound = boundTransactionEventQueueToLimits(
-      simulatedConnectorStatus,
-      simulatedQueuedEvent,
-      maxLength,
-      maxBytes,
-      targetLength,
-      targetBytes
-    )
-    if (simulatedBound.overLimit && (!isLifecycleEvent || candidateExceedsByteLimit)) {
-      if (!hadQueue) {
-        delete connectorStatus.transactionEventQueue
-        transactionEventQueueAccounting.delete(connectorStatus)
-      }
-      return {
-        bytes: accounting.bytes,
-        capacityRejected: true,
-        changed: false,
-        inserted: false,
-        overLimit:
-          queue.length > Constants.MAX_TRANSACTION_EVENT_QUEUE_LENGTH ||
-          accounting.bytes > Constants.MAX_TRANSACTION_EVENT_QUEUE_BYTES,
-        removedEvents: [],
-      }
-    }
-    // Rollback state is consumed only when the real insertion is rejected
-    // below; for a lifecycle core that requires the candidate to exceed the
-    // byte cap on its own. Skip the full deep clone otherwise so the saturated
-    // append path stays allocation-light.
-    if (!isLifecycleEvent || candidateExceedsByteLimit) {
-      rollbackQueueSnapshot = queue.map(existingEvent => ({
-        queuedEvent: existingEvent,
-        value: clone(existingEvent),
-      }))
-      rollbackIntervalCarry =
-        connectorStatus.transactionEnergyActiveImportIntervalCarry == null
-          ? undefined
-          : { ...connectorStatus.transactionEnergyActiveImportIntervalCarry }
-    }
+  const rejectionRequired = !isLifecycleEvent || queuedEventBytes + 2 > limits.maxBytes
+  const capacity = checkEnqueueCapacity(
+    connectorStatus,
+    queue,
+    accounting,
+    insertionIndex,
+    queuedEventWithMetadata,
+    queuedEventBytes,
+    eventKey,
+    limits,
+    rejectionRequired
+  )
+  if (capacity.rejection != null) {
+    deleteEmptyQueueState(connectorStatus, hadQueue, queue)
+    return capacity.rejection
   }
-  queuedEvent.deliveryAttempted ??= false
-  queue.splice(insertionIndex, 0, queuedEvent)
-  accounting.eventBytes.set(queuedEvent, queuedEventBytes)
-  accounting.eventKeys.add(eventKey)
-  if (queuedEvent.request.eventType === OCPP20TransactionEventEnumType.Ended) {
-    accounting.endedEventCounts.set(
-      transactionId,
-      (accounting.endedEventCounts.get(transactionId) ?? 0) + 1
-    )
-  }
-  accounting.bytes += queuedEventBytes + (queue.length === 1 ? 0 : 1)
-  refreshAccountingEdges(accounting)
+  applyQueuedEventInsertion(accounting, queuedEvent, queuedEventBytes, eventKey, insertionIndex)
   const bounded = boundTransactionEventQueueToLimits(
     connectorStatus,
     queuedEvent,
-    maxLength,
-    maxBytes,
-    targetLength,
-    targetBytes
+    limits.maxLength,
+    limits.maxBytes,
+    limits.targetLength,
+    limits.targetBytes
   )
-  if (bounded.overLimit && (!isLifecycleEvent || candidateExceedsByteLimit)) {
-    if (rollbackQueueSnapshot != null) {
-      for (const { queuedEvent: existingEvent, value } of rollbackQueueSnapshot) {
-        for (const key of Object.keys(existingEvent)) Reflect.deleteProperty(existingEvent, key)
-        Object.assign(existingEvent, value)
-      }
-      queue.splice(
-        0,
-        queue.length,
-        ...rollbackQueueSnapshot.map(({ queuedEvent: existingEvent }) => existingEvent)
-      )
-      if (rollbackIntervalCarry == null) {
-        delete connectorStatus.transactionEnergyActiveImportIntervalCarry
-      } else {
-        connectorStatus.transactionEnergyActiveImportIntervalCarry = rollbackIntervalCarry
-      }
-    } else {
-      const candidateIndex = queue.indexOf(queuedEvent)
-      if (candidateIndex >= 0) queue.splice(candidateIndex, 1)
-    }
+  if (bounded.overLimit && rejectionRequired) {
+    restoreRejectedEnqueueState(connectorStatus, queue, queuedEvent, capacity.rollbackState)
     const restoredAccounting = buildTransactionEventQueueAccounting(connectorStatus, queue)
-    if (!hadQueue && isEmpty(queue)) {
-      delete connectorStatus.transactionEventQueue
-      transactionEventQueueAccounting.delete(connectorStatus)
-    }
-    return {
-      bytes: restoredAccounting.bytes,
-      capacityRejected: true,
-      changed: false,
-      inserted: false,
-      overLimit:
-        queue.length > Constants.MAX_TRANSACTION_EVENT_QUEUE_LENGTH ||
-        restoredAccounting.bytes > Constants.MAX_TRANSACTION_EVENT_QUEUE_BYTES,
-      removedEvents: [],
-    }
+    deleteEmptyQueueState(connectorStatus, hadQueue, queue)
+    return createCapacityRejectionResult(restoredAccounting.bytes, queue)
   }
   return { ...bounded, changed: true, inserted: true }
 }
