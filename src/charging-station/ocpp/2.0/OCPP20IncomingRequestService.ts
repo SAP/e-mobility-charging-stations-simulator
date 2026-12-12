@@ -2249,6 +2249,65 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
     }
   }
 
+  private handleMeterValuesTrigger (
+    chargingStation: ChargingStation,
+    commandPayload: OCPP20TriggerMessageRequest,
+    evse: OCPP20TriggerMessageRequest['evse']
+  ): OCPP20TriggerMessageResponse {
+    const evseValidation = this.validateTriggerMessageEvse(chargingStation, evse)
+    if (evseValidation != null) return evseValidation
+    const targetEvseIds = this.resolveMeterValuesTriggerEvseIds(chargingStation, evse)
+    if (!OCPP20ServiceUtils.reserveTriggeredMeterValuesRequests(chargingStation, targetEvseIds)) {
+      return {
+        status: TriggerMessageStatusEnumType.Rejected,
+        statusInfo: {
+          additionalInfo: 'A MeterValues trigger is already pending for a target EVSE',
+          reasonCode: ReasonCodeEnumType.OutOfMemory,
+        },
+      }
+    }
+    const alignedMeasurandsKey = buildConfigKey(
+      OCPP20ComponentName.AlignedDataCtrlr,
+      OCPP20RequiredVariableName.Measurands
+    )
+    const timestamp = new Date()
+    const targetConnectorId = evse?.id != null && evse.id > 0 ? evse.connectorId : undefined
+    const targets: TriggeredMeterValuesTarget[] = []
+    for (const targetEvseId of targetEvseIds) {
+      const evseStatus = chargingStation.getEvseStatus(targetEvseId)
+      const target =
+        evseStatus == null
+          ? undefined
+          : this.buildTriggeredMeterValuesTarget(
+            chargingStation,
+            targetEvseId,
+            evseStatus,
+            alignedMeasurandsKey,
+            timestamp,
+            targetConnectorId
+          )
+      if (target == null) {
+        OCPP20ServiceUtils.releaseTriggeredMeterValuesRequests(chargingStation, targetEvseIds)
+        this.settleReservedMeterValuesSamples(targets)
+        return {
+          status: TriggerMessageStatusEnumType.Rejected,
+          statusInfo: {
+            additionalInfo: `EVSE ${targetEvseId.toString()} has no configured MeterValues sample`,
+            reasonCode: ReasonCodeEnumType.NotEnabled,
+          },
+        }
+      }
+      targets.push(target)
+    }
+    const deliveryTargets: TriggeredMeterValuesDeliveryTarget[] = targets.flatMap(target =>
+      target.samples.flatMap(sample =>
+        sample.delivery == null ? [] : [{ delivery: sample.delivery, evseId: target.evseId }]
+      )
+    )
+    this.triggerMeterValuesReservations.set(commandPayload, { deliveryTargets, targets })
+    return { status: TriggerMessageStatusEnumType.Accepted }
+  }
+
   /**
    * Handles OCPP 2.0.1 CertificateSigned request from central system
    * Receives signed certificate chain from CSMS and stores it in the charging station
@@ -3540,64 +3599,8 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
         case MessageTriggerEnumType.LogStatusNotification:
           return { status: TriggerMessageStatusEnumType.Accepted }
 
-        case MessageTriggerEnumType.MeterValues: {
-          const evseValidation = this.validateTriggerMessageEvse(chargingStation, evse)
-          if (evseValidation != null) return evseValidation
-          const targetEvseIds = this.resolveMeterValuesTriggerEvseIds(chargingStation, evse)
-          if (
-            !OCPP20ServiceUtils.reserveTriggeredMeterValuesRequests(chargingStation, targetEvseIds)
-          ) {
-            return {
-              status: TriggerMessageStatusEnumType.Rejected,
-              statusInfo: {
-                additionalInfo: 'A MeterValues trigger is already pending for a target EVSE',
-                reasonCode: ReasonCodeEnumType.OutOfMemory,
-              },
-            }
-          }
-          const alignedMeasurandsKey = buildConfigKey(
-            OCPP20ComponentName.AlignedDataCtrlr,
-            OCPP20RequiredVariableName.Measurands
-          )
-          const timestamp = new Date()
-          const targetConnectorId = evse?.id != null && evse.id > 0 ? evse.connectorId : undefined
-          const targets: TriggeredMeterValuesTarget[] = []
-          for (const targetEvseId of targetEvseIds) {
-            const evseStatus = chargingStation.getEvseStatus(targetEvseId)
-            const target =
-              evseStatus == null
-                ? undefined
-                : this.buildTriggeredMeterValuesTarget(
-                  chargingStation,
-                  targetEvseId,
-                  evseStatus,
-                  alignedMeasurandsKey,
-                  timestamp,
-                  targetConnectorId
-                )
-            if (target == null) {
-              OCPP20ServiceUtils.releaseTriggeredMeterValuesRequests(chargingStation, targetEvseIds)
-              for (const reservedTarget of targets) {
-                for (const sample of reservedTarget.samples) sample.delivery?.settle(true)
-              }
-              return {
-                status: TriggerMessageStatusEnumType.Rejected,
-                statusInfo: {
-                  additionalInfo: `EVSE ${targetEvseId.toString()} has no configured MeterValues sample`,
-                  reasonCode: ReasonCodeEnumType.NotEnabled,
-                },
-              }
-            }
-            targets.push(target)
-          }
-          const deliveryTargets: TriggeredMeterValuesDeliveryTarget[] = targets.flatMap(target =>
-            target.samples.flatMap(sample =>
-              sample.delivery == null ? [] : [{ delivery: sample.delivery, evseId: target.evseId }]
-            )
-          )
-          this.triggerMeterValuesReservations.set(commandPayload, { deliveryTargets, targets })
-          return { status: TriggerMessageStatusEnumType.Accepted }
-        }
+        case MessageTriggerEnumType.MeterValues:
+          return this.handleMeterValuesTrigger(chargingStation, commandPayload, evse)
 
         case MessageTriggerEnumType.StatusNotification: {
           const evseValidation = this.validateTriggerMessageEvse(chargingStation, evse)
@@ -3605,44 +3608,8 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
           return { status: TriggerMessageStatusEnumType.Accepted }
         }
 
-        case MessageTriggerEnumType.TransactionEvent: {
-          const evseValidation = this.validateTriggerMessageEvse(chargingStation, evse)
-          if (evseValidation != null) {
-            return evseValidation
-          }
-          const activeTargets = this.resolveActiveTransactionConnectors(chargingStation, evse)
-          if (isEmpty(activeTargets)) {
-            return {
-              status: TriggerMessageStatusEnumType.Rejected,
-              statusInfo: {
-                additionalInfo: 'No active transaction to trigger a TransactionEvent for',
-                reasonCode: ReasonCodeEnumType.TxNotFound,
-              },
-            }
-          }
-          const reservedTargets: TriggeredTransactionEventTarget[] = []
-          for (const target of activeTargets) {
-            const reservation = OCPP20ServiceUtils.reserveTriggeredTransactionEventDelivery(
-              chargingStation,
-              target.connectorId,
-              target.evseId,
-              target.transactionId
-            )
-            if (reservation == null) {
-              for (const reservedTarget of reservedTargets) reservedTarget.reservation.release()
-              return {
-                status: TriggerMessageStatusEnumType.Rejected,
-                statusInfo: {
-                  additionalInfo: 'A TransactionEvent trigger is already pending for a target',
-                  reasonCode: ReasonCodeEnumType.OutOfMemory,
-                },
-              }
-            }
-            reservedTargets.push({ ...target, reservation })
-          }
-          this.triggerTransactionEventReservations.set(commandPayload, reservedTargets)
-          return { status: TriggerMessageStatusEnumType.Accepted }
-        }
+        case MessageTriggerEnumType.TransactionEvent:
+          return this.handleTransactionEventTrigger(chargingStation, commandPayload, evse)
 
         default:
           logger.warn(
@@ -3840,6 +3807,47 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
     return {
       status: UpdateFirmwareStatusEnumType.Accepted,
     }
+  }
+
+  private handleTransactionEventTrigger (
+    chargingStation: ChargingStation,
+    commandPayload: OCPP20TriggerMessageRequest,
+    evse: OCPP20TriggerMessageRequest['evse']
+  ): OCPP20TriggerMessageResponse {
+    const evseValidation = this.validateTriggerMessageEvse(chargingStation, evse)
+    if (evseValidation != null) return evseValidation
+    const activeTargets = this.resolveActiveTransactionConnectors(chargingStation, evse)
+    if (isEmpty(activeTargets)) {
+      return {
+        status: TriggerMessageStatusEnumType.Rejected,
+        statusInfo: {
+          additionalInfo: 'No active transaction to trigger a TransactionEvent for',
+          reasonCode: ReasonCodeEnumType.TxNotFound,
+        },
+      }
+    }
+    const reservedTargets: TriggeredTransactionEventTarget[] = []
+    for (const target of activeTargets) {
+      const reservation = OCPP20ServiceUtils.reserveTriggeredTransactionEventDelivery(
+        chargingStation,
+        target.connectorId,
+        target.evseId,
+        target.transactionId
+      )
+      if (reservation == null) {
+        for (const reservedTarget of reservedTargets) reservedTarget.reservation.release()
+        return {
+          status: TriggerMessageStatusEnumType.Rejected,
+          statusInfo: {
+            additionalInfo: 'A TransactionEvent trigger is already pending for a target',
+            reasonCode: ReasonCodeEnumType.OutOfMemory,
+          },
+        }
+      }
+      reservedTargets.push({ ...target, reservation })
+    }
+    this.triggerTransactionEventReservations.set(commandPayload, reservedTargets)
+    return { status: TriggerMessageStatusEnumType.Accepted }
   }
 
   private hasEvseActiveTransactions (evse: EvseStatus): boolean {
@@ -4061,14 +4069,6 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
     }
   }
 
-  // eslint-disable-next-line perfectionist/sort-classes
-  private isResetLifecycleCurrent (
-    chargingStation: ChargingStation,
-    lifecycleSignal: AbortSignal
-  ): boolean {
-    return chargingStation.lifecycleAbortSignal === lifecycleSignal && !lifecycleSignal.aborted
-  }
-
   private releaseReportDataReservation (
     chargingStation: ChargingStation,
     stationState: OCPP20StationState,
@@ -4082,6 +4082,14 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
     stationState.reportDataReservations.delete(requestId)
     stationState.reportDataCache.delete(requestId)
     reservation.release()
+  }
+
+  // eslint-disable-next-line perfectionist/sort-classes
+  private isResetLifecycleCurrent (
+    chargingStation: ChargingStation,
+    lifecycleSignal: AbortSignal
+  ): boolean {
+    return chargingStation.lifecycleAbortSignal === lifecycleSignal && !lifecycleSignal.aborted
   }
 
   private resetActiveFirmwareUpdateState (stationState: OCPP20StationState): void {
@@ -4974,6 +4982,12 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
           OCPP20ConnectorStatusEnumType.Unavailable
         )
       }
+    }
+  }
+
+  private settleReservedMeterValuesSamples (targets: TriggeredMeterValuesTarget[]): void {
+    for (const reservedTarget of targets) {
+      for (const sample of reservedTarget.samples) sample.delivery?.settle(true)
     }
   }
 
