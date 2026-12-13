@@ -2674,8 +2674,7 @@ export class ChargingStation extends EventEmitter {
             !Object.values(SupervisionUrlDistribution).includes(supervisionUrlDistribution)
           ) {
             logger.warn(
-              // eslint-disable-next-line @typescript-eslint/no-base-to-string
-              `${this.logPrefix()} ${moduleName}.getConfiguredSupervisionUrl: Unknown supervision url distribution '${supervisionUrlDistribution}' in configuration from values '${SupervisionUrlDistribution.toString()}', defaulting to '${
+              `${this.logPrefix()} ${moduleName}.getConfiguredSupervisionUrl: Unknown supervision url distribution '${supervisionUrlDistribution}' in configuration from values '${Object.values(SupervisionUrlDistribution).join(', ')}', defaulting to '${
                 SupervisionUrlDistribution.CHARGING_STATION_AFFINITY
               }'`
             )
