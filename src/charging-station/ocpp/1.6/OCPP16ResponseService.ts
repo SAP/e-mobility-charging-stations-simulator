@@ -522,8 +522,7 @@ export class OCPP16ResponseService extends OCPPResponseService {
     ) {
       logger.warn(
         `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: Trying to start a transaction on connector id ${connectorId.toString()} with status ${
-          // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-          connectorStatus?.status
+          connectorStatus?.status ?? 'unknown'
         }`
       )
       return
@@ -541,14 +540,12 @@ export class OCPP16ResponseService extends OCPPResponseService {
     if (!idTokenAccepted) {
       logger.warn(
         `${chargingStation.logPrefix()} ${moduleName}.handleResponseStartTransaction: Starting transaction with id ${payload.transactionId.toString()} REJECTED on ${
-          // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-          chargingStation.stationInfo?.chargingStationId
+          chargingStation.stationInfo?.chargingStationId ?? 'unknown'
         }#${connectorId.toString()} with status '${payload.idTagInfo.status}', idTag '${truncateId(
           requestPayload.idTag
         )}'${
           OCPP16ServiceUtils.hasReservation(chargingStation, connectorId, requestPayload.idTag)
-            ? // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-              `, reservationId '${requestPayload.reservationId?.toString()}'`
+            ? `, reservationId '${requestPayload.reservationId?.toString() ?? 'unknown'}'`
             : ''
         }`
       )
@@ -668,10 +665,8 @@ export class OCPP16ResponseService extends OCPPResponseService {
       OCPP16ServiceUtils.stopUpdatedMeterValues(chargingStation, transactionConnectorId)
     }
     const logMsg = `${chargingStation.logPrefix()} ${moduleName}.handleResponseStopTransaction: Transaction with id ${requestPayload.transactionId.toString()} STOPPED on ${
-      // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-      chargingStation.stationInfo?.chargingStationId
-      // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-    }#${transactionConnectorId.toString()} with status '${payload.idTagInfo?.status}'`
+      chargingStation.stationInfo?.chargingStationId ?? 'unknown'
+    }#${transactionConnectorId.toString()} with status '${payload.idTagInfo?.status ?? 'unknown'}'`
     if (
       payload.idTagInfo == null ||
       payload.idTagInfo.status === OCPP16AuthorizationStatus.ACCEPTED

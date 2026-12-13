@@ -222,8 +222,7 @@ export class AutomaticTransactionGenerator {
     const connectorStatus = this.chargingStation.getConnectorStatus(connectorId)
     if (connectorStatus?.transactionStarted === true) {
       logger.info(
-        // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-        `${this.logPrefix(connectorId)} ${moduleName}.canStartConnector: Entered in transaction loop while a transaction ${connectorStatus.transactionId?.toString()} is already started on connector ${connectorId.toString()}`
+        `${this.logPrefix(connectorId)} ${moduleName}.canStartConnector: Entered in transaction loop while a transaction ${connectorStatus.transactionId?.toString() ?? 'unknown'} is already started on connector ${connectorId.toString()}`
       )
       return false
     }
@@ -373,10 +372,10 @@ export class AutomaticTransactionGenerator {
               )
             )
             logger.info(
-              // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-              `${this.logPrefix(connectorId)} ${moduleName}.internalStartConnector: Transaction started with id ${this.chargingStation
-                .getConnectorStatus(connectorId)
-                ?.transactionId?.toString()} and will stop in ${formatDurationMilliSeconds(waitTrxEnd)}`
+              `${this.logPrefix(connectorId)} ${moduleName}.internalStartConnector: Transaction started with id ${
+                this.chargingStation.getConnectorStatus(connectorId)?.transactionId?.toString() ??
+                'unknown'
+              } and will stop in ${formatDurationMilliSeconds(waitTrxEnd)}`
             )
             await interruptibleSleep(waitTrxEnd, abortController.signal) // NOSONAR -- sequential by design
             await this.stopTransaction(connectorId) // NOSONAR -- sequential by design
@@ -550,10 +549,10 @@ export class AutomaticTransactionGenerator {
     let result: StopTransactionResult | undefined
     if (this.chargingStation.getConnectorStatus(connectorId)?.transactionStarted === true) {
       logger.info(
-        // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-        `${this.logPrefix(connectorId)} ${moduleName}.stopTransaction: Stop transaction with id ${this.chargingStation
-          .getConnectorStatus(connectorId)
-          ?.transactionId?.toString()}`
+        `${this.logPrefix(connectorId)} ${moduleName}.stopTransaction: Stop transaction with id ${
+          this.chargingStation.getConnectorStatus(connectorId)?.transactionId?.toString() ??
+          'unknown'
+        }`
       )
       result = await stopTransactionOnConnector(this.chargingStation, connectorId, reason)
       const connectorStatus = this.connectorsStatus.get(connectorId)
@@ -665,8 +664,7 @@ export class AutomaticTransactionGenerator {
       if (transactionStatus?.transactionStarted !== true && !remoteStartReserved) return
       if (!logged) {
         logger.info(
-          // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-          `${this.logPrefix(connectorId)} ${moduleName}.waitRunningTransactionStopped: Transaction loop waiting for transaction ${transactionStatus.transactionId?.toString()} on connector ${connectorId.toString()} to be released`
+          `${this.logPrefix(connectorId)} ${moduleName}.waitRunningTransactionStopped: Transaction loop waiting for transaction ${transactionStatus.transactionId?.toString() ?? 'unknown'} on connector ${connectorId.toString()} to be released`
         )
         logged = true
       }

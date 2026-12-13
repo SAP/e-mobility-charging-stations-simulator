@@ -259,8 +259,7 @@ const buildChargingProfilesLimit = (
   chargingStation: ChargingStation,
   chargingProfilesLimit: ChargingProfilesLimit
 ): number => {
-  // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-  const errorMsg = `Unknown ${chargingStation.stationInfo?.currentOutType} currentOutType in charging station information, cannot build charging profiles limit`
+  const errorMsg = `Unknown ${chargingStation.stationInfo?.currentOutType ?? 'unknown'} currentOutType in charging station information, cannot build charging profiles limit`
   const { chargingProfile, limit } = chargingProfilesLimit
   const chargingSchedule = getSingleChargingSchedule(
     chargingProfile,

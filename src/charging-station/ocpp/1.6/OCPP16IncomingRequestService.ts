@@ -1991,10 +1991,7 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
       csChargingProfiles.transactionId !== connectorStatus.transactionId
     ) {
       logger.warn(
-        `${chargingStation.logPrefix()} ${moduleName}.handleRequestSetChargingProfile: Trying to set transaction charging profile(s) on connector ${connectorId.toString()} with a different transaction id ${
-          csChargingProfiles.transactionId.toString()
-          // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-        } than the started transaction id ${connectorStatus.transactionId?.toString()}`
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestSetChargingProfile: Trying to set transaction charging profile(s) on connector ${connectorId.toString()} with a different transaction id ${csChargingProfiles.transactionId.toString()} than the started transaction id ${connectorStatus.transactionId?.toString() ?? 'unknown'}`
       )
       return OCPP16Constants.OCPP_SET_CHARGING_PROFILE_RESPONSE_REJECTED
     }
@@ -2270,13 +2267,10 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     const connectorStatus = chargingStation.getConnectorStatus(connectorId)
     logger.debug(
       `${chargingStation.logPrefix()} ${moduleName}.notifyRemoteStartTransactionRejected: Remote start transaction REJECTED on ${
-        // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-        chargingStation.stationInfo?.chargingStationId
+        chargingStation.stationInfo?.chargingStationId ?? 'unknown'
       }#${connectorId.toString()}, idTag '${truncateId(idTag)}', availability '${
-        // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-        connectorStatus?.availability
-        // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-      }', status '${connectorStatus?.status}'`
+        connectorStatus?.availability ?? 'unknown'
+      }', status '${connectorStatus?.status ?? 'unknown'}'`
     )
     return OCPP16Constants.OCPP_RESPONSE_REJECTED
   }
@@ -2679,8 +2673,7 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     }
     throw new OCPPError(
       ErrorType.GENERIC_ERROR,
-      // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-      `Diagnostics transfer failed with error code ${accessResponse.code.toString()}|${uploadResponse?.code.toString()}`,
+      `Diagnostics transfer failed with error code ${accessResponse.code.toString()}|${uploadResponse?.code.toString() ?? 'unknown'}`,
       OCPP16IncomingRequestCommand.GET_DIAGNOSTICS
     )
   }

@@ -186,10 +186,8 @@ export class PerformanceStatistics {
     if (performanceStorageConfiguration.enabled === true) {
       logger.info(
         `${this.logPrefix()} ${moduleName}.start: Storage enabled: type ${
-          // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-          performanceStorageConfiguration.type
-          // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-        }, uri: ${performanceStorageConfiguration.uri}`
+          performanceStorageConfiguration.type ?? 'unknown'
+        }, uri: ${performanceStorageConfiguration.uri ?? 'unknown'}`
       )
     }
   }
