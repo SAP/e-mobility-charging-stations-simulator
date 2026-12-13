@@ -6229,7 +6229,7 @@ export class OCPP20ServiceUtils {
    * Iterates the connectors holding an active transaction within the requested scope.
    * @param chargingStation - Target charging station
    * @param evseId - Optional EVSE identifier limiting the scope
-   * @yields Connectors with an active transaction and their resolved EVSE identifier
+   * @yields {{ connectorId: number; evseId: number | undefined }} Connectors with an active transaction and their resolved EVSE identifier
    */
   private static * iterateTransactionConnectors (
     chargingStation: ChargingStation,
