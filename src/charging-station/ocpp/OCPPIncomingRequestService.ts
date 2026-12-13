@@ -119,6 +119,27 @@ export abstract class OCPPIncomingRequestService<
   }
 
   /**
+   * Installs fresh request-service state for a new station lifecycle.
+   * @param chargingStation - Target charging station
+   * @param lifecycleSignal - Lifecycle being activated
+   */
+  public activate (chargingStation: ChargingStation, lifecycleSignal: AbortSignal): void {
+    if (
+      chargingStation.lifecycleAbortSignal !== lifecycleSignal ||
+      lifecycleSignal.aborted ||
+      chargingStation.isStopping()
+    ) {
+      return
+    }
+    const previousState = this.stationsState.get(chargingStation)
+    if (previousState != null && previousState.stopped !== true) {
+      this.resetStationState(previousState)
+      previousState.stopped = true
+    }
+    this.stationsState.set(chargingStation, this.createStationState())
+  }
+
+  /**
    * Applies a configuration change from a trusted local caller (e.g. the Web UI),
    * reusing the version-specific incoming-request spec logic (readonly rejection,
    * value validation, side-effect restarts, reboot signalling) WITHOUT emitting an
@@ -205,25 +226,12 @@ export abstract class OCPPIncomingRequestService<
   }
 
   /**
-   * Installs fresh request-service state for a new station lifecycle.
-   * @param chargingStation - Target charging station
-   * @param lifecycleSignal - Lifecycle being activated
+   * Whether a delivered response may run its command callback during shutdown.
+   * @param _commandName - Delivered incoming command
+   * @returns Whether shutdown permits its callback
    */
-  // eslint-disable-next-line perfectionist/sort-classes
-  public activate (chargingStation: ChargingStation, lifecycleSignal: AbortSignal): void {
-    if (
-      chargingStation.lifecycleAbortSignal !== lifecycleSignal ||
-      lifecycleSignal.aborted ||
-      chargingStation.isStopping()
-    ) {
-      return
-    }
-    const previousState = this.stationsState.get(chargingStation)
-    if (previousState != null && previousState.stopped !== true) {
-      this.resetStationState(previousState)
-      previousState.stopped = true
-    }
-    this.stationsState.set(chargingStation, this.createStationState())
+  protected canDispatchResponseWhileStopping (_commandName: IncomingRequestCommand): boolean {
+    return false
   }
 
   /**
@@ -339,16 +347,6 @@ export abstract class OCPPIncomingRequestService<
    * @param stationState - Per-station state to reset.
    */
   protected abstract resetStationState (stationState: TStationState): void
-
-  /**
-   * Whether a delivered response may run its command callback during shutdown.
-   * @param _commandName - Delivered incoming command
-   * @returns Whether shutdown permits its callback
-   */
-  // eslint-disable-next-line perfectionist/sort-classes
-  protected canDispatchResponseWhileStopping (_commandName: IncomingRequestCommand): boolean {
-    return false
-  }
 
   /**
    * Runs lifecycle-changing work outside the incoming-request admission context.
