@@ -114,3 +114,5 @@ words:
   - nosniff
   - closedby
   - closerequest
+  - NOSONAR
+  - Retransacted
