@@ -1,7 +1,7 @@
 {
-  ".": "5.1.0",
-  "ui/common": "5.1.0",
-  "ui/cli": "5.1.0",
-  "ui/web": "5.1.0",
-  "tests/ocpp-server": "5.1.0"
+  ".": "5.2.0",
+  "ui/common": "5.2.0",
+  "ui/cli": "5.2.0",
+  "ui/web": "5.2.0",
+  "tests/ocpp-server": "5.2.0"
 }
