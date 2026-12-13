@@ -1,6 +1,6 @@
 import { secondsToMilliseconds } from 'date-fns'
 
-import type { ChargingStation } from '../ChargingStation.js'
+import type { ChargingStation, SessionTransactionId } from '../ChargingStation.js'
 
 import { BaseError, OCPPError } from '../../exception/index.js'
 import {
@@ -317,7 +317,7 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
     evseId: number | undefined
     requestedMeterValues: RequestedMeterValues
     requestedPublicKeyIncluded: boolean
-    transactionId: number | string | undefined
+    transactionId: SessionTransactionId
   }):
     | undefined
     | {
@@ -505,7 +505,7 @@ export class ChargingStationWorkerBroadcastChannel extends WorkerBroadcastChanne
     measurandsKey: string
     requestedMeterValues: RequestedMeterValues
     requestedPublicKeyIncluded: boolean
-    transactionId: number | string | undefined
+    transactionId: SessionTransactionId
   }): { meterValues: (OCPP16MeterValue | OCPP20MeterValue)[]; publicKeyIncluded: boolean } {
     const {
       connectorId,

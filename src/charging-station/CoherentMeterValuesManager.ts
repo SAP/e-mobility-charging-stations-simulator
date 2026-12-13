@@ -10,7 +10,7 @@
  *   `IdTagsCache` / `SharedLRUCache`: one instance per `stationInfo.hashId`.
  */
 
-import type { ChargingStation } from './ChargingStation.js'
+import type { ChargingStation, SessionTransactionId } from './ChargingStation.js'
 
 import { BaseError } from '../exception/index.js'
 import { isEmpty, logger } from '../utils/index.js'
@@ -179,7 +179,7 @@ export class CoherentMeterValuesManager {
    * @param transactionId - Transaction identifier.
    * @returns `true` when a session was removed, `false` otherwise.
    */
-  public destroySession (transactionId: number | string | undefined): boolean {
+  public destroySession (transactionId: SessionTransactionId): boolean {
     if (transactionId == null) {
       return false
     }
