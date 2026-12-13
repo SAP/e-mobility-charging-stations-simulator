@@ -527,82 +527,6 @@ export class ChargingStation extends EventEmitter {
     )
   }
 
-  /* eslint-disable perfectionist/sort-classes */
-  /**
-   * Reserves bounded memory for response-delivery callbacks before transport starts.
-   * @param retainedBytes - Serialized frame and callback-owned payload bytes.
-   * @param onCancelled - Releases a response whose transport callback never settles.
-   * @returns The reservation, or `undefined` when the callback budget is exhausted.
-   */
-  public reserveBufferedMessageCallbacks (
-    retainedBytes: number,
-    onCancelled?: () => void
-  ): BufferedMessageCallbackReservation | undefined {
-    if (!Number.isFinite(this.bufferedMessageCallbackCount)) {
-      this.bufferedMessageCallbackCount = 0
-    }
-    if (!Number.isFinite(this.bufferedMessageCallbackBytes)) {
-      this.bufferedMessageCallbackBytes = 0
-    }
-    const bytes = Math.max(0, Number.isFinite(retainedBytes) ? retainedBytes : 0)
-    if (
-      this.bufferedMessageCallbackCount >= MAX_BUFFERED_RESPONSE_CALLBACK_COUNT ||
-      this.bufferedMessageCallbackBytes + bytes > MAX_BUFFERED_RESPONSE_CALLBACK_BYTES
-    ) {
-      return undefined
-    }
-    const reservation = { bytes, onCancelled }
-    this.bufferedMessageCallbackReservations.add(reservation)
-    ++this.bufferedMessageCallbackCount
-    this.bufferedMessageCallbackBytes += bytes
-    return reservation
-  }
-
-  /**
-   * Releases a response callback reservation exactly once.
-   * @param reservation - Reservation to release, if still owned.
-   */
-  public releaseBufferedMessageCallbacks (
-    reservation: BufferedMessageCallbackReservation | undefined
-  ): void {
-    if (reservation == null || !this.bufferedMessageCallbackReservations.delete(reservation)) return
-    --this.bufferedMessageCallbackCount
-    this.bufferedMessageCallbackBytes -= reservation.bytes
-  }
-
-  /**
-   * Cancels every response callback reservation owned by this station lifecycle.
-   * Buffered responses are detached before callbacks run so cancellation cannot
-   * replay stale delivery side effects after a restart.
-   */
-  public releaseAllBufferedMessageCallbacks (): void {
-    const discardedCallbacks: BufferedMessageCallbacks[] = []
-    for (
-      let messageIndex = this.bufferedMessageEntries.length - 1;
-      messageIndex >= 0;
-      messageIndex--
-    ) {
-      if (this.bufferedMessageEntries[messageIndex]?.callbacks == null) continue
-      const callbacks = this.removeBufferedMessageEntry(messageIndex, false)
-      if (callbacks != null) discardedCallbacks.unshift(callbacks)
-    }
-    const reservations = [...this.bufferedMessageCallbackReservations]
-    this.bufferedMessageCallbackReservations.clear()
-    this.bufferedMessageCallbackCount = 0
-    this.bufferedMessageCallbackBytes = 0
-    for (const callbacks of discardedCallbacks) {
-      try {
-        callbacks.onDiscarded?.()
-      } catch (error: unknown) {
-        logger.error(
-          `${this.logPrefix()} ${moduleName}.releaseAllBufferedMessageCallbacks: Buffered message discard callback failed:`,
-          error
-        )
-      }
-    }
-    for (const reservation of reservations) reservation.onCancelled?.()
-  }
-
   /**
    * Buffers an OCPP message for deferred sending when connection is unavailable.
    * @param message - The OCPP message to buffer.
@@ -664,34 +588,6 @@ export class ChargingStation extends EventEmitter {
     return true
   }
 
-  private preemptInFlightCall (message: string): void {
-    const inFlight = this.bufferedMessageInFlight
-    if (inFlight?.isRequest === true && inFlight.waitingForCallGate && inFlight.messageId != null) {
-      try {
-        const [messageType] = JSON.parse(message) as ParsedMessage
-        if (messageType !== MessageType.CALL_MESSAGE) {
-          const cancelled = this.ocppRequestService.cancelOutgoingCallWaiter(
-            this,
-            inFlight.messageId,
-            new OCPPError(
-              ErrorType.GENERIC_ERROR,
-              `Buffered response preempted replay of CALL message id '${inFlight.messageId}'`
-            )
-          )
-          if (!cancelled) {
-            // The gate can hand ownership to this replay immediately before this
-            // callback runs. Retract that now-active CALL so the response is not
-            // stranded behind it.
-            inFlight.retracted = true
-            this.ocppRequestService.releaseOutgoingCall(this, inFlight.messageId)
-          }
-        }
-      } catch {
-        // Malformed frames are discarded by the normal buffered replay path.
-      }
-    }
-  }
-
   /**
    * Applies a configuration change requested by a trusted local caller (e.g. the Web UI),
    * reusing the OCPP-version-specific spec logic (readonly rejection, value validation,
@@ -736,7 +632,6 @@ export class ChargingStation extends EventEmitter {
    *   disconnect or station stop); terminal closes do not reconnect, while other
    *   closes (for example, certificate rotation) reconnect like a server-initiated drop
    */
-  /* eslint-enable perfectionist/sort-classes */
   public closeWSConnection ({ byRequest = false }: { byRequest?: boolean } = {}): void {
     const wsConnection = this.wsConnection
     if (wsConnection?.readyState === WebSocket.OPEN) {
@@ -1474,6 +1369,51 @@ export class ChargingStation extends EventEmitter {
   }
 
   /**
+   * Cancels every response callback reservation owned by this station lifecycle.
+   * Buffered responses are detached before callbacks run so cancellation cannot
+   * replay stale delivery side effects after a restart.
+   */
+  public releaseAllBufferedMessageCallbacks (): void {
+    const discardedCallbacks: BufferedMessageCallbacks[] = []
+    for (
+      let messageIndex = this.bufferedMessageEntries.length - 1;
+      messageIndex >= 0;
+      messageIndex--
+    ) {
+      if (this.bufferedMessageEntries[messageIndex]?.callbacks == null) continue
+      const callbacks = this.removeBufferedMessageEntry(messageIndex, false)
+      if (callbacks != null) discardedCallbacks.unshift(callbacks)
+    }
+    const reservations = [...this.bufferedMessageCallbackReservations]
+    this.bufferedMessageCallbackReservations.clear()
+    this.bufferedMessageCallbackCount = 0
+    this.bufferedMessageCallbackBytes = 0
+    for (const callbacks of discardedCallbacks) {
+      try {
+        callbacks.onDiscarded?.()
+      } catch (error: unknown) {
+        logger.error(
+          `${this.logPrefix()} ${moduleName}.releaseAllBufferedMessageCallbacks: Buffered message discard callback failed:`,
+          error
+        )
+      }
+    }
+    for (const reservation of reservations) reservation.onCancelled?.()
+  }
+
+  /**
+   * Releases a response callback reservation exactly once.
+   * @param reservation - Reservation to release, if still owned.
+   */
+  public releaseBufferedMessageCallbacks (
+    reservation: BufferedMessageCallbackReservation | undefined
+  ): void {
+    if (reservation == null || !this.bufferedMessageCallbackReservations.delete(reservation)) return
+    --this.bufferedMessageCallbackCount
+    this.bufferedMessageCallbackBytes -= reservation.bytes
+  }
+
+  /**
    * Retracts one exact serialized OCPP frame from deferred replay.
    * If that frame is currently being flushed, its eventual send callback is
    * prevented from removing the next queued frame.
@@ -1606,6 +1546,36 @@ export class ChargingStation extends EventEmitter {
       return true
     }
     return false
+  }
+
+  /**
+   * Reserves bounded memory for response-delivery callbacks before transport starts.
+   * @param retainedBytes - Serialized frame and callback-owned payload bytes.
+   * @param onCancelled - Releases a response whose transport callback never settles.
+   * @returns The reservation, or `undefined` when the callback budget is exhausted.
+   */
+  public reserveBufferedMessageCallbacks (
+    retainedBytes: number,
+    onCancelled?: () => void
+  ): BufferedMessageCallbackReservation | undefined {
+    if (!Number.isFinite(this.bufferedMessageCallbackCount)) {
+      this.bufferedMessageCallbackCount = 0
+    }
+    if (!Number.isFinite(this.bufferedMessageCallbackBytes)) {
+      this.bufferedMessageCallbackBytes = 0
+    }
+    const bytes = Math.max(0, Number.isFinite(retainedBytes) ? retainedBytes : 0)
+    if (
+      this.bufferedMessageCallbackCount >= MAX_BUFFERED_RESPONSE_CALLBACK_COUNT ||
+      this.bufferedMessageCallbackBytes + bytes > MAX_BUFFERED_RESPONSE_CALLBACK_BYTES
+    ) {
+      return undefined
+    }
+    const reservation = { bytes, onCancelled }
+    this.bufferedMessageCallbackReservations.add(reservation)
+    ++this.bufferedMessageCallbackCount
+    this.bufferedMessageCallbackBytes += bytes
+    return reservation
   }
 
   /**
@@ -4109,6 +4079,34 @@ export class ChargingStation extends EventEmitter {
     delete this.bootNotificationResponse
     this.sharedLRUCache.deleteChargingStationConfiguration(this.configurationFileHash)
     this.emitChargingStationEvent(ChargingStationEvents.stopped)
+  }
+
+  private preemptInFlightCall (message: string): void {
+    const inFlight = this.bufferedMessageInFlight
+    if (inFlight?.isRequest === true && inFlight.waitingForCallGate && inFlight.messageId != null) {
+      try {
+        const [messageType] = JSON.parse(message) as ParsedMessage
+        if (messageType !== MessageType.CALL_MESSAGE) {
+          const cancelled = this.ocppRequestService.cancelOutgoingCallWaiter(
+            this,
+            inFlight.messageId,
+            new OCPPError(
+              ErrorType.GENERIC_ERROR,
+              `Buffered response preempted replay of CALL message id '${inFlight.messageId}'`
+            )
+          )
+          if (!cancelled) {
+            // The gate can hand ownership to this replay immediately before this
+            // callback runs. Retract that now-active CALL so the response is not
+            // stranded behind it.
+            inFlight.retracted = true
+            this.ocppRequestService.releaseOutgoingCall(this, inFlight.messageId)
+          }
+        }
+      } catch {
+        // Malformed frames are discarded by the normal buffered replay path.
+      }
+    }
   }
 
   /**
