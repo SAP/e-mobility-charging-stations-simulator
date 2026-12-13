@@ -7077,7 +7077,7 @@ export class OCPP20ServiceUtils {
       meterValue: OCPP20MeterValue
       stationAlignedPhysicalIntervalEnergyWh: number | undefined
       transactionAlignedIntervalEnergyWh: number
-      transactionId: number | string | undefined
+      transactionId: SessionTransactionId
     }
   ): void {
     const { chargingStation } = context
@@ -7935,7 +7935,7 @@ export class OCPP20ServiceUtils {
     state: ClockAlignedEvseSweepState,
     connectorId: number,
     connectorStatus: ConnectorStatus,
-    transactionId: number | string | undefined,
+    transactionId: SessionTransactionId,
     transactionMeterValueDelivery: TransactionMeterValueDelivery | undefined,
     consumption: ClockAlignedIntervalBaselineConsumption
   ): void {
@@ -8113,7 +8113,7 @@ export class OCPP20ServiceUtils {
     useInitialActiveIntervalObservation: boolean,
     sharedEvseEnergyOwnerConnectorId: number | undefined,
     connectorId: number,
-    transactionId: number | string | undefined
+    transactionId: SessionTransactionId
   ): OCPP20MeterValue {
     const filterIntervalSamples = (source: OCPP20MeterValue): OCPP20MeterValue => ({
       ...source,

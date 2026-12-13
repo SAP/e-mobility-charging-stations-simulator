@@ -2810,7 +2810,7 @@ const buildCoherentModeMeterValue = (
 const appendSocSampledValue = (
   chargingStation: ChargingStation,
   context: MeterValueAppendContext,
-  transactionId: number | string | undefined
+  transactionId: SessionTransactionId
 ): void => {
   if (transactionId == null) return
   const socMeasurand = buildSocMeasurandValue(
@@ -3091,7 +3091,7 @@ const resolveEnergyBuildIntervals = (
     previousEnergyUpdate: Date | undefined
     timestamp: Date
     transactionBegin: boolean
-    transactionId: number | string | undefined
+    transactionId: SessionTransactionId
   }
 ): {
   energyInterval: number
@@ -3172,7 +3172,7 @@ const updateEnergyRegisterState = (
     timestamp: Date
     transactionBegin: boolean
     transactionEnergyValue: number
-    transactionId: number | string | undefined
+    transactionId: SessionTransactionId
   }
 ): number | undefined => {
   const {
@@ -3247,7 +3247,7 @@ const resolveIntervalEnergyValue = (options: {
   energyIntervalWhOverride: number | undefined
   intervalBaselineKey: string
   transactionEnergyValue: number
-  transactionId: number | string | undefined
+  transactionId: SessionTransactionId
 }): number => {
   const {
     connectorStatus,
