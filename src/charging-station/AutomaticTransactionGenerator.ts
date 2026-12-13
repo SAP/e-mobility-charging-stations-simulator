@@ -372,9 +372,10 @@ export class AutomaticTransactionGenerator {
               )
             )
             logger.info(
-              `${this.logPrefix(connectorId)} ${moduleName}.internalStartConnector: Transaction started with id ${this.chargingStation
-                .getConnectorStatus(connectorId)
-                ?.transactionId?.toString() ?? 'unknown'} and will stop in ${formatDurationMilliSeconds(waitTrxEnd)}`
+              `${this.logPrefix(connectorId)} ${moduleName}.internalStartConnector: Transaction started with id ${
+                this.chargingStation.getConnectorStatus(connectorId)?.transactionId?.toString() ??
+                'unknown'
+              } and will stop in ${formatDurationMilliSeconds(waitTrxEnd)}`
             )
             await interruptibleSleep(waitTrxEnd, abortController.signal) // NOSONAR -- sequential by design
             await this.stopTransaction(connectorId) // NOSONAR -- sequential by design
@@ -548,9 +549,10 @@ export class AutomaticTransactionGenerator {
     let result: StopTransactionResult | undefined
     if (this.chargingStation.getConnectorStatus(connectorId)?.transactionStarted === true) {
       logger.info(
-        `${this.logPrefix(connectorId)} ${moduleName}.stopTransaction: Stop transaction with id ${this.chargingStation
-          .getConnectorStatus(connectorId)
-          ?.transactionId?.toString() ?? 'unknown'}`
+        `${this.logPrefix(connectorId)} ${moduleName}.stopTransaction: Stop transaction with id ${
+          this.chargingStation.getConnectorStatus(connectorId)?.transactionId?.toString() ??
+          'unknown'
+        }`
       )
       result = await stopTransactionOnConnector(this.chargingStation, connectorId, reason)
       const connectorStatus = this.connectorsStatus.get(connectorId)

@@ -194,9 +194,7 @@ const checkConnectorStatusTransition = (
         chargingStation.stationInfo.ocppVersion
       } connector id ${connectorId.toString()} status transition from '${
         chargingStation.getConnectorStatus(connectorId, evseId)?.status ?? 'unknown'
-      }' to '${
-        status ?? 'unknown'
-      }' is not allowed`
+      }' to '${status ?? 'unknown'}' is not allowed`
     )
   }
   return transitionAllowed

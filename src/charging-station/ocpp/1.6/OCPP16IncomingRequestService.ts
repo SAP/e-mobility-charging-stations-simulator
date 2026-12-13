@@ -1991,9 +1991,7 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
       csChargingProfiles.transactionId !== connectorStatus.transactionId
     ) {
       logger.warn(
-        `${chargingStation.logPrefix()} ${moduleName}.handleRequestSetChargingProfile: Trying to set transaction charging profile(s) on connector ${connectorId.toString()} with a different transaction id ${
-          csChargingProfiles.transactionId.toString()
-        } than the started transaction id ${connectorStatus.transactionId?.toString() ?? 'unknown'}`
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestSetChargingProfile: Trying to set transaction charging profile(s) on connector ${connectorId.toString()} with a different transaction id ${csChargingProfiles.transactionId.toString()} than the started transaction id ${connectorStatus.transactionId?.toString() ?? 'unknown'}`
       )
       return OCPP16Constants.OCPP_SET_CHARGING_PROFILE_RESPONSE_REJECTED
     }
