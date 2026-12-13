@@ -424,8 +424,7 @@ const validateMeasurandValue = (
     logger.error(
       `${chargingStation.logPrefix()} ${moduleName}.validateMeasurandValue: MeterValues measurand ${
         measurand ?? MeterValueMeasurand.ENERGY_ACTIVE_IMPORT_REGISTER
-        // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-      }: connector id ${connectorId.toString()}${phaseStr}, transaction id ${connStatus?.transactionId?.toString()}, value: ${minValue.toString()}/${value.toString()}/${maxValue.toString()}${intervalStr}`
+      }: connector id ${connectorId.toString()}${phaseStr}, transaction id ${connStatus?.transactionId?.toString() ?? 'unknown'}, value: ${minValue.toString()}/${value.toString()}/${maxValue.toString()}${intervalStr}`
     )
   }
 }

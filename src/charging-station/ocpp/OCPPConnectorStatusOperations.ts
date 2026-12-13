@@ -193,11 +193,9 @@ const checkConnectorStatusTransition = (
       `${chargingStation.logPrefix()} OCPP ${
         chargingStation.stationInfo.ocppVersion
       } connector id ${connectorId.toString()} status transition from '${
-        // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-        chargingStation.getConnectorStatus(connectorId, evseId)?.status
+        chargingStation.getConnectorStatus(connectorId, evseId)?.status ?? 'unknown'
       }' to '${
-        // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-        status
+        status ?? 'unknown'
       }' is not allowed`
     )
   }

@@ -3178,8 +3178,7 @@ export class ChargingStation extends EventEmitter {
   }
 
   private handleUnsupportedVersion (version: OCPPVersion | undefined): void {
-    // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-    const errorMsg = `Unsupported protocol version '${version}' configured in template file ${this.templateFile}`
+    const errorMsg = `Unsupported protocol version '${version ?? 'unknown'}' configured in template file ${this.templateFile}`
     logger.error(`${this.logPrefix()} ${moduleName}.handleUnsupportedVersion: ${errorMsg}`)
     throw new BaseError(errorMsg)
   }
@@ -3818,8 +3817,7 @@ export class ChargingStation extends EventEmitter {
     const registrationRetryCount = wasAcceptedAtOpen ? 0 : await this.registerStation()
     if (!this.inAcceptedState()) {
       logger.error(
-        // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-        `${this.logPrefix()} ${moduleName}.onOpen: Registration failure: maximum retries reached (${registrationRetryCount.toString()}) or retry disabled (${this.stationInfo?.registrationMaxRetries?.toString()})`
+        `${this.logPrefix()} ${moduleName}.onOpen: Registration failure: maximum retries reached (${registrationRetryCount.toString()}) or retry disabled (${this.stationInfo?.registrationMaxRetries?.toString() ?? 'unknown'})`
       )
     } else if (wasAcceptedAtOpen) {
       await this.startAlignedMeterValuesAfterReplay()
@@ -4179,8 +4177,7 @@ export class ChargingStation extends EventEmitter {
       )
     } else if (this.stationInfo?.autoReconnectMaxRetries !== -1) {
       logger.error(
-        // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-        `${this.logPrefix()} ${moduleName}.reconnect: WebSocket connection retries failure: maximum retries reached (${this.wsConnectionRetryCount.toString()}) or retries disabled (${this.stationInfo?.autoReconnectMaxRetries?.toString()})`
+        `${this.logPrefix()} ${moduleName}.reconnect: WebSocket connection retries failure: maximum retries reached (${this.wsConnectionRetryCount.toString()}) or retries disabled (${this.stationInfo?.autoReconnectMaxRetries?.toString() ?? 'unknown'})`
       )
     }
   }

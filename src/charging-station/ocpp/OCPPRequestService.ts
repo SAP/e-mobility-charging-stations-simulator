@@ -1273,8 +1273,7 @@ export abstract class OCPPRequestService {
     const buildInvalidStateError = (): OCPPError =>
       new OCPPError(
         ErrorType.SECURITY_ERROR,
-        // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-        `Cannot send command ${commandName} PDU when the charging station is in ${chargingStation.bootNotificationResponse?.status} state on the central server`,
+        `Cannot send command ${commandName} PDU when the charging station is in ${chargingStation.bootNotificationResponse?.status ?? 'unknown'} state on the central server`,
         commandName
       )
     if (!this.canSendMessage(chargingStation, commandName, messageType, requestParams)) {
