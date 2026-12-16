@@ -16,10 +16,14 @@ const loadConfig = mock.fn<(...args: unknown[]) => Promise<UIServerConfiguration
 const createFormatter = mock.fn<(jsonMode: boolean) => Formatter>()
 const resolvePayload = mock.fn<(value: string) => Promise<RequestPayload>>()
 
-mock.module('../src/client/lifecycle.js', { exports: { executeCommand } })
-mock.module('../src/config/loader.js', { exports: { loadConfig } })
-mock.module('../src/output/formatter.js', { exports: { createFormatter } })
-mock.module('../src/commands/resolve-payload.js', { exports: { resolvePayload } })
+// Node 22 (CI matrix) ignores mock.module options.exports; namedExports is the only
+// option functional across the Node 22/24/26 matrix (deprecated in the Node 26 types).
+/* eslint-disable @typescript-eslint/no-deprecated -- see above */
+mock.module('../src/client/lifecycle.js', { namedExports: { executeCommand } })
+mock.module('../src/config/loader.js', { namedExports: { loadConfig } })
+mock.module('../src/output/formatter.js', { namedExports: { createFormatter } })
+mock.module('../src/commands/resolve-payload.js', { namedExports: { resolvePayload } })
+/* eslint-enable @typescript-eslint/no-deprecated */
 
 const { handleActionErrors, resolveOcppVersionFromProgram, runAction } =
   await import('../src/commands/action.js')
@@ -83,18 +87,18 @@ await describe('action delegation', async () => {
       assert.strictEqual(loadConfig.mock.callCount(), 1)
     })
 
-    await it('should merge the raw payload under the explicit payload', async () => {
-      resolvePayload.mock.mockImplementation(() => Promise.resolve({ a: 1 }))
+    await it('should let the explicit payload win over the raw payload on conflicting keys', async () => {
+      resolvePayload.mock.mockImplementation(() => Promise.resolve({ a: 1, shared: 'raw' }))
       executeCommand.mock.mockImplementation(success)
       await runAction(
         new Command(),
         ProcedureName.STOP_CHARGING_STATION,
-        { b: 2 },
+        { b: 2, shared: 'explicit' },
         '{"a":1}',
         CONFIG
       )
       const [opts] = executeCommand.mock.calls[0].arguments
-      assert.deepStrictEqual(opts.payload, { a: 1, b: 2 })
+      assert.deepStrictEqual(opts.payload, { a: 1, b: 2, shared: 'explicit' })
     })
 
     await it('should report the error and set exit code 1 when execution fails', async () => {
