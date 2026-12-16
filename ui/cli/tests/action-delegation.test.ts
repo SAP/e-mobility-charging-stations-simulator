@@ -17,7 +17,7 @@ const createFormatter = mock.fn<(jsonMode: boolean) => Formatter>()
 const resolvePayload = mock.fn<(value: string) => Promise<RequestPayload>>()
 
 // Node 22 (CI matrix) ignores mock.module options.exports; namedExports is the only
-// option functional across the Node 22/24/26 matrix (deprecated in the Node 26 types).
+// option functional on the supported Node matrix (deprecated in the Node 26 types).
 /* eslint-disable @typescript-eslint/no-deprecated -- see above */
 mock.module('../src/client/lifecycle.js', { namedExports: { executeCommand } })
 mock.module('../src/config/loader.js', { namedExports: { loadConfig } })
@@ -34,6 +34,7 @@ const FAILURE_PAYLOAD: ResponsePayload = { status: ResponseStatus.FAILURE }
 const station = (hashId: string, ocppVersion?: OCPPVersion) => ({
   stationInfo: { hashId, ocppVersion },
 })
+const fullHashId = (prefix: string) => `${prefix}${'0'.repeat(96 - prefix.length)}`
 const success = () => Promise.resolve({ status: ResponseStatus.SUCCESS })
 
 const stubStations = (chargingStations: ReturnType<typeof station>[]) => {
@@ -66,27 +67,36 @@ await describe('action delegation', async () => {
     await it('should execute the command with the preloaded config and set exit code 0', async () => {
       executeCommand.mock.mockImplementation(success)
       process.exitCode = 1
-      await runAction(
-        new Command(),
-        ProcedureName.STOP_CHARGING_STATION,
-        { foo: 1 },
-        undefined,
-        CONFIG
-      )
+      const program = new Command().option('--json', 'json').parse(['--json'], { from: 'user' })
+      await runAction(program, ProcedureName.STOP_CHARGING_STATION, { foo: 1 }, undefined, CONFIG)
       assert.strictEqual(executeCommand.mock.callCount(), 1)
       const [opts] = executeCommand.mock.calls[0].arguments
       assert.strictEqual(opts.config, CONFIG)
       assert.strictEqual(opts.formatter, formatter)
       assert.strictEqual(opts.procedureName, ProcedureName.STOP_CHARGING_STATION)
       assert.deepStrictEqual(opts.payload, { foo: 1 })
+      assert.strictEqual(loadConfig.mock.callCount(), 0)
+      assert.strictEqual(createFormatter.mock.calls[0].arguments[0], true)
       assert.strictEqual(process.exitCode, 0)
     })
 
-    await it('should load the config when none is preloaded', async () => {
+    await it('should load the config with the program options when none is preloaded', async () => {
       loadConfig.mock.mockImplementation(() => Promise.resolve(CONFIG))
       executeCommand.mock.mockImplementation(success)
-      await runAction(new Command(), ProcedureName.STOP_CHARGING_STATION, {})
+      const program = new Command()
+        .option('--config <path>', 'config path')
+        .option('--server-url <url>', 'server url')
+        .parse(['--config', '/cfg', '--server-url', 'http://host:8080'], { from: 'user' })
+      await runAction(program, ProcedureName.STOP_CHARGING_STATION, {})
       assert.strictEqual(loadConfig.mock.callCount(), 1)
+      assert.deepStrictEqual(loadConfig.mock.calls[0].arguments[0], {
+        configPath: '/cfg',
+        url: 'http://host:8080',
+      })
+      assert.strictEqual(executeCommand.mock.callCount(), 1)
+      assert.strictEqual(executeCommand.mock.calls[0].arguments[0].config, CONFIG)
+      assert.strictEqual(formatter.error.mock.callCount(), 0)
+      assert.strictEqual(process.exitCode, 0)
     })
 
     await it('should let the explicit payload win over the raw payload on conflicting keys', async () => {
@@ -101,6 +111,7 @@ await describe('action delegation', async () => {
       )
       const [opts] = executeCommand.mock.calls[0].arguments
       assert.deepStrictEqual(opts.payload, { a: 1, b: 2, shared: 'explicit' })
+      assert.strictEqual(resolvePayload.mock.calls[0].arguments[0], '{"a":1}')
     })
 
     await it('should report the error and set exit code 1 when execution fails', async () => {
@@ -120,8 +131,8 @@ await describe('action delegation', async () => {
       assert.strictEqual(process.exitCode, 1)
     })
 
-    await it('should resolve short hash IDs before executing the command', async () => {
-      const fullHash = 'abcdef0123'.repeat(10)
+    await it('should resolve short hash IDs via a station-list lookup before executing', async () => {
+      const fullHash = fullHashId('abcdef')
       executeCommand.mock.mockImplementation(() =>
         Promise.resolve({
           chargingStations: [station(fullHash, OCPPVersion.VERSION_16)],
@@ -131,13 +142,32 @@ await describe('action delegation', async () => {
       await runAction(
         new Command(),
         ProcedureName.START_CHARGING_STATION,
-        { hashIds: ['abcdef'] },
+        { connectorId: 1, hashIds: ['abcdef'] },
         undefined,
         CONFIG
       )
       assert.strictEqual(executeCommand.mock.callCount(), 2)
-      const commandOpts = executeCommand.mock.calls[1].arguments[0]
-      assert.deepStrictEqual(commandOpts.payload.hashIds, [fullHash])
+      const [lookup, command] = executeCommand.mock.calls.map(call => call.arguments[0])
+      assert.strictEqual(lookup.procedureName, ProcedureName.LIST_CHARGING_STATIONS)
+      assert.strictEqual(lookup.silent, true)
+      assert.strictEqual(lookup.config, CONFIG)
+      assert.deepStrictEqual(lookup.payload, {})
+      assert.strictEqual(command.procedureName, ProcedureName.START_CHARGING_STATION)
+      assert.deepStrictEqual(command.payload, { connectorId: 1, hashIds: [fullHash] })
+    })
+
+    await it('should skip the station-list lookup when all hash IDs are full', async () => {
+      const fullHash = 'a'.repeat(48)
+      executeCommand.mock.mockImplementation(success)
+      await runAction(
+        new Command(),
+        ProcedureName.START_CHARGING_STATION,
+        { hashIds: [fullHash] },
+        undefined,
+        CONFIG
+      )
+      assert.strictEqual(executeCommand.mock.callCount(), 1)
+      assert.deepStrictEqual(executeCommand.mock.calls[0].arguments[0].payload.hashIds, [fullHash])
     })
 
     await it('should report the error when loading the config fails', async () => {
@@ -208,8 +238,19 @@ await describe('action delegation', async () => {
       assert.strictEqual(result.config, CONFIG)
     })
 
+    await it('should select the version from the targeted stations only', async () => {
+      const targeted = 'a'.repeat(96)
+      stubStations([
+        station(targeted, OCPPVersion.VERSION_16),
+        station('b'.repeat(96), OCPPVersion.VERSION_201),
+      ])
+      const result = await resolveOcppVersionFromProgram(new Command(), [targeted])
+      assert.strictEqual(result.ocppVersion, OCPPVersion.VERSION_16)
+      assert.deepStrictEqual(result.resolvedHashIds, [targeted])
+    })
+
     await it('should resolve hash-ID prefixes to full hashes', async () => {
-      const hashId = 'abcdef0123'.repeat(10)
+      const hashId = fullHashId('abcdef')
       stubStations([station(hashId, OCPPVersion.VERSION_16)])
       const result = await resolveOcppVersionFromProgram(new Command(), ['abcdef'])
       assert.deepStrictEqual(result.resolvedHashIds, [hashId])
