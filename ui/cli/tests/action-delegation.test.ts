@@ -65,6 +65,7 @@ await describe('action delegation', async () => {
   await describe('runAction', async () => {
     await it('should execute the command with the preloaded config and set exit code 0', async () => {
       executeCommand.mock.mockImplementation(success)
+      process.exitCode = 1
       await runAction(
         new Command(),
         ProcedureName.STOP_CHARGING_STATION,
@@ -75,6 +76,7 @@ await describe('action delegation', async () => {
       assert.strictEqual(executeCommand.mock.callCount(), 1)
       const [opts] = executeCommand.mock.calls[0].arguments
       assert.strictEqual(opts.config, CONFIG)
+      assert.strictEqual(opts.formatter, formatter)
       assert.strictEqual(opts.procedureName, ProcedureName.STOP_CHARGING_STATION)
       assert.deepStrictEqual(opts.payload, { foo: 1 })
       assert.strictEqual(process.exitCode, 0)
@@ -115,6 +117,34 @@ await describe('action delegation', async () => {
       await runAction(new Command(), ProcedureName.STOP_CHARGING_STATION, {}, undefined, CONFIG)
       assert.strictEqual(formatter.output.mock.callCount(), 1)
       assert.strictEqual(formatter.output.mock.calls[0].arguments[0], FAILURE_PAYLOAD)
+      assert.strictEqual(process.exitCode, 1)
+    })
+
+    await it('should resolve short hash IDs before executing the command', async () => {
+      const fullHash = 'abcdef0123'.repeat(10)
+      executeCommand.mock.mockImplementation(() =>
+        Promise.resolve({
+          chargingStations: [station(fullHash, OCPPVersion.VERSION_16)],
+          status: ResponseStatus.SUCCESS,
+        })
+      )
+      await runAction(
+        new Command(),
+        ProcedureName.START_CHARGING_STATION,
+        { hashIds: ['abcdef'] },
+        undefined,
+        CONFIG
+      )
+      assert.strictEqual(executeCommand.mock.callCount(), 2)
+      const commandOpts = executeCommand.mock.calls[1].arguments[0]
+      assert.deepStrictEqual(commandOpts.payload.hashIds, [fullHash])
+    })
+
+    await it('should report the error when loading the config fails', async () => {
+      loadConfig.mock.mockImplementation(() => Promise.reject(new Error('cfg fail')))
+      await runAction(new Command(), ProcedureName.STOP_CHARGING_STATION, {})
+      assert.strictEqual(formatter.error.mock.callCount(), 1)
+      assert.strictEqual(executeCommand.mock.callCount(), 0)
       assert.strictEqual(process.exitCode, 1)
     })
   })
