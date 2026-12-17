@@ -2,10 +2,9 @@
 
 ## [5.2.1](https://github.com/SAP/e-mobility-charging-stations-simulator/compare/ui-common@v5.2.0...ui-common@v5.2.1) (2026-12-17)
 
-
 ### 🧹 Chores
 
-* **ui-common:** Synchronize simulator-ui-ocpp-server versions
+- **ui-common:** Synchronize simulator-ui-ocpp-server versions
 
 ## [5.2.0](https://github.com/SAP/e-mobility-charging-stations-simulator/compare/ui-common@v5.1.0...ui-common@v5.2.0) (2026-12-13)
 
