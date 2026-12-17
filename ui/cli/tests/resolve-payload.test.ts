@@ -2,7 +2,9 @@ import assert from 'node:assert'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, it } from 'node:test'
+import process from 'node:process'
+import { Readable } from 'node:stream'
+import { afterEach, describe, it } from 'node:test'
 
 import { resolvePayload } from '../src/commands/resolve-payload.js'
 
@@ -117,6 +119,70 @@ await describe('resolvePayload', async () => {
       )
 
       rmSync(tmpDir, { recursive: true })
+    })
+  })
+
+  await describe('stdin', async () => {
+    const originalStdin = process.stdin
+
+    afterEach(() => {
+      // process.stdin is an accessor on modern Node; restore via defineProperty.
+      Object.defineProperty(process, 'stdin', {
+        configurable: true,
+        value: originalStdin,
+      })
+    })
+
+    const setStdin = (content: string): void => {
+      Object.defineProperty(process, 'stdin', {
+        configurable: true,
+        value: Readable.from([content]),
+      })
+    }
+
+    await it('should read a valid JSON object from stdin', async () => {
+      setStdin('{"key":"value"}')
+      const result = await resolvePayload('-')
+      assert.deepStrictEqual(result, { key: 'value' })
+    })
+
+    await it('should trim whitespace from stdin payload', async () => {
+      setStdin('  {"key":"value"}  ')
+      const result = await resolvePayload('-')
+      assert.deepStrictEqual(result, { key: 'value' })
+    })
+
+    await it('should reject invalid JSON from stdin', async () => {
+      setStdin('not json')
+      await assert.rejects(
+        () => resolvePayload('-'),
+        (error: Error) => {
+          assert.ok(error.message.includes('Invalid JSON payload'))
+          return true
+        }
+      )
+    })
+
+    await it('should reject empty stdin', async () => {
+      setStdin('')
+      await assert.rejects(
+        () => resolvePayload('-'),
+        (error: Error) => {
+          assert.ok(error.message.includes('Empty payload'))
+          return true
+        }
+      )
+    })
+
+    await it('should reject whitespace-only stdin', async () => {
+      setStdin('   ')
+      await assert.rejects(
+        () => resolvePayload('-'),
+        (error: Error) => {
+          assert.ok(error.message.includes('Empty payload'))
+          return true
+        }
+      )
     })
   })
 })
