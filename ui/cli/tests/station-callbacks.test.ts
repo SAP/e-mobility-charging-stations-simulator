@@ -46,15 +46,17 @@ await describe('station callbacks', async () => {
     assert.ok(program instanceof Command)
   })
 
-  await it('should start stations with resolved hash IDs', async () => {
+  await it('should start stations with supplied hash IDs', async () => {
     await buildProgram().parseAsync(['station', 'start', 'aaa', 'bbb'], { from: 'user' })
+    assert.strictEqual(runAction.mock.callCount(), 1)
     const [, procedureName, payload] = runAction.mock.calls[0].arguments
     assert.strictEqual(procedureName, ProcedureName.START_CHARGING_STATION)
     assert.deepStrictEqual(payload, { hashIds: ['aaa', 'bbb'] })
   })
 
-  await it('should stop stations with resolved hash IDs', async () => {
+  await it('should stop stations with supplied hash IDs', async () => {
     await buildProgram().parseAsync(['station', 'stop', 'aaa'], { from: 'user' })
+    assert.strictEqual(runAction.mock.callCount(), 1)
     const [, procedureName, payload] = runAction.mock.calls[0].arguments
     assert.strictEqual(procedureName, ProcedureName.STOP_CHARGING_STATION)
     assert.deepStrictEqual(payload, { hashIds: ['aaa'] })
@@ -65,6 +67,7 @@ await describe('station callbacks', async () => {
       ['station', 'add', '-t', 'TPL', '-n', '2', '--auto-start', '--supervision-url', 'http://u'],
       { from: 'user' }
     )
+    assert.strictEqual(runAction.mock.callCount(), 1)
     const [, procedureName, payload] = runAction.mock.calls[0].arguments
     assert.strictEqual(procedureName, ProcedureName.ADD_CHARGING_STATIONS)
     assert.deepStrictEqual(payload, {
@@ -78,6 +81,7 @@ await describe('station callbacks', async () => {
     await buildProgram().parseAsync(['station', 'delete', '--delete-config', 'aaa'], {
       from: 'user',
     })
+    assert.strictEqual(runAction.mock.callCount(), 1)
     const [, procedureName, payload] = runAction.mock.calls[0].arguments
     assert.strictEqual(procedureName, ProcedureName.DELETE_CHARGING_STATIONS)
     assert.deepStrictEqual(payload, { deleteConfiguration: true, hashIds: ['aaa'] })

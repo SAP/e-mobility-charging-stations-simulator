@@ -84,6 +84,7 @@ await describe('ocpp callbacks', async () => {
     await it('should dispatch an authorize with a nested ID token for 2.0.x', async () => {
       await buildProgram().parseAsync(['ocpp', 'authorize', '--id-tag', 'TAG'], { from: 'user' })
       assert.strictEqual(resolveOcppVersionFromProgram.mock.callCount(), 1)
+      assert.strictEqual(runAction.mock.callCount(), 1)
       const [, procedureName, payload, rawPayload, config] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.AUTHORIZE)
       assert.strictEqual(config, CONFIG)
@@ -94,6 +95,7 @@ await describe('ocpp callbacks', async () => {
     await it('should dispatch an authorize with a flat ID tag for 1.6', async () => {
       setVersion(OCPPVersion.VERSION_16)
       await buildProgram().parseAsync(['ocpp', 'authorize', '--id-tag', 'TAG'], { from: 'user' })
+      assert.strictEqual(runAction.mock.callCount(), 1)
       const [, , payload] = runAction.mock.calls[0].arguments
       assert.deepStrictEqual(payload, { idTag: 'TAG' })
     })
@@ -109,6 +111,7 @@ await describe('ocpp callbacks', async () => {
       await buildProgram().parseAsync(['ocpp', 'authorize', 'aaa', '--id-tag', 'TAG'], {
         from: 'user',
       })
+      assert.strictEqual(runAction.mock.callCount(), 1)
       assert.deepStrictEqual(resolveOcppVersionFromProgram.mock.calls[0].arguments[1], ['aaa'])
       const [, , payload] = runAction.mock.calls[0].arguments
       assert.deepStrictEqual(payload.hashIds, ['resolved-hash-id'])
@@ -119,14 +122,19 @@ await describe('ocpp callbacks', async () => {
         () => buildProgram().parseAsync(['ocpp', 'authorize'], { from: 'user' }),
         /--id-tag is required/
       )
+      assert.strictEqual(runAction.mock.callCount(), 0)
     })
 
     await it('should pass a raw payload through unchanged', async () => {
-      await buildProgram().parseAsync(['ocpp', 'authorize', '-p', '{"x":1}'], { from: 'user' })
+      await buildProgram().parseAsync(['ocpp', 'authorize', 'aaa', '-p', '{"x":1}'], {
+        from: 'user',
+      })
+      assert.strictEqual(resolveOcppVersionFromProgram.mock.callCount(), 0)
+      assert.strictEqual(runAction.mock.callCount(), 1)
       const [, procedureName, payload, rawPayload] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.AUTHORIZE)
       assert.strictEqual(rawPayload, '{"x":1}')
-      assert.deepStrictEqual(payload, {})
+      assert.deepStrictEqual(payload, { hashIds: ['aaa'] })
     })
   })
 
@@ -136,6 +144,7 @@ await describe('ocpp callbacks', async () => {
         ['ocpp', 'data-transfer', '--vendor-id', 'V', '--data', 'D', '--message-id', 'M'],
         { from: 'user' }
       )
+      assert.strictEqual(runAction.mock.callCount(), 1)
       const [, procedureName, payload] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.DATA_TRANSFER)
       assert.deepStrictEqual(payload, { data: 'D', messageId: 'M', vendorId: 'V' })
@@ -148,6 +157,7 @@ await describe('ocpp callbacks', async () => {
       await buildProgram().parseAsync(['ocpp', 'meter-values', '--connector-id', '3'], {
         from: 'user',
       })
+      assert.strictEqual(runAction.mock.callCount(), 1)
       const [, procedureName, payload] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.METER_VALUES)
       assert.deepStrictEqual(payload, { connectorId: 3 })
@@ -155,6 +165,7 @@ await describe('ocpp callbacks', async () => {
 
     await it('should dispatch a 2.0.x meter value with an EVSE ID', async () => {
       await buildProgram().parseAsync(['ocpp', 'meter-values', '--evse-id', '2'], { from: 'user' })
+      assert.strictEqual(runAction.mock.callCount(), 1)
       const [, procedureName, payload] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.METER_VALUES)
       assert.deepStrictEqual(payload, { evseId: 2 })
@@ -168,6 +179,7 @@ await describe('ocpp callbacks', async () => {
           }),
         /--evse-id is required for OCPP 2.0.x/
       )
+      assert.strictEqual(runAction.mock.callCount(), 0)
     })
 
     await it('should require a connector ID for 1.6', async () => {
@@ -177,6 +189,7 @@ await describe('ocpp callbacks', async () => {
           buildProgram().parseAsync(['ocpp', 'meter-values', '--evse-id', '2'], { from: 'user' }),
         /--connector-id is required for OCPP 1.6/
       )
+      assert.strictEqual(runAction.mock.callCount(), 0)
     })
 
     await it('should require a connector or EVSE ID', async () => {
@@ -184,29 +197,37 @@ await describe('ocpp callbacks', async () => {
         () => buildProgram().parseAsync(['ocpp', 'meter-values'], { from: 'user' }),
         /--connector-id or --evse-id is required/
       )
+      assert.strictEqual(runAction.mock.callCount(), 0)
     })
 
     await it('should pass a raw payload through unchanged', async () => {
-      await buildProgram().parseAsync(['ocpp', 'meter-values', '-p', '{"x":1}'], { from: 'user' })
+      await buildProgram().parseAsync(['ocpp', 'meter-values', 'aaa', '-p', '{"x":1}'], {
+        from: 'user',
+      })
+      assert.strictEqual(resolveOcppVersionFromProgram.mock.callCount(), 0)
+      assert.strictEqual(runAction.mock.callCount(), 1)
       const [, procedureName, payload, rawPayload] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.METER_VALUES)
       assert.strictEqual(rawPayload, '{"x":1}')
-      assert.deepStrictEqual(payload, {})
+      assert.deepStrictEqual(payload, { hashIds: ['aaa'] })
     })
   })
 
   await describe('status-notification', async () => {
     await it('should dispatch a 2.0.x status notification', async () => {
       await buildProgram().parseAsync(
-        ['ocpp', 'status-notification', '--connector-id', '1', '--status', 'Available'],
+        ['ocpp', 'status-notification', '--connector-id', '1', '--status', 'Available',
+          '--evse-id', '7'],
         { from: 'user' }
       )
+      assert.strictEqual(runAction.mock.callCount(), 1)
       const [, procedureName, payload, rawPayload, config] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.STATUS_NOTIFICATION)
       assert.strictEqual(config, CONFIG)
       assert.strictEqual(rawPayload, undefined)
       assert.strictEqual(payload.connectorId, 1)
       assert.strictEqual(payload.connectorStatus, 'Available')
+      assert.strictEqual(payload.evseId, 7)
     })
 
     await it('should require a status', async () => {
@@ -217,6 +238,7 @@ await describe('ocpp callbacks', async () => {
           }),
         /--status is required/
       )
+      assert.strictEqual(runAction.mock.callCount(), 0)
     })
 
     await it('should require an error code for 1.6', async () => {
@@ -229,6 +251,7 @@ await describe('ocpp callbacks', async () => {
           ),
         /--error-code is required for OCPP 1.6/
       )
+      assert.strictEqual(runAction.mock.callCount(), 0)
     })
 
     await it('should dispatch a 1.6 status notification with an error code', async () => {
@@ -246,6 +269,7 @@ await describe('ocpp callbacks', async () => {
         ],
         { from: 'user' }
       )
+      assert.strictEqual(runAction.mock.callCount(), 1)
       const [, procedureName, payload] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.STATUS_NOTIFICATION)
       assert.strictEqual(payload.connectorId, 1)
@@ -254,32 +278,37 @@ await describe('ocpp callbacks', async () => {
     })
 
     await it('should pass a raw payload through unchanged', async () => {
-      await buildProgram().parseAsync(['ocpp', 'status-notification', '-p', '{"x":1}'], {
+      await buildProgram().parseAsync(['ocpp', 'status-notification', 'aaa', '-p', '{"x":1}'], {
         from: 'user',
       })
+      assert.strictEqual(resolveOcppVersionFromProgram.mock.callCount(), 0)
+      assert.strictEqual(runAction.mock.callCount(), 1)
       const [, procedureName, payload, rawPayload] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.STATUS_NOTIFICATION)
       assert.strictEqual(rawPayload, '{"x":1}')
-      assert.deepStrictEqual(payload, {})
+      assert.deepStrictEqual(payload, { hashIds: ['aaa'] })
     })
   })
 
   await describe('simple commands', async () => {
     await it('should dispatch a heartbeat with an empty payload', async () => {
       await buildProgram().parseAsync(['ocpp', 'heartbeat'], { from: 'user' })
+      assert.strictEqual(runAction.mock.callCount(), 1)
       const [, procedureName, payload] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.HEARTBEAT)
       assert.deepStrictEqual(payload, {})
     })
 
     await it('should pass a raw payload through for transaction-event', async () => {
-      await buildProgram().parseAsync(['ocpp', 'transaction-event', '-p', '{"x":1}'], {
+      await buildProgram().parseAsync(['ocpp', 'transaction-event', 'aaa', '-p', '{"x":1}'], {
         from: 'user',
       })
+      assert.strictEqual(resolveOcppVersionFromProgram.mock.callCount(), 0)
+      assert.strictEqual(runAction.mock.callCount(), 1)
       const [, procedureName, payload, rawPayload] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.TRANSACTION_EVENT)
       assert.strictEqual(rawPayload, '{"x":1}')
-      assert.deepStrictEqual(payload, {})
+      assert.deepStrictEqual(payload, { hashIds: ['aaa'] })
     })
   })
 })

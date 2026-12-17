@@ -77,10 +77,11 @@ await describe('transaction callbacks', async () => {
   await describe('start', async () => {
     await it('should resolve the version and dispatch a 2.0.x transaction event', async () => {
       await buildProgram().parseAsync(
-        ['transaction', 'start', '--connector-id', '3', '--id-tag', 'TAG'],
+        ['transaction', 'start', '--connector-id', '3', '--id-tag', 'TAG', '--evse-id', '7'],
         { from: 'user' }
       )
       assert.strictEqual(resolveOcppVersionFromProgram.mock.callCount(), 1)
+      assert.strictEqual(runAction.mock.callCount(), 1)
       const [program, procedureName, payload, rawPayload, config] =
         runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.TRANSACTION_EVENT)
@@ -88,6 +89,7 @@ await describe('transaction callbacks', async () => {
       assert.strictEqual(rawPayload, undefined)
       assert.strictEqual((payload.idToken as { idToken: string }).idToken, 'TAG')
       assert.strictEqual(payload.connectorId, 3)
+      assert.strictEqual(payload.evseId, 7)
       assert.strictEqual(payload.eventType, 'Started')
       assert.ok(program instanceof Command)
     })
@@ -98,6 +100,7 @@ await describe('transaction callbacks', async () => {
         ['transaction', 'start', '--connector-id', '3', '--id-tag', 'TAG'],
         { from: 'user' }
       )
+      assert.strictEqual(runAction.mock.callCount(), 1)
       const [, procedureName, payload] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.START_TRANSACTION)
       assert.strictEqual(payload.idTag, 'TAG')
@@ -110,6 +113,7 @@ await describe('transaction callbacks', async () => {
           buildProgram().parseAsync(['transaction', 'start', '--id-tag', 'TAG'], { from: 'user' }),
         /--connector-id is required/
       )
+      assert.strictEqual(runAction.mock.callCount(), 0)
     })
 
     await it('should require an ID tag', async () => {
@@ -120,14 +124,19 @@ await describe('transaction callbacks', async () => {
           }),
         /--id-tag is required/
       )
+      assert.strictEqual(runAction.mock.callCount(), 0)
     })
 
     await it('should pass a raw payload through unchanged', async () => {
-      await buildProgram().parseAsync(['transaction', 'start', '-p', '{"x":1}'], { from: 'user' })
+      await buildProgram().parseAsync(['transaction', 'start', 'aaa', '-p', '{"x":1}'], {
+        from: 'user',
+      })
+      assert.strictEqual(resolveOcppVersionFromProgram.mock.callCount(), 0)
+      assert.strictEqual(runAction.mock.callCount(), 1)
       const [, procedureName, payload, rawPayload] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.START_TRANSACTION)
       assert.strictEqual(rawPayload, '{"x":1}')
-      assert.deepStrictEqual(payload, {})
+      assert.deepStrictEqual(payload, { hashIds: ['aaa'] })
     })
 
     await it('should forward resolved hash IDs to start', async () => {
@@ -142,6 +151,7 @@ await describe('transaction callbacks', async () => {
         ['transaction', 'start', 'aaa', '--connector-id', '3', '--id-tag', 'TAG'],
         { from: 'user' }
       )
+      assert.strictEqual(runAction.mock.callCount(), 1)
       assert.deepStrictEqual(resolveOcppVersionFromProgram.mock.calls[0].arguments[1], ['aaa'])
       const [, , payload] = runAction.mock.calls[0].arguments
       assert.deepStrictEqual(payload.hashIds, ['resolved-hash-id'])
@@ -154,6 +164,7 @@ await describe('transaction callbacks', async () => {
       await buildProgram().parseAsync(['transaction', 'stop', '--transaction-id', '5'], {
         from: 'user',
       })
+      assert.strictEqual(runAction.mock.callCount(), 1)
       const [, procedureName, payload] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.STOP_TRANSACTION)
       assert.strictEqual(payload.transactionId, 5)
@@ -164,6 +175,7 @@ await describe('transaction callbacks', async () => {
         ['transaction', 'stop', '--transaction-id', 'abc', '--connector-id', '1'],
         { from: 'user' }
       )
+      assert.strictEqual(runAction.mock.callCount(), 1)
       const [, procedureName, payload] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.TRANSACTION_EVENT)
       assert.strictEqual(payload.transactionId, 'abc')
@@ -179,6 +191,7 @@ await describe('transaction callbacks', async () => {
           }),
         /--connector-id is required for OCPP 2.0.x/
       )
+      assert.strictEqual(runAction.mock.callCount(), 0)
     })
 
     await it('should require a transaction ID', async () => {
@@ -186,14 +199,19 @@ await describe('transaction callbacks', async () => {
         () => buildProgram().parseAsync(['transaction', 'stop'], { from: 'user' }),
         /--transaction-id is required/
       )
+      assert.strictEqual(runAction.mock.callCount(), 0)
     })
 
     await it('should pass a raw payload through unchanged', async () => {
-      await buildProgram().parseAsync(['transaction', 'stop', '-p', '{"x":1}'], { from: 'user' })
+      await buildProgram().parseAsync(['transaction', 'stop', 'aaa', '-p', '{"x":1}'], {
+        from: 'user',
+      })
+      assert.strictEqual(resolveOcppVersionFromProgram.mock.callCount(), 0)
+      assert.strictEqual(runAction.mock.callCount(), 1)
       const [, procedureName, payload, rawPayload] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.STOP_TRANSACTION)
       assert.strictEqual(rawPayload, '{"x":1}')
-      assert.deepStrictEqual(payload, {})
+      assert.deepStrictEqual(payload, { hashIds: ['aaa'] })
     })
   })
 })
