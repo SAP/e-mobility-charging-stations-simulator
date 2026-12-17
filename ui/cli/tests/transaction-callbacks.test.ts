@@ -9,19 +9,30 @@ import { OCPPVersion, ProcedureName } from 'ui-common'
 
 const CONFIG = { host: 'localhost', port: 8080 } as UIServerConfigurationSection
 
-const runAction = mock.fn<(program: Command, procedureName: ProcedureName, payload: Record<string, unknown>, rawPayload?: string, config?: unknown) => Promise<void>>()
+const runAction =
+  mock.fn<
+    (
+      program: Command,
+      procedureName: ProcedureName,
+      payload: Record<string, unknown>,
+      rawPayload?: string,
+      config?: unknown
+    ) => Promise<void>
+  >()
 const handleActionErrors = mock.fn(async (_program: Command, fn: () => Promise<void>) => {
   await fn()
 })
-const resolveOcppVersionFromProgram = mock.fn(() => Promise.resolve({
-  config: CONFIG,
-  ocppVersion: OCPPVersion.VERSION_201,
-  resolvedHashIds: []
-}))
+const resolveOcppVersionFromProgram = mock.fn(() =>
+  Promise.resolve({
+    config: CONFIG,
+    ocppVersion: OCPPVersion.VERSION_201,
+    resolvedHashIds: [],
+  })
+)
 const parseInteger = mock.fn((value: string) => Number(value))
 
 mock.module('../src/commands/action.js', {
-  exports: { handleActionErrors, parseInteger, resolveOcppVersionFromProgram, runAction }
+  exports: { handleActionErrors, parseInteger, resolveOcppVersionFromProgram, runAction },
 })
 
 const { createTransactionCommands } = await import('../src/commands/transaction.js')
@@ -34,11 +45,13 @@ const buildProgram = (): Command => {
 }
 
 const setVersion = (ocppVersion: OCPPVersion) => {
-  resolveOcppVersionFromProgram.mock.mockImplementation(() => Promise.resolve({
-    config: CONFIG,
-    ocppVersion,
-    resolvedHashIds: []
-  }))
+  resolveOcppVersionFromProgram.mock.mockImplementation(() =>
+    Promise.resolve({
+      config: CONFIG,
+      ocppVersion,
+      resolvedHashIds: [],
+    })
+  )
 }
 
 await describe('transaction callbacks', async () => {
@@ -50,11 +63,13 @@ await describe('transaction callbacks', async () => {
 
   await describe('start', async () => {
     await it('should resolve the version and dispatch a 2.0.x transaction event', async () => {
-      await buildProgram().parseAsync([
-        'transaction', 'start', '--connector-id', '3', '--id-tag', 'TAG'
-      ], { from: 'user' })
+      await buildProgram().parseAsync(
+        ['transaction', 'start', '--connector-id', '3', '--id-tag', 'TAG'],
+        { from: 'user' }
+      )
       assert.strictEqual(resolveOcppVersionFromProgram.mock.callCount(), 1)
-      const [program, procedureName, payload, rawPayload, config] = runAction.mock.calls[0].arguments
+      const [program, procedureName, payload, rawPayload, config] =
+        runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.TRANSACTION_EVENT)
       assert.strictEqual(config, CONFIG)
       assert.strictEqual(rawPayload, undefined)
@@ -64,9 +79,10 @@ await describe('transaction callbacks', async () => {
 
     await it('should dispatch a 1.6 start transaction', async () => {
       setVersion(OCPPVersion.VERSION_16)
-      await buildProgram().parseAsync([
-        'transaction', 'start', '--connector-id', '3', '--id-tag', 'TAG'
-      ], { from: 'user' })
+      await buildProgram().parseAsync(
+        ['transaction', 'start', '--connector-id', '3', '--id-tag', 'TAG'],
+        { from: 'user' }
+      )
       const [, procedureName, payload] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.START_TRANSACTION)
       assert.strictEqual(payload.idTag, 'TAG')
@@ -74,14 +90,18 @@ await describe('transaction callbacks', async () => {
 
     await it('should require a connector ID', async () => {
       await assert.rejects(
-        () => buildProgram().parseAsync(['transaction', 'start', '--id-tag', 'TAG'], { from: 'user' }),
+        () =>
+          buildProgram().parseAsync(['transaction', 'start', '--id-tag', 'TAG'], { from: 'user' }),
         /--connector-id is required/
       )
     })
 
     await it('should require an ID tag', async () => {
       await assert.rejects(
-        () => buildProgram().parseAsync(['transaction', 'start', '--connector-id', '3'], { from: 'user' }),
+        () =>
+          buildProgram().parseAsync(['transaction', 'start', '--connector-id', '3'], {
+            from: 'user',
+          }),
         /--id-tag is required/
       )
     })
@@ -98,16 +118,19 @@ await describe('transaction callbacks', async () => {
   await describe('stop', async () => {
     await it('should dispatch a 1.6 stop transaction with an integer ID', async () => {
       setVersion(OCPPVersion.VERSION_16)
-      await buildProgram().parseAsync(['transaction', 'stop', '--transaction-id', '5'], { from: 'user' })
+      await buildProgram().parseAsync(['transaction', 'stop', '--transaction-id', '5'], {
+        from: 'user',
+      })
       const [, procedureName, payload] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.STOP_TRANSACTION)
       assert.strictEqual(payload.transactionId, 5)
     })
 
     await it('should dispatch a 2.0.x stop transaction event', async () => {
-      await buildProgram().parseAsync([
-        'transaction', 'stop', '--transaction-id', 'abc', '--connector-id', '1'
-      ], { from: 'user' })
+      await buildProgram().parseAsync(
+        ['transaction', 'stop', '--transaction-id', 'abc', '--connector-id', '1'],
+        { from: 'user' }
+      )
       const [, procedureName, payload] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.TRANSACTION_EVENT)
       assert.strictEqual(payload.transactionId, 'abc')
@@ -115,7 +138,10 @@ await describe('transaction callbacks', async () => {
 
     await it('should require a connector ID for 2.0.x', async () => {
       await assert.rejects(
-        () => buildProgram().parseAsync(['transaction', 'stop', '--transaction-id', 'abc'], { from: 'user' }),
+        () =>
+          buildProgram().parseAsync(['transaction', 'stop', '--transaction-id', 'abc'], {
+            from: 'user',
+          }),
         /--connector-id is required for OCPP 2.0.x/
       )
     })

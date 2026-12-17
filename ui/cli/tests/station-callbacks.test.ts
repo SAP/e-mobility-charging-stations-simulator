@@ -5,7 +5,16 @@ import assert from 'node:assert'
 import { beforeEach, describe, it, mock } from 'node:test'
 import { ProcedureName } from 'ui-common'
 
-const runAction = mock.fn<(program: Command, procedureName: ProcedureName, payload: Record<string, unknown>, rawPayload?: string, config?: unknown) => Promise<void>>()
+const runAction =
+  mock.fn<
+    (
+      program: Command,
+      procedureName: ProcedureName,
+      payload: Record<string, unknown>,
+      rawPayload?: string,
+      config?: unknown
+    ) => Promise<void>
+  >()
 const parseInteger = mock.fn((value: string) => Number(value))
 
 mock.module('../src/commands/action.js', { exports: { parseInteger, runAction } })
@@ -48,20 +57,23 @@ await describe('station callbacks', async () => {
   })
 
   await it('should add stations with template, count and selected options', async () => {
-    await buildProgram().parseAsync([
-      'station', 'add', '-t', 'TPL', '-n', '2', '--auto-start', '--supervision-url', 'http://u'
-    ], { from: 'user' })
+    await buildProgram().parseAsync(
+      ['station', 'add', '-t', 'TPL', '-n', '2', '--auto-start', '--supervision-url', 'http://u'],
+      { from: 'user' }
+    )
     const [, procedureName, payload] = runAction.mock.calls[0].arguments
     assert.strictEqual(procedureName, ProcedureName.ADD_CHARGING_STATIONS)
     assert.deepStrictEqual(payload, {
       numberOfStations: 2,
       options: { autoStart: true, supervisionUrls: 'http://u' },
-      template: 'TPL'
+      template: 'TPL',
     })
   })
 
   await it('should delete stations with configuration flag and hash IDs', async () => {
-    await buildProgram().parseAsync(['station', 'delete', '--delete-config', 'aaa'], { from: 'user' })
+    await buildProgram().parseAsync(['station', 'delete', '--delete-config', 'aaa'], {
+      from: 'user',
+    })
     const [, procedureName, payload] = runAction.mock.calls[0].arguments
     assert.strictEqual(procedureName, ProcedureName.DELETE_CHARGING_STATIONS)
     assert.deepStrictEqual(payload, { deleteConfiguration: true, hashIds: ['aaa'] })

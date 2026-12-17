@@ -9,15 +9,26 @@ import { OCPPVersion, ProcedureName } from 'ui-common'
 
 const CONFIG = { host: 'localhost', port: 8080 } as UIServerConfigurationSection
 
-const runAction = mock.fn<(program: Command, procedureName: ProcedureName, payload: Record<string, unknown>, rawPayload?: string, config?: unknown) => Promise<void>>()
+const runAction =
+  mock.fn<
+    (
+      program: Command,
+      procedureName: ProcedureName,
+      payload: Record<string, unknown>,
+      rawPayload?: string,
+      config?: unknown
+    ) => Promise<void>
+  >()
 const handleActionErrors = mock.fn(async (_program: Command, fn: () => Promise<void>) => {
   await fn()
 })
-const resolveOcppVersionFromProgram = mock.fn(() => Promise.resolve({
-  config: CONFIG,
-  ocppVersion: OCPPVersion.VERSION_201,
-  resolvedHashIds: []
-}))
+const resolveOcppVersionFromProgram = mock.fn(() =>
+  Promise.resolve({
+    config: CONFIG,
+    ocppVersion: OCPPVersion.VERSION_201,
+    resolvedHashIds: [],
+  })
+)
 const parseInteger = mock.fn((value: string) => Number(value))
 
 mock.module('../src/commands/action.js', {
@@ -26,8 +37,8 @@ mock.module('../src/commands/action.js', {
     parseInteger,
     resolveOcppVersionFromProgram,
     runAction,
-    UNSUPPORTED_OCPP_VERSION_ERROR: 'Unsupported OCPP version'
-  }
+    UNSUPPORTED_OCPP_VERSION_ERROR: 'Unsupported OCPP version',
+  },
 })
 
 const { createOcppCommands } = await import('../src/commands/ocpp.js')
@@ -40,11 +51,13 @@ const buildProgram = (): Command => {
 }
 
 const setVersion = (ocppVersion: OCPPVersion) => {
-  resolveOcppVersionFromProgram.mock.mockImplementation(() => Promise.resolve({
-    config: CONFIG,
-    ocppVersion,
-    resolvedHashIds: []
-  }))
+  resolveOcppVersionFromProgram.mock.mockImplementation(() =>
+    Promise.resolve({
+      config: CONFIG,
+      ocppVersion,
+      resolvedHashIds: [],
+    })
+  )
 }
 
 await describe('ocpp callbacks', async () => {
@@ -83,9 +96,10 @@ await describe('ocpp callbacks', async () => {
 
   await describe('data-transfer', async () => {
     await it('should build the payload from the option flags', async () => {
-      await buildProgram().parseAsync([
-        'ocpp', 'data-transfer', '--vendor-id', 'V', '--data', 'D', '--message-id', 'M'
-      ], { from: 'user' })
+      await buildProgram().parseAsync(
+        ['ocpp', 'data-transfer', '--vendor-id', 'V', '--data', 'D', '--message-id', 'M'],
+        { from: 'user' }
+      )
       const [, procedureName, payload] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.DATA_TRANSFER)
       assert.deepStrictEqual(payload, { data: 'D', messageId: 'M', vendorId: 'V' })
@@ -95,7 +109,9 @@ await describe('ocpp callbacks', async () => {
   await describe('meter-values', async () => {
     await it('should dispatch a 1.6 meter value with a connector ID', async () => {
       setVersion(OCPPVersion.VERSION_16)
-      await buildProgram().parseAsync(['ocpp', 'meter-values', '--connector-id', '3'], { from: 'user' })
+      await buildProgram().parseAsync(['ocpp', 'meter-values', '--connector-id', '3'], {
+        from: 'user',
+      })
       const [, procedureName, payload] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.METER_VALUES)
       assert.deepStrictEqual(payload, { connectorId: 3 })
@@ -110,7 +126,10 @@ await describe('ocpp callbacks', async () => {
 
     await it('should require an EVSE ID for 2.0.x', async () => {
       await assert.rejects(
-        () => buildProgram().parseAsync(['ocpp', 'meter-values', '--connector-id', '3'], { from: 'user' }),
+        () =>
+          buildProgram().parseAsync(['ocpp', 'meter-values', '--connector-id', '3'], {
+            from: 'user',
+          }),
         /--evse-id is required for OCPP 2.0.x/
       )
     })
@@ -118,7 +137,8 @@ await describe('ocpp callbacks', async () => {
     await it('should require a connector ID for 1.6', async () => {
       setVersion(OCPPVersion.VERSION_16)
       await assert.rejects(
-        () => buildProgram().parseAsync(['ocpp', 'meter-values', '--evse-id', '2'], { from: 'user' }),
+        () =>
+          buildProgram().parseAsync(['ocpp', 'meter-values', '--evse-id', '2'], { from: 'user' }),
         /--connector-id is required for OCPP 1.6/
       )
     })
@@ -141,9 +161,10 @@ await describe('ocpp callbacks', async () => {
 
   await describe('status-notification', async () => {
     await it('should dispatch a 2.0.x status notification', async () => {
-      await buildProgram().parseAsync([
-        'ocpp', 'status-notification', '--connector-id', '1', '--status', 'Available'
-      ], { from: 'user' })
+      await buildProgram().parseAsync(
+        ['ocpp', 'status-notification', '--connector-id', '1', '--status', 'Available'],
+        { from: 'user' }
+      )
       const [, procedureName, payload, rawPayload, config] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.STATUS_NOTIFICATION)
       assert.strictEqual(config, CONFIG)
@@ -153,7 +174,10 @@ await describe('ocpp callbacks', async () => {
 
     await it('should require a status', async () => {
       await assert.rejects(
-        () => buildProgram().parseAsync(['ocpp', 'status-notification', '--connector-id', '1'], { from: 'user' }),
+        () =>
+          buildProgram().parseAsync(['ocpp', 'status-notification', '--connector-id', '1'], {
+            from: 'user',
+          }),
         /--status is required/
       )
     })
@@ -162,26 +186,38 @@ await describe('ocpp callbacks', async () => {
       setVersion(OCPPVersion.VERSION_16)
       await assert.rejects(
         () =>
-          buildProgram().parseAsync([
-            'ocpp', 'status-notification', '--connector-id', '1', '--status', 'Available'
-          ], { from: 'user' }),
+          buildProgram().parseAsync(
+            ['ocpp', 'status-notification', '--connector-id', '1', '--status', 'Available'],
+            { from: 'user' }
+          ),
         /--error-code is required for OCPP 1.6/
       )
     })
 
     await it('should dispatch a 1.6 status notification with an error code', async () => {
       setVersion(OCPPVersion.VERSION_16)
-      await buildProgram().parseAsync([
-        'ocpp', 'status-notification',
-        '--connector-id', '1', '--status', 'Available', '--error-code', 'NoError'
-      ], { from: 'user' })
+      await buildProgram().parseAsync(
+        [
+          'ocpp',
+          'status-notification',
+          '--connector-id',
+          '1',
+          '--status',
+          'Available',
+          '--error-code',
+          'NoError',
+        ],
+        { from: 'user' }
+      )
       const [, procedureName, payload] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.STATUS_NOTIFICATION)
       assert.strictEqual(payload.connectorId, 1)
     })
 
     await it('should pass a raw payload through unchanged', async () => {
-      await buildProgram().parseAsync(['ocpp', 'status-notification', '-p', '{"x":1}'], { from: 'user' })
+      await buildProgram().parseAsync(['ocpp', 'status-notification', '-p', '{"x":1}'], {
+        from: 'user',
+      })
       const [, procedureName, payload, rawPayload] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.STATUS_NOTIFICATION)
       assert.strictEqual(rawPayload, '{"x":1}')
@@ -198,7 +234,9 @@ await describe('ocpp callbacks', async () => {
     })
 
     await it('should pass a raw payload through for transaction-event', async () => {
-      await buildProgram().parseAsync(['ocpp', 'transaction-event', '-p', '{"x":1}'], { from: 'user' })
+      await buildProgram().parseAsync(['ocpp', 'transaction-event', '-p', '{"x":1}'], {
+        from: 'user',
+      })
       const [, procedureName, payload, rawPayload] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.TRANSACTION_EVENT)
       assert.strictEqual(rawPayload, '{"x":1}')
