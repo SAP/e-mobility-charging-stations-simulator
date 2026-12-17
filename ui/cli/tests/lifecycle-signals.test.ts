@@ -15,7 +15,7 @@ const runInChild = (script: string): { stderr: string; stdout: string } => {
   const result = spawnSync(
     process.execPath,
     ['--import', 'tsx', '--input-type=module', '--eval', script],
-    { cwd: cliDir, encoding: 'utf8' }
+    { cwd: cliDir, encoding: 'utf8', timeout: 10_000 }
   )
   return { stderr: result.stderr, stdout: result.stdout }
 }

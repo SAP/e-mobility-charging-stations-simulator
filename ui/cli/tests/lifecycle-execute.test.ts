@@ -5,7 +5,7 @@ import type { ResponsePayload, UIServerConfigurationSection } from 'ui-common'
 import assert from 'node:assert'
 import process from 'node:process'
 import { afterEach, beforeEach, describe, it, mock } from 'node:test'
-import { Protocol, ProtocolVersion, ResponseStatus } from 'ui-common'
+import { ProcedureName, Protocol, ProtocolVersion, ResponseStatus } from 'ui-common'
 import * as realUiCommon from 'ui-common'
 
 const connect = mock.fn(() => Promise.resolve())
@@ -75,7 +75,7 @@ await describe('executeCommand', async () => {
       config: CONFIG,
       formatter: { error: mock.fn(), output },
       payload: {},
-      procedureName: 'listChargingStations' as never,
+      procedureName: ProcedureName.LIST_CHARGING_STATIONS,
     })
     assert.deepStrictEqual(result, { status: ResponseStatus.SUCCESS })
     assert.strictEqual(sendRequest.mock.callCount(), 1)
@@ -89,7 +89,7 @@ await describe('executeCommand', async () => {
     const command = executeCommand({
       config: CONFIG,
       payload: {},
-      procedureName: 'heartbeat' as never,
+      procedureName: ProcedureName.HEARTBEAT,
       timeoutMs: 15,
     })
     t.mock.timers.tick(15)
@@ -122,7 +122,7 @@ await describe('executeCommand', async () => {
       const command = executeCommand({
         config: CONFIG,
         payload: {},
-        procedureName: 'heartbeat' as never,
+        procedureName: ProcedureName.HEARTBEAT,
         timeoutMs: 15,
       })
       t.mock.timers.tick(15)
@@ -144,7 +144,7 @@ await describe('executeCommand', async () => {
       executeCommand({
         config: CONFIG,
         payload: {},
-        procedureName: 'heartbeat' as never,
+        procedureName: ProcedureName.HEARTBEAT,
       }),
       /boom/
     )
@@ -156,7 +156,7 @@ await describe('executeCommand', async () => {
     const result = await executeCommand({
       config: CONFIG,
       payload: {},
-      procedureName: 'heartbeat' as never,
+      procedureName: ProcedureName.HEARTBEAT,
     })
     assert.strictEqual(result.status, ResponseStatus.SUCCESS)
     assert.strictEqual(oraMock.mock.callCount(), 1)
@@ -172,7 +172,7 @@ await describe('executeCommand', async () => {
       executeCommand({
         config: CONFIG,
         payload: {},
-        procedureName: 'heartbeat' as never,
+        procedureName: ProcedureName.HEARTBEAT,
       }),
       /boom/
     )
@@ -185,7 +185,7 @@ await describe('executeCommand', async () => {
     await executeCommand({
       config: CONFIG,
       payload: {},
-      procedureName: 'heartbeat' as never,
+      procedureName: ProcedureName.HEARTBEAT,
       silent: true,
     })
     assert.strictEqual(oraMock.mock.callCount(), 0)
@@ -195,7 +195,7 @@ await describe('executeCommand', async () => {
     await executeCommand({
       config: CONFIG,
       payload: {},
-      procedureName: 'heartbeat' as never,
+      procedureName: ProcedureName.HEARTBEAT,
     })
     assert.strictEqual(oraMock.mock.callCount(), 0)
   })
@@ -211,7 +211,7 @@ await describe('executeCommand', async () => {
         executeCommand({
           config: CONFIG,
           payload: {},
-          procedureName: 'heartbeat' as never,
+          procedureName: ProcedureName.HEARTBEAT,
           timeoutMs: 5000,
         }),
         /consumed entire timeout budget/
