@@ -22,11 +22,16 @@ const runAction =
 const handleActionErrors = mock.fn(async (_program: Command, fn: () => Promise<void>) => {
   await fn()
 })
-const resolveOcppVersionFromProgram = mock.fn<(program: Command, hashIds: string[]) => Promise<{
-  config: UIServerConfigurationSection
-  ocppVersion: OCPPVersion
-  resolvedHashIds: string[]
-}>>(() =>
+const resolveOcppVersionFromProgram = mock.fn<
+  (
+    program: Command,
+    hashIds: string[]
+  ) => Promise<{
+    config: UIServerConfigurationSection
+    ocppVersion: OCPPVersion
+    resolvedHashIds: string[]
+  }>
+>(() =>
   Promise.resolve({
     config: CONFIG,
     ocppVersion: OCPPVersion.VERSION_201,
@@ -98,10 +103,12 @@ await describe('ocpp callbacks', async () => {
         Promise.resolve({
           config: CONFIG,
           ocppVersion: OCPPVersion.VERSION_201,
-          resolvedHashIds: ['resolved-hash-id']
+          resolvedHashIds: ['resolved-hash-id'],
         })
       )
-      await buildProgram().parseAsync(['ocpp', 'authorize', 'aaa', '--id-tag', 'TAG'], { from: 'user' })
+      await buildProgram().parseAsync(['ocpp', 'authorize', 'aaa', '--id-tag', 'TAG'], {
+        from: 'user',
+      })
       assert.deepStrictEqual(resolveOcppVersionFromProgram.mock.calls[0].arguments[1], ['aaa'])
       const [, , payload] = runAction.mock.calls[0].arguments
       assert.deepStrictEqual(payload.hashIds, ['resolved-hash-id'])
