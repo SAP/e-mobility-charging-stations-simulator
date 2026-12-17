@@ -53,8 +53,8 @@ beforeEach(() => {
   connect.mock.resetCalls()
   connect.mock.mockImplementation(() => Promise.resolve())
   sendRequest.mock.resetCalls()
-  sendRequest.mock.mockImplementation(
-    (): Promise<ResponsePayload> => Promise.resolve({ status: ResponseStatus.SUCCESS })
+  sendRequest.mock.mockImplementation((): Promise<ResponsePayload> =>
+    Promise.resolve({ status: ResponseStatus.SUCCESS })
   )
   disconnect.mock.resetCalls()
   oraMock.mock.resetCalls()
@@ -123,7 +123,7 @@ await describe('executeCommand', async () => {
       rejectLater(new Error('late'))
       // Yield to the event loop so a late unhandled rejection would be emitted;
       // setImmediate is event-loop based, not wall-clock.
-      await new Promise((resolve) => setImmediate(resolve))
+      await new Promise(resolve => setImmediate(resolve))
     } finally {
       process.off('unhandledRejection', onUnhandled)
     }
