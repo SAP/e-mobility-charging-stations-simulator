@@ -216,8 +216,16 @@ await describe('ocpp callbacks', async () => {
   await describe('status-notification', async () => {
     await it('should dispatch a 2.0.x status notification', async () => {
       await buildProgram().parseAsync(
-        ['ocpp', 'status-notification', '--connector-id', '1', '--status', 'Available',
-          '--evse-id', '7'],
+        [
+          'ocpp',
+          'status-notification',
+          '--connector-id',
+          '1',
+          '--status',
+          'Available',
+          '--evse-id',
+          '7',
+        ],
         { from: 'user' }
       )
       assert.strictEqual(runAction.mock.callCount(), 1)

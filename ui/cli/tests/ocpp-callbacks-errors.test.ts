@@ -8,7 +8,9 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test'
 const errorSpy = mock.fn<(error: unknown) => void>()
 const outputSpy = mock.fn<(payload: unknown) => void>()
 const executeCommand = mock.fn((): Promise<void> => Promise.resolve())
-const loadConfig = mock.fn((): Promise<unknown> => Promise.resolve({ host: 'localhost', port: 8080 }))
+const loadConfig = mock.fn((): Promise<unknown> =>
+  Promise.resolve({ host: 'localhost', port: 8080 })
+)
 
 // Node 22 (CI matrix) ignores mock.module options.exports; namedExports is the only
 // option functional on the supported Node matrix (deprecated in the Node 26 types).
