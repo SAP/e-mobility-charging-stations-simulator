@@ -83,21 +83,29 @@ await describe('executeCommand', async () => {
     assert.strictEqual(output.mock.callCount(), 1)
   })
 
-  await it('should reject with ConnectionError when connect times out', async () => {
+  await it('should reject with ConnectionError when connect times out', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
     connect.mock.mockImplementation(() => new Promise<void>(() => undefined))
-    await assert.rejects(
-      executeCommand({
-        config: CONFIG,
-        payload: {},
-        procedureName: 'heartbeat' as never,
-        timeoutMs: 15,
-      }),
-      (error: Error) => error.name === 'ConnectionError' && error.message.includes('timed out')
-    )
+    const command = executeCommand({
+      config: CONFIG,
+      payload: {},
+      procedureName: 'heartbeat' as never,
+      timeoutMs: 15,
+    })
+    t.mock.timers.tick(15)
+    try {
+      await assert.rejects(
+        command,
+        (error: Error) => error.name === 'ConnectionError' && error.message.includes('timed out')
+      )
+    } finally {
+      t.mock.timers.reset()
+    }
     assert.strictEqual(disconnect.mock.callCount(), 1)
   })
 
-  await it('should not produce an unhandled rejection when connect rejects after the timeout wins', async () => {
+  await it('should not produce an unhandled rejection when connect rejects after the timeout wins', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
     let rejectLater: (error: Error) => void = () => undefined
     connect.mock.mockImplementation(
       () =>
@@ -111,21 +119,21 @@ await describe('executeCommand', async () => {
     }
     process.on('unhandledRejection', onUnhandled)
     try {
-      await assert.rejects(
-        executeCommand({
-          config: CONFIG,
-          payload: {},
-          procedureName: 'heartbeat' as never,
-          timeoutMs: 15,
-        }),
-        /timed out/
-      )
+      const command = executeCommand({
+        config: CONFIG,
+        payload: {},
+        procedureName: 'heartbeat' as never,
+        timeoutMs: 15,
+      })
+      t.mock.timers.tick(15)
+      await assert.rejects(command, /timed out/)
       rejectLater(new Error('late'))
       // Yield to the event loop so a late unhandled rejection would be emitted;
       // setImmediate is event-loop based, not wall-clock.
       await new Promise(resolve => setImmediate(resolve))
     } finally {
       process.off('unhandledRejection', onUnhandled)
+      t.mock.timers.reset()
     }
     assert.deepStrictEqual(unhandled, [])
   })

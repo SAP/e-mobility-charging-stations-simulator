@@ -117,6 +117,8 @@ await describe('registerSignalHandlers', async () => {
 
       process.emit('SIGINT')
       assert.strictEqual(exit.mock.callCount(), 1)
+      assert.strictEqual(spinner.stop.mock.callCount(), 1)
+      assert.strictEqual(disconnect.mock.callCount(), 1)
     } finally {
       exit.mock.restore()
     }

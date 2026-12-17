@@ -123,14 +123,13 @@ await describe('resolvePayload', async () => {
   })
 
   await describe('stdin', async () => {
-    const originalStdin = process.stdin
+    const originalStdinDescriptor = Object.getOwnPropertyDescriptor(process, 'stdin')
 
     afterEach(() => {
-      // process.stdin is an accessor on modern Node; restore via defineProperty.
-      Object.defineProperty(process, 'stdin', {
-        configurable: true,
-        value: originalStdin,
-      })
+      // process.stdin is an accessor on modern Node; restore the original descriptor.
+      if (originalStdinDescriptor != null) {
+        Object.defineProperty(process, 'stdin', originalStdinDescriptor)
+      }
     })
 
     const setStdin = (content: string): void => {
