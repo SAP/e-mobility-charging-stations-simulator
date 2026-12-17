@@ -35,7 +35,7 @@ mock.module('ui-common', {
     WebSocketClient: MockWebSocketClient,
   },
 })
-mock.module('ora', { namedExports: { default: oraMock } })
+mock.module('ora', { defaultExport: oraMock })
 /* eslint-enable @typescript-eslint/no-deprecated */
 
 const { executeCommand } = await import('../src/client/lifecycle.js')
