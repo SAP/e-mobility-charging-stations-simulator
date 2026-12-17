@@ -22,7 +22,11 @@ const runAction =
 const handleActionErrors = mock.fn(async (_program: Command, fn: () => Promise<void>) => {
   await fn()
 })
-const resolveOcppVersionFromProgram = mock.fn(() =>
+const resolveOcppVersionFromProgram = mock.fn<(program: Command, hashIds: string[]) => Promise<{
+  config: UIServerConfigurationSection
+  ocppVersion: OCPPVersion
+  resolvedHashIds: string[]
+}>>(() =>
   Promise.resolve({
     config: CONFIG,
     ocppVersion: OCPPVersion.VERSION_201,
@@ -31,8 +35,11 @@ const resolveOcppVersionFromProgram = mock.fn(() =>
 )
 const parseInteger = mock.fn((value: string) => Number(value))
 
+// Node 22 (CI matrix) ignores mock.module options.exports; namedExports is the only
+// option functional on the supported Node matrix (deprecated in the Node 26 types).
+/* eslint-disable @typescript-eslint/no-deprecated -- see above */
 mock.module('../src/commands/action.js', {
-  exports: {
+  namedExports: {
     handleActionErrors,
     parseInteger,
     resolveOcppVersionFromProgram,
@@ -40,6 +47,7 @@ mock.module('../src/commands/action.js', {
     UNSUPPORTED_OCPP_VERSION_ERROR: 'Unsupported OCPP version',
   },
 })
+/* eslint-enable @typescript-eslint/no-deprecated */
 
 const { createOcppCommands } = await import('../src/commands/ocpp.js')
 
@@ -68,14 +76,35 @@ await describe('ocpp callbacks', async () => {
   })
 
   await describe('authorize', async () => {
-    await it('should resolve the version and dispatch an authorize with the ID tag', async () => {
+    await it('should dispatch an authorize with a nested ID token for 2.0.x', async () => {
       await buildProgram().parseAsync(['ocpp', 'authorize', '--id-tag', 'TAG'], { from: 'user' })
       assert.strictEqual(resolveOcppVersionFromProgram.mock.callCount(), 1)
       const [, procedureName, payload, rawPayload, config] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.AUTHORIZE)
       assert.strictEqual(config, CONFIG)
       assert.strictEqual(rawPayload, undefined)
-      assert.ok(JSON.stringify(payload).includes('TAG'))
+      assert.deepStrictEqual(payload.idToken, { idToken: 'TAG', type: 'ISO14443' })
+    })
+
+    await it('should dispatch an authorize with a flat ID tag for 1.6', async () => {
+      setVersion(OCPPVersion.VERSION_16)
+      await buildProgram().parseAsync(['ocpp', 'authorize', '--id-tag', 'TAG'], { from: 'user' })
+      const [, , payload] = runAction.mock.calls[0].arguments
+      assert.deepStrictEqual(payload, { idTag: 'TAG' })
+    })
+
+    await it('should forward resolved hash IDs to authorize', async () => {
+      resolveOcppVersionFromProgram.mock.mockImplementation(() =>
+        Promise.resolve({
+          config: CONFIG,
+          ocppVersion: OCPPVersion.VERSION_201,
+          resolvedHashIds: ['resolved-hash-id']
+        })
+      )
+      await buildProgram().parseAsync(['ocpp', 'authorize', 'aaa', '--id-tag', 'TAG'], { from: 'user' })
+      assert.deepStrictEqual(resolveOcppVersionFromProgram.mock.calls[0].arguments[1], ['aaa'])
+      const [, , payload] = runAction.mock.calls[0].arguments
+      assert.deepStrictEqual(payload.hashIds, ['resolved-hash-id'])
     })
 
     await it('should require an ID tag', async () => {
@@ -170,6 +199,7 @@ await describe('ocpp callbacks', async () => {
       assert.strictEqual(config, CONFIG)
       assert.strictEqual(rawPayload, undefined)
       assert.strictEqual(payload.connectorId, 1)
+      assert.strictEqual(payload.connectorStatus, 'Available')
     })
 
     await it('should require a status', async () => {
@@ -212,6 +242,8 @@ await describe('ocpp callbacks', async () => {
       const [, procedureName, payload] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.STATUS_NOTIFICATION)
       assert.strictEqual(payload.connectorId, 1)
+      assert.strictEqual(payload.status, 'Available')
+      assert.strictEqual(payload.errorCode, 'NoError')
     })
 
     await it('should pass a raw payload through unchanged', async () => {

@@ -17,7 +17,11 @@ const runAction =
   >()
 const parseInteger = mock.fn((value: string) => Number(value))
 
-mock.module('../src/commands/action.js', { exports: { parseInteger, runAction } })
+// Node 22 (CI matrix) ignores mock.module options.exports; namedExports is the only
+// option functional on the supported Node matrix (deprecated in the Node 26 types).
+/* eslint-disable @typescript-eslint/no-deprecated -- see above */
+mock.module('../src/commands/action.js', { namedExports: { parseInteger, runAction } })
+/* eslint-enable @typescript-eslint/no-deprecated */
 
 const { createStationCommands } = await import('../src/commands/station.js')
 

@@ -22,7 +22,11 @@ const runAction =
 const handleActionErrors = mock.fn(async (_program: Command, fn: () => Promise<void>) => {
   await fn()
 })
-const resolveOcppVersionFromProgram = mock.fn(() =>
+const resolveOcppVersionFromProgram = mock.fn<(program: Command, hashIds: string[]) => Promise<{
+  config: UIServerConfigurationSection
+  ocppVersion: OCPPVersion
+  resolvedHashIds: string[]
+}>>(() =>
   Promise.resolve({
     config: CONFIG,
     ocppVersion: OCPPVersion.VERSION_201,
@@ -31,9 +35,13 @@ const resolveOcppVersionFromProgram = mock.fn(() =>
 )
 const parseInteger = mock.fn((value: string) => Number(value))
 
+// Node 22 (CI matrix) ignores mock.module options.exports; namedExports is the only
+// option functional on the supported Node matrix (deprecated in the Node 26 types).
+/* eslint-disable @typescript-eslint/no-deprecated -- see above */
 mock.module('../src/commands/action.js', {
-  exports: { handleActionErrors, parseInteger, resolveOcppVersionFromProgram, runAction },
+  namedExports: { handleActionErrors, parseInteger, resolveOcppVersionFromProgram, runAction },
 })
+/* eslint-enable @typescript-eslint/no-deprecated */
 
 const { createTransactionCommands } = await import('../src/commands/transaction.js')
 
@@ -74,6 +82,8 @@ await describe('transaction callbacks', async () => {
       assert.strictEqual(config, CONFIG)
       assert.strictEqual(rawPayload, undefined)
       assert.strictEqual((payload.idToken as { idToken: string }).idToken, 'TAG')
+      assert.strictEqual(payload.connectorId, 3)
+      assert.strictEqual(payload.eventType, 'Started')
       assert.ok(program instanceof Command)
     })
 
@@ -86,6 +96,7 @@ await describe('transaction callbacks', async () => {
       const [, procedureName, payload] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.START_TRANSACTION)
       assert.strictEqual(payload.idTag, 'TAG')
+      assert.strictEqual(payload.connectorId, 3)
     })
 
     await it('should require a connector ID', async () => {
@@ -113,6 +124,22 @@ await describe('transaction callbacks', async () => {
       assert.strictEqual(rawPayload, '{"x":1}')
       assert.deepStrictEqual(payload, {})
     })
+
+    await it('should forward resolved hash IDs to start', async () => {
+      resolveOcppVersionFromProgram.mock.mockImplementation(() =>
+        Promise.resolve({
+          config: CONFIG,
+          ocppVersion: OCPPVersion.VERSION_201,
+          resolvedHashIds: ['resolved-hash-id']
+        })
+      )
+      await buildProgram().parseAsync([
+        'transaction', 'start', 'aaa', '--connector-id', '3', '--id-tag', 'TAG'
+      ], { from: 'user' })
+      assert.deepStrictEqual(resolveOcppVersionFromProgram.mock.calls[0].arguments[1], ['aaa'])
+      const [, , payload] = runAction.mock.calls[0].arguments
+      assert.deepStrictEqual(payload.hashIds, ['resolved-hash-id'])
+    })
   })
 
   await describe('stop', async () => {
@@ -134,6 +161,8 @@ await describe('transaction callbacks', async () => {
       const [, procedureName, payload] = runAction.mock.calls[0].arguments
       assert.strictEqual(procedureName, ProcedureName.TRANSACTION_EVENT)
       assert.strictEqual(payload.transactionId, 'abc')
+      assert.strictEqual(payload.connectorId, 1)
+      assert.strictEqual(payload.eventType, 'Ended')
     })
 
     await it('should require a connector ID for 2.0.x', async () => {
