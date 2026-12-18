@@ -454,10 +454,9 @@ if (${JSON.stringify(scenario)} === 'escaping station') {
     })
 
     await it('should return false for null/undefined input', () => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- testing invalid null input
-      assert.strictEqual(manager.validateCertificateFormat(null as any), false)
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- testing invalid undefined input
-      assert.strictEqual(manager.validateCertificateFormat(undefined as any), false)
+      assert.strictEqual(manager.validateCertificateFormat(null), false)
+
+      assert.strictEqual(manager.validateCertificateFormat(undefined), false)
     })
 
     await it('should return true for certificate with extra whitespace', () => {

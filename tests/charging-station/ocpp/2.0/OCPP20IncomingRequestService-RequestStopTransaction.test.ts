@@ -263,7 +263,7 @@ await describe('F03 - Remote Stop Transaction', async () => {
       assert.strictEqual(typeof response, 'object')
       assert.notStrictEqual(response.status, undefined)
       assert.ok(Object.values(RequestStartStopStatusEnumType).includes(response.status))
-      assert.deepStrictEqual(Object.keys(response as object), ['status'])
+      assert.deepStrictEqual(Object.keys(response), ['status'])
     })
 
     await it('should accept request with custom data', async () => {
