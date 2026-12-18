@@ -832,7 +832,7 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
               .requestHandler<OCPP20HeartbeatRequest, OCPP20HeartbeatResponse>(
                 chargingStation,
                 OCPP20RequestCommand.HEARTBEAT,
-                OCPP20Constants.OCPP_RESPONSE_EMPTY as OCPP20HeartbeatRequest,
+                OCPP20Constants.OCPP_RESPONSE_EMPTY,
                 { skipBufferingOnError: true, triggerMessage: true }
               )
               .catch(errorHandler)
