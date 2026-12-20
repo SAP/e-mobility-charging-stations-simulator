@@ -105,8 +105,7 @@ await describe('AuthValidators', async () => {
     })
 
     await it('should return empty string for non-string input', () => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- testing invalid type input
-      assert.strictEqual(AuthValidators.sanitizeIdTag(123 as any), '')
+      assert.strictEqual(AuthValidators.sanitizeIdTag(123), '')
     })
 
     await it('should handle empty string', () => {
@@ -151,8 +150,7 @@ await describe('AuthValidators', async () => {
     })
 
     await it('should return empty string for non-string input', () => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- testing invalid type input
-      assert.strictEqual(AuthValidators.sanitizeIdToken(123 as any), '')
+      assert.strictEqual(AuthValidators.sanitizeIdToken(123), '')
     })
 
     await it('should handle empty string', () => {
@@ -177,13 +175,11 @@ await describe('AuthValidators', async () => {
     })
 
     await it('should return false for null configuration', () => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- testing null input
-      assert.strictEqual(AuthValidators.validateAuthConfiguration(null as any), false)
+      assert.strictEqual(AuthValidators.validateAuthConfiguration(null), false)
     })
 
     await it('should return false for undefined configuration', () => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- testing undefined input
-      assert.strictEqual(AuthValidators.validateAuthConfiguration(undefined as any), false)
+      assert.strictEqual(AuthValidators.validateAuthConfiguration(undefined), false)
     })
 
     await it('should return false for missing required boolean fields', () => {
@@ -263,13 +259,11 @@ await describe('AuthValidators', async () => {
 
   await describe('validateIdentifier', async () => {
     await it('should return false for undefined identifier', () => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- testing undefined input
-      assert.strictEqual(AuthValidators.validateIdentifier(undefined as any), false)
+      assert.strictEqual(AuthValidators.validateIdentifier(undefined), false)
     })
 
     await it('should return false for null identifier', () => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- testing null input
-      assert.strictEqual(AuthValidators.validateIdentifier(null as any), false)
+      assert.strictEqual(AuthValidators.validateIdentifier(null), false)
     })
 
     await it('should return false for empty value', () => {

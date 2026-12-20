@@ -106,10 +106,7 @@ await describe('Helpers', async () => {
       baseName: 'DYNAMIC-STATION',
       fixedName: true,
     } satisfies Partial<ChargingStationTemplate>
-    assert.strictEqual(
-      getChargingStationId(1, template as ChargingStationTemplate),
-      'DYNAMIC-STATION'
-    )
+    assert.strictEqual(getChargingStationId(1, template), 'DYNAMIC-STATION')
   })
 
   await it('should append nameSuffix to the indexed id when fixedName is false', () => {
@@ -118,7 +115,7 @@ await describe('Helpers', async () => {
       fixedName: false,
       nameSuffix: '-X',
     } satisfies Partial<ChargingStationTemplate>
-    assert.strictEqual(getChargingStationId(7, template as ChargingStationTemplate), 'CS-00007-X')
+    assert.strictEqual(getChargingStationId(7, template), 'CS-00007-X')
   })
 
   await it('should derive charging station id from stationInfo identity fields', () => {
@@ -127,7 +124,7 @@ await describe('Helpers', async () => {
       baseName: 'INFO-STATION',
       fixedName: true,
     } satisfies Partial<ChargingStationInfo>
-    assert.strictEqual(getChargingStationId(1, stationInfo as ChargingStationInfo), 'INFO-STATION')
+    assert.strictEqual(getChargingStationId(1, stationInfo), 'INFO-STATION')
   })
 
   await it('should honour chargingStationId override in getHashId', () => {
