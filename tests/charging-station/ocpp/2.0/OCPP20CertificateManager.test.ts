@@ -455,7 +455,6 @@ if (${JSON.stringify(scenario)} === 'escaping station') {
 
     await it('should return false for null/undefined input', () => {
       assert.strictEqual(manager.validateCertificateFormat(null), false)
-
       assert.strictEqual(manager.validateCertificateFormat(undefined), false)
     })
 
