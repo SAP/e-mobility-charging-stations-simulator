@@ -106,10 +106,7 @@ await describe('Helpers', async () => {
       baseName: 'DYNAMIC-STATION',
       fixedName: true,
     } satisfies Partial<ChargingStationTemplate>
-    assert.strictEqual(
-      getChargingStationId(1, template),
-      'DYNAMIC-STATION'
-    )
+    assert.strictEqual(getChargingStationId(1, template), 'DYNAMIC-STATION')
   })
 
   await it('should append nameSuffix to the indexed id when fixedName is false', () => {
