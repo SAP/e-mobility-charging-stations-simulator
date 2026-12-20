@@ -151,7 +151,7 @@ await describe('G01 - Status Notification', async () => {
     assert.notStrictEqual(payload.connectorStatus, undefined)
     assert.notStrictEqual(payload.evseId, undefined)
     assert.notStrictEqual(payload.timestamp, undefined)
-    assert.strictEqual(Object.keys(payload as object).length, 4)
+    assert.strictEqual(Object.keys(payload).length, 4)
 
     // Validate field types
     assert.strictEqual(typeof payload.connectorId, 'number')

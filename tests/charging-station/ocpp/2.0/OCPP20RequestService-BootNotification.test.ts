@@ -196,7 +196,7 @@ await describe('B01 - Cold Boot Charging Station', async () => {
     assert.strictEqual(typeof payload, 'object')
     assert.notStrictEqual(payload.chargingStation, undefined)
     assert.notStrictEqual(payload.reason, undefined)
-    assert.strictEqual(Object.keys(payload as object).length, 2)
+    assert.strictEqual(Object.keys(payload).length, 2)
 
     // Validate chargingStation structure
     assert.strictEqual(typeof payload.chargingStation, 'object')
