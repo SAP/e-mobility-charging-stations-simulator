@@ -1,5 +1,14 @@
 # Changelog
 
+## [5.2.1](https://github.com/SAP/e-mobility-charging-stations-simulator/compare/web@v5.2.0...web@v5.2.1) (2026-12-26)
+
+
+### 🐞 Bug Fixes
+
+* **deps:** update all non-major dependencies ([#2408](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2408)) ([9176a2a](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/9176a2a7bf0e73167be14859837feeeb0b6f6b15))
+* **deps:** update all non-major dependencies ([#2417](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2417)) ([320fad7](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/320fad7bedf3f3a567d301cc3cf63fedfc032f2e))
+* **deps:** update all non-major dependencies ([#2421](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2421)) ([bd3fd81](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/bd3fd81aa1ddb43ca7941e09ab1d2b9cdec9d5fe))
+
 ## [5.2.0](https://github.com/SAP/e-mobility-charging-stations-simulator/compare/web@v5.1.0...web@v5.2.0) (2026-12-13)
 
 ### 🚀 Features

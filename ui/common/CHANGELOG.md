@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.2.1](https://github.com/SAP/e-mobility-charging-stations-simulator/compare/ui-common@v5.2.0...ui-common@v5.2.1) (2026-12-26)
+
+
+### 🐞 Bug Fixes
+
+* **deps:** update all non-major dependencies ([#2417](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2417)) ([320fad7](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/320fad7bedf3f3a567d301cc3cf63fedfc032f2e))
+
 ## [5.2.0](https://github.com/SAP/e-mobility-charging-stations-simulator/compare/ui-common@v5.1.0...ui-common@v5.2.0) (2026-12-13)
 
 ### 🐞 Bug Fixes
