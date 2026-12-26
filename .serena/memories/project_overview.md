@@ -120,7 +120,7 @@ tests/
 | CLI         | Ubuntu, macOS, Windows | Node 22.x, 24.x, latest | Ubuntu + Node 24.x   |
 | OCPP Server | Ubuntu, macOS, Windows | Python 3.13, 3.14       | Ubuntu + Python 3.14 |
 
-Gated steps (lint, typecheck, coverage, SonarCloud) run only on the gated platform. Build + test run on all platforms.
+Gated steps (lint, typecheck, coverage, SonarQube Cloud) run only on the gated platform. Build + test run on all platforms.
 
 ## OCPP Specification Documents (`docs/`)
 
