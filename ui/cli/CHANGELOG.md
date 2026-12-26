@@ -1,5 +1,19 @@
 # Changelog
 
+## [5.2.1](https://github.com/SAP/e-mobility-charging-stations-simulator/compare/cli@v5.2.0...cli@v5.2.1) (2026-12-26)
+
+### 🐞 Bug Fixes
+
+- **deps:** update all non-major dependencies ([#2417](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2417)) ([320fad7](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/320fad7bedf3f3a567d301cc3cf63fedfc032f2e))
+- **deps:** update all non-major dependencies ([#2421](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2421)) ([bd3fd81](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/bd3fd81aa1ddb43ca7941e09ab1d2b9cdec9d5fe))
+
+### 🧪 Tests
+
+- **cli:** add behavioral tests for OCPP, transaction and station command callbacks ([#2413](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2413)) ([da40fd0](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/da40fd0d9bbbb6afd222edd16f234f8ef17831b8))
+- **cli:** add structural tests for command definitions ([#2411](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2411)) ([bfaba47](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/bfaba475ada9f5bccd10417ae5cc4556fa658bb3))
+- **cli:** cover executeCommand branches, signal cleanup and stdin payload ([#2414](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2414)) ([92ab426](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/92ab426e1442d683455a5320c7a7fcb7fd5c13a4))
+- **cli:** cover runAction, handleActionErrors and OCPP version resolution ([#2412](https://github.com/SAP/e-mobility-charging-stations-simulator/issues/2412)) ([3b0936c](https://github.com/SAP/e-mobility-charging-stations-simulator/commit/3b0936cb0be5e54581af1cadc99dff566baa51aa))
+
 ## [5.2.0](https://github.com/SAP/e-mobility-charging-stations-simulator/compare/cli@v5.1.0...cli@v5.2.0) (2026-12-13)
 
 ### 🐞 Bug Fixes
