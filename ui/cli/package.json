@@ -30,7 +30,7 @@
     "commander": "^15.1.0",
     "ora": "^10.0.0",
     "ui-common": "workspace:*",
-    "ws": "^8.23.3"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@types/ws": "8.18.2",
