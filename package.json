@@ -91,7 +91,7 @@
     "mnemonist": "0.40.8",
     "mongodb": "^7.10.1",
     "poolifier": "^6.1.2",
-    "tar": "^8.1.12",
+    "tar": "^8.2.2",
     "winston": "^3.19.0",
     "winston-daily-rotate-file": "^5.0.0",
     "ws": "^8.23.4",

@@ -237,8 +237,8 @@ importers:
         specifier: ^6.1.2
         version: 6.1.2
       tar:
-        specifier: ^8.1.12
-        version: 8.2.1
+        specifier: ^8.2.2
+        version: 8.2.2
       winston:
         specifier: ^3.19.0
         version: 3.19.0
@@ -4059,8 +4059,8 @@ packages:
     resolution: {integrity: sha512-ujeqbceABgwMZxEJnk2HDY2DlnUZ+9oEcb1KzTVfYHio0UE6dG71n60d8D2I4qNvleWrrXpmjpt7vZeF1LnMZQ==}
     engines: {node: '>=6'}
 
-  tar@8.2.1:
-    resolution: {integrity: sha512-UEFA/1FvBZJDftJjqng+aNGmjCOno9kKg2dpKeXDFwn08CwPCfkPOsVj1ChABiMDs/BMPvRMo11KAsKAxh+C5A==}
+  tar@8.2.2:
+    resolution: {integrity: sha512-SD0n5qq4mQyn/g6I2TpxzUPzMiCquZOH2E6dRmJ/E9PfV6XFz9Al2lKnGjFIBEVG69k8xnkBCmw+RmD1y7M90w==}
     engines: {node: '>=22'}
 
   tarn@3.1.2:
@@ -8313,7 +8313,7 @@ snapshots:
       inherits: 2.0.4
       readable-stream: 3.6.2
 
-  tar@8.2.1: {}
+  tar@8.2.2: {}
 
   tarn@3.1.2: {}
 
