@@ -1400,6 +1400,7 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
         {
           isOperationCurrent: () => this.isIncomingRequestDeliveryCurrent(chargingStation),
           send: true,
+          waitForResponse: false,
         }
       )
       return OCPP16Constants.OCPP_AVAILABILITY_RESPONSE_ACCEPTED
@@ -1612,7 +1613,23 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
     if (!uri.protocol.startsWith('ftp:')) {
       return this.handleUnsupportedDiagnosticsProtocol(chargingStation, uri)
     }
-    return this.uploadDiagnosticsArchiveViaFtpLifecycle(chargingStation, uri)
+    const logConfiguration = Configuration.getConfigurationSection<LogConfiguration>(
+      ConfigurationSection.log
+    )
+    if (logConfiguration.file == null) {
+      logger.warn(
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestGetDiagnostics: Cannot get diagnostics: log file not configured`
+      )
+      return OCPP16Constants.OCPP_RESPONSE_EMPTY
+    }
+    const fileName = `${chargingStation.stationInfo?.chargingStationId}_logs.tar.gz`
+    this.uploadDiagnosticsArchiveViaFtpLifecycle(chargingStation, uri).catch((error: unknown) => {
+      logger.error(
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestGetDiagnostics: Error while uploading diagnostics:`,
+        error
+      )
+    })
+    return { fileName }
   }
 
   /**
@@ -2083,6 +2100,7 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
       {
         isOperationCurrent: () => this.isIncomingRequestDeliveryCurrent(chargingStation),
         send: true,
+        waitForResponse: false,
       }
     )
     if (!this.isIncomingRequestDeliveryCurrent(chargingStation)) {
@@ -2166,10 +2184,15 @@ export class OCPP16IncomingRequestService extends OCPPIncomingRequestService<OCP
         uri.protocol
       } to transfer the diagnostic logs archive`
     )
-    await this.sendDiagnosticsStatusNotification(
+    this.sendDiagnosticsStatusNotification(
       chargingStation,
       OCPP16DiagnosticsStatus.UploadFailed
-    )
+    ).catch((error: unknown) => {
+      logger.error(
+        `${chargingStation.logPrefix()} ${moduleName}.handleRequestGetDiagnostics: Error while sending diagnostics status:`,
+        error
+      )
+    })
     if (!this.isIncomingRequestDeliveryCurrent(chargingStation)) {
       return OCPP16Constants.OCPP_RESPONSE_EMPTY
     }

@@ -3615,6 +3615,7 @@ export class OCPP20IncomingRequestService extends OCPPIncomingRequestService<OCP
         {
           isOperationCurrent: () => this.isIncomingRequestDeliveryCurrent(chargingStation),
           send: true,
+          waitForResponse: false,
         }
       )
 
