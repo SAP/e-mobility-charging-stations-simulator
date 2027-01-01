@@ -622,7 +622,7 @@ export class OCPP16ServiceUtils {
         await sendAndSetConnectorStatus(
           chargingStation,
           { connectorId, status: chargePointStatus },
-          { isOperationCurrent, send: true }
+          { isOperationCurrent, send: true, waitForResponse: false }
         )
         if (isOperationCurrent?.() === false) {
           return OCPP16Constants.OCPP_AVAILABILITY_RESPONSE_REJECTED
